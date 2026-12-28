@@ -1,4 +1,4 @@
-// Development-only isolated OAuth/MCP fixture. No live server, Clerk or Google account.
+// Development-only isolated OAuth/MCP fixture. No live server and no account.
 import { build } from "esbuild";
 import express from "express";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";

@@ -34,22 +34,18 @@ projects:
               # The one address people sign in on. Any other address is refused.
               - key: MCP_PUBLIC_ORIGIN
                 value: https://shreemail.onrender.com
-              # Clerk's public key. Every page carries it, so it is not a secret.
-              # The second name is the one the web page is built with.
-              - key: CLERK_PUBLISHABLE_KEY
-                value: pk_test_cmVzb2x2ZWQtYmVhci0zNzY1LmNsZXJrLmFjY291bnRzLmRldiQ
-              - key: VITE_CLERK_PUBLISHABLE_KEY
-                value: pk_test_cmVzb2x2ZWQtYmVhci0zNzY1LmNsZXJrLmFjY291bnRzLmRldiQ
-              - key: CLERK_SECRET_KEY
-                sync: false
               # Seals people's Gmail links and AI keys. With another key they all
               # have to connect again.
               - key: MAIL_VAULT_KEY
                 sync: false
-              # Gmail linking stays off while one of these two is empty.
+              # Nobody can sign in while one of these two is empty.
               - key: GMAIL_OAUTH_CLIENT_ID
                 sync: false
               - key: GMAIL_OAUTH_CLIENT_SECRET
+                sync: false
+              # Who may open /admin: Gmail or Google Workspace addresses,
+              # separated by commas.
+              - key: ADMIN_EMAILS
                 sync: false
               # The app's own AI key, for people who have not added their own.
               - key: OPENAI_API_KEY

@@ -21,8 +21,9 @@ const service = spawn(process.execPath, ["dist/index.mjs"], {
     PORT: String(port),
     MCP_PUBLIC_ORIGIN: "https://shreemail.example",
     GOOGLE_SITE_VERIFICATION: "google0123456789abcdef.html",
-    CLERK_PUBLISHABLE_KEY: "pk_test_" + btoa("shreemail.clerk.accounts.dev$"),
-    CLERK_SECRET_KEY: "sk_test_fixture",
+    GMAIL_OAUTH_CLIENT_ID: "id",
+    GMAIL_OAUTH_CLIENT_SECRET: "secret",
+    MAIL_VAULT_KEY: "0".repeat(64),
   },
 });
 const ended = once(service, "exit");
@@ -80,6 +81,20 @@ try {
     assert.doesNotMatch(answer.seen("cache-control"), /public/, path);
   }
 
+  // Signing in starts at Google. Browsers keep these cookies only over HTTPS,
+  // and only from this very address.
+  const trip = await get("/api/sign-in");
+  assert.equal(trip.status, 303);
+  assert.match(trip.seen("location"), /^https:\/\/accounts\.google\.com\//);
+  assert.equal(trip.seen("cache-control"), "no-store");
+  const cookie = trip.seen("set-cookie");
+  assert.match(cookie, /^__Host-google=[\w-]+; /);
+  for (const rule of ["Path=/", "HttpOnly", "Secure", "SameSite=Lax"])
+    assert(cookie.includes("; " + rule), rule);
+  const forged = await get("/api/account", { cookie: "session=x; person=1" });
+  assert.equal(forged.status, 401);
+  assert.equal(forged.seen("set-cookie"), "", "a plain cookie counts");
+
   // The privacy policy can be read without any script of the app.
   const policy = await get("/notices");
   assert.equal(policy.status, 200);
@@ -117,7 +132,7 @@ try {
   service.kill("SIGTERM");
   assert.deepEqual(await ended, [0, null]);
   console.log(
-    "PASS Service: health, pages, files, errors, unknown addresses, limits per visitor, stopping.",
+    "PASS Service: health, pages, files, errors, unknown addresses, sign-in cookies, limits per visitor, stopping.",
   );
 } finally {
   service.kill();

@@ -1,51 +1,38 @@
 import { act, Suspense } from "react";
 import { createRoot } from "react-dom/client";
-import { getGmail } from "@workspace/api-client-react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { getAccount } from "@workspace/api-client-react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { AccountControls } from "@/account";
 import App from "@/App";
 import { part } from "@/lib/part";
 import { hold } from "@/lib/unsent";
+import "@/pages/account";
+import "@/pages/admin";
 import "@/pages/gmail";
 import "@/pages/notices";
+import "@/pages/sign-in";
+import "@/pages/welcome";
 import { fakeGmail } from "./fake-gmail.mjs";
 
 // The whole app with its real routes, so nothing written gets lost between
-// them. Only Clerk, our server's answer about Gmail and Gmail are played.
-const clerk = vi.hoisted(() => ({ now: {}, listeners: new Set() }));
-vi.mock("@clerk/react", async () => {
-  const { useSyncExternalStore } = await import("react");
-  const listen = (tell) => {
-    clerk.listeners.add(tell);
-    return () => clerk.listeners.delete(tell);
-  };
-  const use = () => useSyncExternalStore(listen, () => clerk.now);
-  return {
-    ClerkProvider: ({ children }) => children,
-    SignIn: () => "Sign-in form",
-    SignUp: () => null,
-    UserProfile: () => "Account form",
-    useAuth: () => ({ isLoaded: use().known, userId: use().userId }),
-    useClerk: () => ({ loaded: use().loaded, signOut: async () => {} }),
-    useUser: () => ({ user: { id: use().userId } }),
-  };
-});
-const forms = vi.hoisted(() => ({ loaded: true }));
-vi.mock("@/lib/session", () => ({
-  clerkKey: "pk_test",
-  clerkProxy: undefined,
-  initialState: undefined,
-  get formsLoaded() {
-    return forms.loaded;
-  },
-  sessionReady() {},
-}));
-vi.mock("@workspace/api-client-react", async (original) => ({
-  ...(await original()),
-  getGmail: vi.fn(),
-}));
-
-let root, gmail;
+// them. Only the two servers are played: ShreeMail's own answers here, and
+// Gmail by a stand-in. Who is signed in is what the cookie says.
+const link = {
+  available: true,
+  linked: true,
+  access: "modify",
+  address: "me@example.invalid",
+  token: "good",
+  seconds: 3600,
+};
+const account = {
+  email: "me@example.invalid",
+  name: "Mia Example",
+  joined: "2026-07-01T09:00:00.000Z",
+  admin: false,
+};
+let root, gmail, server, asked;
 const $ = (selector) => document.querySelector(selector);
 const button = (text) =>
   [...document.querySelectorAll("button")].find((b) => b.textContent === text);
@@ -71,13 +58,32 @@ async function tick(ms = 0) {
       await new Promise((resolve) => setImmediate(resolve));
   });
 }
-/** Clerk has news about the person or about itself. */
-function hear(news) {
-  clerk.now = { ...clerk.now, ...news };
-  clerk.listeners.forEach((tell) => tell());
+/** The cookie the server sets beside the session. */
+const cookie = (owner) => {
+  document.cookie = owner ? "person=" + owner : "person=; max-age=0";
+};
+/** Another tab signs out or in, and this one is looked at again. */
+function sign(owner) {
+  cookie(owner);
+  act(() => void document.dispatchEvent(new Event("visibilitychange")));
 }
+/** ShreeMail's own server, as far as a test needs it. */
+async function answer(input, init = {}) {
+  const url = String(input);
+  if (!url.startsWith("/api/")) return gmail.fetch(input, init);
+  const key = `${init.method ?? "GET"} ${url}`;
+  asked.push([key, init.body && JSON.parse(init.body)]);
+  const found = server[key];
+  const [code, body] = Array.isArray(found) ? found : [200, found];
+  return body
+    ? Response.json(body, { status: code })
+    : new Response(null, { status: found === undefined ? 404 : code });
+}
+const calls = (key) => asked.filter(([name]) => name === key).length;
 async function go(path) {
   act(() => history.pushState(null, "", path));
+  // Once for the page, once for what it asks the server.
+  await tick();
   await tick();
 }
 async function open(path) {
@@ -131,24 +137,24 @@ beforeEach(() => {
       disconnect() {}
     },
   );
-  hear({ known: true, loaded: true, userId: "user_1" });
-  forms.loaded = true;
+  sign("1001");
   restarts.mockClear();
   sessionStorage.clear();
   localStorage.clear();
   localStorage.setItem("shreemail.panel", "hidden");
-  localStorage.setItem("shreemail.gmail", "user_1 modify");
+  localStorage.setItem("shreemail.gmail", "1001 modify");
   gmail = fakeGmail();
   gmail.add({ id: "m0" });
-  vi.stubGlobal("fetch", vi.fn(gmail.fetch));
-  getGmail.mockReset().mockResolvedValue({
-    available: true,
-    linked: true,
-    access: "modify",
-    address: "me@example.invalid",
-    token: "good",
-    seconds: 3600,
-  });
+  asked = [];
+  server = {
+    "GET /api/gmail": link,
+    "GET /api/account": account,
+    "POST /api/account/time": [204],
+    "POST /api/sign-out": [204],
+    "DELETE /api/account": [204],
+    "GET /api/admin": [403, { error: "This page is for admins." }],
+  };
+  vi.stubGlobal("fetch", vi.fn(answer));
   document.body.innerHTML = '<div id="root"></div>';
   root = createRoot($("#root"));
 });
@@ -164,7 +170,7 @@ test("a message on its way is sent from every page, also from public ones", asyn
   await write("Tomorrow at ten.");
   await act(async () => $("form textarea").form.requestSubmit());
   await go("/notices");
-  expect($("h1").textContent).toBe("Privacy policy and terms");
+  expect($("h1").textContent.trim()).toBe("Privacy policy and terms");
   expect($('[aria-label="Outbox"]').textContent).toContain("Plan");
   await tick(10_000);
   expect(sent()).toHaveLength(1);
@@ -181,78 +187,238 @@ test("what is half written is still there after a look at another page", async (
   expect(document.title).toBe("Gmail · ShreeMail");
 });
 
-test("a sign-in service that is late never takes the page away", async () => {
-  hear({ loaded: false });
+test("a session that has ended never takes away what is unsent", async () => {
   await open("/gmail");
   await write("Tomorrow at");
-  await tick(10_000);
+  sign();
   // One bar below the page, nothing in its place.
-  const late = status().filter((text) => text.includes("Could not load"));
-  expect(late).toEqual(["Could not load sign-in.Try again"]);
-  expect(button("Try again")).toBeDefined();
+  expect(status().join()).toContain("You are signed out.");
   expect(written()).toBe("Tomorrow at");
-  // It goes by itself once the service is there.
-  act(() => hear({ loaded: true }));
-  expect(status().join()).not.toContain("Could not load sign-in.");
+  // Signed in again in another tab: it goes on as if nothing had happened.
+  sign("1001");
+  expect(status().join()).not.toContain("You are signed out.");
   expect(written()).toBe("Tomorrow at");
 });
 
 test("starting the page again asks first when something is unsent", async () => {
-  hear({ loaded: false });
   await open("/gmail");
   await write("Tomorrow at");
-  await tick(10_000);
+  sign();
   const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
-  await act(async () => button("Try again").click());
+  await act(async () => button("Sign in").click());
   expect(ask).toHaveBeenCalledOnce();
   expect(restarts).not.toHaveBeenCalled();
   expect(written()).toBe("Tomorrow at");
   expect(asks()).toBe(true);
   ask.mockReturnValue(true);
-  await act(async () => button("Try again").click());
+  await act(async () => button("Sign in").click());
   expect(restarts).toHaveBeenCalledOnce();
   // One question is enough.
   expect(asks()).toBe(false);
 });
 
-test("the account page waits for what is unsent", async () => {
-  // Mail opened first, so Clerk's forms were left out.
-  forms.loaded = false;
+test("signed out while a message waits: it still goes, and then the page is left", async () => {
   await open("/gmail");
   await write("Tomorrow at ten.");
-  await go("/account");
-  expect(status().join()).toContain("unsent Gmail message");
-  await act(async () => $('[role="status"] a').click());
-  await tick();
-  expect(written()).toBe("Tomorrow at ten.");
   await act(async () => $("form textarea").form.requestSubmit());
-  await go("/account");
-  expect(restarts).not.toHaveBeenCalled();
-  // Sent, so nothing can be lost any more.
+  sign();
+  expect(location.pathname).toBe("/gmail");
   await tick(10_000);
   expect(sent()).toHaveLength(1);
-  expect(restarts).toHaveBeenCalledOnce();
+  expect(location.pathname).toBe("/sign-in");
+  expect($("#gmail-m0")).toBeNull();
 });
 
-test("without a known person the same problem fills the page", async () => {
-  hear({ known: false, loaded: false, userId: undefined });
-  await open("/gmail");
-  expect(status()).toEqual(["Opening ShreeMail…"]);
-  await tick(10_000);
-  expect(status()).toEqual(["Could not load sign-in.Try again"]);
-});
-
-test("signing out ends the mailbox at once", async () => {
+test("signing out ends the mailbox at once, in every tab", async () => {
   await open("/gmail");
   expect($("#gmail-m0")).not.toBeNull();
-  act(() => hear({ userId: null }));
+  await act(async () => button("Sign out").click());
+  await tick();
+  expect(asked.at(-1)).toEqual(["POST /api/sign-out", { everywhere: false }]);
+  expect(localStorage.getItem("shreemail.gmail")).toBeNull();
+  // The other tabs hear of it from this.
+  expect(localStorage.getItem("shreemail.out")).toBe(String(Date.now()));
+  expect(restarts).toHaveBeenCalledOnce();
+  // Another tab, or the cookie running out:
+  act(() => void window.dispatchEvent(new Event("pageshow")));
+  sign();
   expect($("#gmail-m0")).toBeNull();
   expect(location.pathname).toBe("/sign-in");
 });
 
+test("a page drawn for one person never asks in another's name", async () => {
+  await open("/gmail");
+  await write("Tomorrow at");
+  cookie("2002");
+  const before = asked.length;
+  await act(async () => {
+    await expect(getAccount()).rejects.toMatchObject({ status: 401 });
+  });
+  expect(asked).toHaveLength(before);
+  expect(status().join()).toContain("You are signed out.");
+  expect(written()).toBe("Tomorrow at");
+});
+
+test("a session the server no longer knows leads to the one button", async () => {
+  await open("/gmail");
+  // The server clears the cookie with its answer.
+  server["GET /api/account"] = [401, { error: "Sign in required" }];
+  const known = getAccount().catch(() => {});
+  cookie();
+  await act(async () => known);
+  await tick();
+  expect(location.pathname).toBe("/sign-in");
+  expect($('[data-testid="link-google"]').getAttribute("href")).toBe(
+    "/api/sign-in",
+  );
+});
+
+test("an assistant's request is still there after signing in", async () => {
+  const request = "/connect/01234567-89ab-cdef-0123-456789abcdef";
+  sign();
+  await open(request);
+  expect(location.pathname + location.search).toBe("/sign-in?to=" + request);
+  expect($('[data-testid="link-google"]').getAttribute("href")).toBe(
+    "/api/sign-in?to=" + request,
+  );
+  sign("1001");
+  await tick();
+  expect(location.pathname).toBe(request);
+  // Only such a request is followed.
+  await go("/sign-in?to=//evil.example");
+  expect(location.pathname).toBe("/gmail");
+});
+
+test("what went wrong at Google is said once", async () => {
+  sign();
+  await open("/sign-in?problem=refused");
+  expect($('[role="alert"]').textContent).toContain("tick the Gmail box");
+  expect(location.search).toBe("");
+  await go("/demo");
+  await go("/sign-in");
+  expect($('[role="alert"]')).toBeNull();
+});
+
+test("the account page waits for what is unsent", async () => {
+  await open("/gmail");
+  await write("Tomorrow at ten.");
+  await go("/account");
+  expect($("main").textContent).toContain("Mia Example");
+  expect($("main").textContent).toContain("still unsent");
+  const all = ["Sign out", "Sign out on all devices", "Delete account"];
+  for (const name of all) expect(button(name).disabled).toBe(true);
+  await go("/gmail");
+  expect(written()).toBe("Tomorrow at ten.");
+  await act(async () => $("form textarea").form.requestSubmit());
+  await go("/account");
+  // Sent, so nothing can be lost any more.
+  await tick(10_000);
+  expect(sent()).toHaveLength(1);
+  for (const name of all) expect(button(name).disabled).toBe(false);
+  await act(async () => button("Sign out on all devices").click());
+  await tick();
+  expect(asked.at(-1)).toEqual(["POST /api/sign-out", { everywhere: true }]);
+});
+
+test("deleting the account asks first and starts afresh", async () => {
+  await open("/account");
+  const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
+  await act(async () => button("Delete account").click());
+  expect(calls("DELETE /api/account")).toBe(0);
+  ask.mockReturnValue(true);
+  server["DELETE /api/account"] = [500, { error: "Please try again." }];
+  await act(async () => button("Delete account").click());
+  await tick();
+  expect($('[role="alert"]').textContent).toContain("Could not delete");
+  expect(restarts).not.toHaveBeenCalled();
+  server["DELETE /api/account"] = [204];
+  await act(async () => button("Delete account").click());
+  await tick();
+  expect(restarts).toHaveBeenCalledOnce();
+  expect(localStorage.getItem("shreemail.gmail")).toBeNull();
+});
+
+test("the admin page shows who came and for how long, and only to admins", async () => {
+  await open("/account");
+  expect($('a[href="/admin"]')).toBeNull();
+  await go("/admin");
+  await tick(5000);
+  expect($("h1").textContent).toBe("Not in this pile.");
+  act(() => root.unmount());
+  root = createRoot($("#root"));
+  const person = {
+    id: "2002",
+    email: "ana@example.invalid",
+    name: "",
+    joined: "2026-07-10T09:00:00.000Z",
+    seen: "2026-07-14T09:30:00.000Z",
+    visits: 3,
+    seconds: 7260,
+    recent: 25,
+  };
+  server["GET /api/account"] = { ...account, admin: true };
+  server["GET /api/admin"] = {
+    people: 2,
+    joined: 1,
+    active: 1,
+    seconds: 3900,
+    list: [person],
+    visits: [{ ...person, id: 7, began: person.seen, seconds: 0 }],
+  };
+  await open("/account");
+  await act(async () => $('a[href="/admin"]').click());
+  await tick();
+  const text = $("main").textContent;
+  for (const words of [
+    "1 h 5 min",
+    "2 h 1 min",
+    "< 1 min",
+    "0 min",
+    person.email,
+  ])
+    expect(text).toContain(words);
+});
+
+test("time counts only while the app is used, and is told to the server", async () => {
+  const told = () =>
+    asked
+      .filter(([name]) => name === "POST /api/account/time")
+      .map(([, { seconds }]) => seconds);
+  await open("/gmail");
+  await tick(10_000);
+  expect(told()).toEqual([10]);
+  // Untouched, it stops after two minutes.
+  await tick(600_000);
+  expect(told()).toEqual([10, 60]);
+  act(() => void window.dispatchEvent(new Event("pointerdown")));
+  await tick(10_000);
+  expect(told()).toEqual([10, 60, 60]);
+  // What could not be told is told the next time.
+  server["POST /api/account/time"] = [500, {}];
+  await tick(60_000);
+  server["POST /api/account/time"] = [204];
+  act(() => void window.dispatchEvent(new Event("pointerdown")));
+  await tick(60_000);
+  expect(told().slice(3)).toEqual([60, 65]);
+  // Nobody signed in: nothing is counted.
+  const before = told().length;
+  sign();
+  act(() => void window.dispatchEvent(new Event("pointerdown")));
+  await tick(120_000);
+  expect(told()).toHaveLength(before);
+});
+
 test("nobody signs out or resets while something is unsent", async () => {
   const who = {};
-  await act(async () => root.render(<AccountControls />));
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AccountControls owner="1001" />
+      </QueryClientProvider>,
+    ),
+  );
+  await tick();
+  expect($("section").textContent).toContain(account.email);
   expect(button("Sign out").disabled).toBe(false);
   act(() => hold(who, true));
   expect(button("Sign out").disabled).toBe(true);

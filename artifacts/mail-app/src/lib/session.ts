@@ -1,102 +1,62 @@
-import type { ClerkProvider } from "@clerk/react";
-import type { ComponentProps } from "react";
-import { setSessionGate } from "@workspace/api-client-react";
+import { useSyncExternalStore } from "react";
+import { setSession, signOut } from "@workspace/api-client-react";
+import { forget } from "./linked";
+import { isHeld, whenHeld } from "./unsent";
 
-export const clerkKey: string =
-  import.meta.env.VITE_CLERK_PUBLISHABLE_KEY ?? "";
-export const clerkProxy: string | undefined =
-  import.meta.env.VITE_CLERK_PROXY_URL || undefined;
+// The server keeps who is signed in, behind a cookie no script can read. Beside
+// it, it sets one that only names the person, so their screens are drawn at
+// once. It opens nothing.
+const cookie = () =>
+  /(?:^|; )(?:__Host-)?person=(\d+)/.exec(document.cookie)?.[1];
 
-type Claims = {
-  sub: string;
-  sid: string;
-  exp: number;
-  iss: string;
-  act?: unknown;
-  sts?: string;
-  fva?: [number, number];
-};
-
-const issuer = (() => {
-  try {
-    return "https://" + atob(clerkKey.split("_")[2]).replace(/\$$/, "");
-  } catch {
-    return "";
-  }
-})();
-
-// Clerk keeps the current session token in a cookie this page can read. It is
-// only a hint for what to draw first: the server verifies every request, and
-// Clerk's own answer replaces the hint as soon as it arrives.
-function claims(): Claims | undefined {
-  const cookie = document.cookie
-    .split("; ")
-    .find((c) => c.startsWith("__session="));
-  if (!cookie) return;
-  try {
-    const data: Claims = JSON.parse(
-      atob(cookie.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")),
-    );
-    const known = data.iss === issuer || data.iss === clerkProxy;
-    return known && data.sub && data.sid && !data.act && data.sts !== "pending"
-      ? data
-      : undefined;
-  } catch {
-    return;
-  }
+let person = cookie();
+let over = false;
+let leaving = false;
+const listeners = new Set<() => void>();
+function listen(tell: () => void) {
+  listeners.add(tell);
+  return () => void listeners.delete(tell);
 }
+/** Whose screens this page shows. */
+export const usePerson = () => useSyncExternalStore(listen, () => person);
+/** Their session has ended, and only something unsent keeps their screens. */
+export const useOver = () => useSyncExternalStore(listen, () => over);
 
-const hint = claims();
-export const initialState = hint && {
-  sessionClaims: hint,
-  sessionId: hint.sid,
-  sessionStatus: "active",
-  userId: hint.sub,
-  factorVerificationAge: hint.fva ?? null,
-};
-export type InitialState = ComponentProps<typeof ClerkProvider>["initialState"];
-
-const basePath = import.meta.env.BASE_URL.replace(/\/$/, "");
-// Clerk's forms are more than half of a first visit's download, and mail never
-// uses them. Skip them when the app opens on mail.
-export const formsLoaded =
-  !hint ||
-  /^\/(sign-in|sign-up|account)(\/|$)/.test(
-    location.pathname.slice(basePath.length),
-  );
-
-let refresh: (() => Promise<unknown>) | undefined;
-let open = () => {};
-const opened = new Promise<void>((resolve) => {
-  open = resolve;
+/** The cookie changes behind this page when a session ends or another begins. */
+function check() {
+  if (leaving) return;
+  const now = cookie();
+  over = now !== person && isHeld();
+  if (!over) person = now;
+  listeners.forEach((tell) => tell());
+}
+setSession({ current: () => cookie() === person, ended: check });
+whenHeld(check);
+// Another tab signed out or in, or this one was asleep meanwhile.
+window.addEventListener("storage", check);
+document.addEventListener("visibilitychange", check);
+window.addEventListener("pageshow", () => {
+  leaving = false;
+  check();
 });
-/** Clerk has loaded, and from now on keeps the cookie fresh. */
-export function sessionReady(renew: () => Promise<unknown>) {
-  refresh = renew;
-  open();
+
+/** Nobody is signed in any more: tells the other tabs, and starts afresh. */
+export function start() {
+  leaving = true;
+  forget();
+  try {
+    localStorage.setItem("shreemail.out", String(Date.now()));
+  } catch {
+    /* Storage may be blocked. */
+  }
+  window.location.replace(import.meta.env.BASE_URL);
 }
-function wait() {
-  let timer: number | undefined;
-  const late = new Promise<never>((_, reject) => {
-    timer = window.setTimeout(
-      () => reject(Error("Sign-in has not loaded.")),
-      10000,
-    );
-  });
-  return Promise.race([opened, late]).finally(() => window.clearTimeout(timer));
+export async function leave(everywhere = false) {
+  try {
+    await signOut({ everywhere });
+  } catch (error) {
+    // Signed out already.
+    if ((error as { status?: number }).status !== 401) throw error;
+  }
+  start();
 }
-setSessionGate({
-  ready: () =>
-    // Leave time for the request to reach the server before the token expires.
-    refresh || (claims()?.exp ?? 0) * 1000 - Date.now() > 5000
-      ? undefined
-      : wait(),
-  renew: async () => {
-    try {
-      await wait();
-      return !!(await refresh?.());
-    } catch {
-      return false;
-    }
-  },
-});

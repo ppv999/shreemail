@@ -5,6 +5,63 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+export interface Account {
+  email: string;
+  name: string;
+  /** When this person first signed in */
+  joined: string;
+  /** May open the admin page */
+  admin: boolean;
+}
+
+export interface TimeSpent {
+  /**
+     * @minimum 0
+     * @maximum 600
+     */
+  seconds: number;
+}
+
+export interface SignOut {
+  /** On every device and not only on this one */
+  everywhere: boolean;
+}
+
+export interface AdminPerson {
+  id: string;
+  email: string;
+  name: string;
+  joined: string;
+  /** Last use of the app */
+  seen: string;
+  visits: number;
+  /** Time spent in total */
+  seconds: number;
+  /** Seconds spent in the last seven days */
+  recent: number;
+}
+
+export interface AdminVisit {
+  id: number;
+  email: string;
+  name: string;
+  began: string;
+  seconds: number;
+}
+
+export interface AdminReport {
+  /** Everybody with an account */
+  people: number;
+  /** New in the last seven days */
+  joined: number;
+  /** Used the app in the last seven days */
+  active: number;
+  /** Time everybody together spent in the last seven days */
+  seconds: number;
+  list: AdminPerson[];
+  visits: AdminVisit[];
+}
+
 export type GmailStateAccess = typeof GmailStateAccess[keyof typeof GmailStateAccess];
 
 
@@ -36,7 +93,6 @@ export type GmailChangeAction = typeof GmailChangeAction[keyof typeof GmailChang
 
 export const GmailChangeAction = {
   start: 'start',
-  finish: 'finish',
   renew: 'renew',
   unlink: 'unlink',
 } as const;

@@ -38,8 +38,8 @@ export function restart() {
   }
   window.location.reload();
 }
-function listen(tell: () => void) {
+export function whenHeld(tell: () => void) {
   listeners.add(tell);
   return () => void listeners.delete(tell);
 }
-export const useHeld = () => useSyncExternalStore(listen, isHeld);
+export const useHeld = () => useSyncExternalStore(whenHeld, isHeld);

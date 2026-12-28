@@ -11,7 +11,6 @@ export type GmailChangeAction = typeof GmailChangeAction[keyof typeof GmailChang
 
 export const GmailChangeAction = {
   start: 'start',
-  finish: 'finish',
   renew: 'renew',
   unlink: 'unlink',
 } as const;

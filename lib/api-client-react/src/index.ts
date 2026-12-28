@@ -3,6 +3,6 @@ export * from "./generated/api.schemas";
 export {
   setBaseUrl,
   setAuthTokenGetter,
-  setSessionGate,
+  setSession,
 } from "./custom-fetch";
-export type { AuthTokenGetter, SessionGate } from "./custom-fetch";
+export type { AuthTokenGetter, Session } from "./custom-fetch";

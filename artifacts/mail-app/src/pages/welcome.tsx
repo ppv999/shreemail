@@ -79,11 +79,11 @@ function Hero() {
             Try demo
           </Link>
           <Link
-            href="/sign-up"
-            data-testid="link-create-account"
+            href="/sign-in"
+            data-testid="link-open-gmail"
             className="btn-line !min-h-[54px] !px-2 md:!px-6 md:!text-[16px]"
           >
-            Create account
+            Open your Gmail
           </Link>
         </div>
       </div>
@@ -335,12 +335,11 @@ export function Demo() {
         </div>
         <footer className="mt-6 flex flex-wrap items-center justify-between gap-5">
           <p className="max-w-[60ch] text-sm leading-relaxed text-muted-foreground">
-            This demo resets when you leave. Create an account to save changes,
-            search and write replies in a private trial inbox. No email is
-            delivered.
+            This demo resets when you leave. Sign in to read and answer your own
+            Gmail here.
           </p>
-          <Link href="/sign-up" className="btn trial-action !min-h-11">
-            Create account
+          <Link href="/sign-in" className="btn trial-action !min-h-11">
+            Open your Gmail
           </Link>
         </footer>
       </div>

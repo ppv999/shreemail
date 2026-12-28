@@ -27,7 +27,11 @@ const scopes = [
 ];
 // Never derive an issuer from an arbitrary Host or forwarded header.
 const host = process.env.MCP_PUBLIC_ORIGIN;
-export const origin = host && /^https:\/\/[\w.-]+$/.test(host) ? host : "";
+const allowed =
+  process.env.NODE_ENV === "production"
+    ? /^https:\/\/[\w.-]+$/
+    : /^(https:\/\/[\w.-]+|http:\/\/localhost(:\d+)?)$/;
+export const origin = host && allowed.test(host) ? host : "";
 export const resource = origin ? origin + "/api/mcp" : "";
 export const metadata =
   origin + "/.well-known/oauth-protected-resource/api/mcp";

@@ -340,6 +340,73 @@ export const AssistantConsentResponse = zod.object({
 })
 
 
+/**
+ * @summary Who is signed in
+ */
+export const GetAccountResponse = zod.object({
+  "email": zod.string(),
+  "name": zod.string(),
+  "joined": zod.string().describe('When this person first signed in'),
+  "admin": zod.boolean().describe('May open the admin page')
+})
+
+
+/**
+ * @summary Remove the signed-in person and everything stored about them
+ */
+export const DeleteAccountResponse = zod.void()
+
+
+/**
+ * @summary Count time spent in the app since the last call
+ */
+export const addTimeBodySecondsMin = 0;
+export const addTimeBodySecondsMax = 600;
+
+
+
+export const AddTimeBody = zod.object({
+  "seconds": zod.int().min(addTimeBodySecondsMin).max(addTimeBodySecondsMax)
+})
+
+export const AddTimeResponse = zod.void()
+
+
+export const SignOutBody = zod.object({
+  "everywhere": zod.boolean().describe('On every device and not only on this one')
+})
+
+export const SignOutResponse = zod.void()
+
+
+/**
+ * @summary Who uses the app and for how long. Only for the app's admins.
+ */
+export const GetAdminResponse = zod.object({
+  "people": zod.int().describe('Everybody with an account'),
+  "joined": zod.int().describe('New in the last seven days'),
+  "active": zod.int().describe('Used the app in the last seven days'),
+  "seconds": zod.int().describe('Time everybody together spent in the last seven days'),
+  "list": zod.array(zod.object({
+  "id": zod.string(),
+  "email": zod.string(),
+  "name": zod.string(),
+  "joined": zod.string(),
+  "seen": zod.string().describe('Last use of the app'),
+  "visits": zod.int(),
+  "seconds": zod.int().describe('Time spent in total'),
+  "recent": zod.int().describe('Seconds spent in the last seven days')
+})),
+  "visits": zod.array(zod.object({
+  "id": zod.int(),
+  "email": zod.string(),
+  "name": zod.string(),
+  "began": zod.string(),
+  "seconds": zod.int()
+}))
+})
+
+
 export const GetGmailResponse = zod.object({
   "available": zod.boolean().describe('The app is set up with Google'),
   "linked": zod.boolean(),
@@ -354,7 +421,7 @@ export const GetGmailResponse = zod.object({
 
 
 export const ChangeGmailBody = zod.object({
-  "action": zod.enum(['start', 'finish', 'renew', 'unlink']),
+  "action": zod.enum(['start', 'renew', 'unlink']),
   "access": zod.enum(['readonly', 'modify']).optional()
 })
 

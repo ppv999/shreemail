@@ -204,6 +204,58 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ConsentResult" }
+  /account:
+    get:
+      operationId: getAccount
+      summary: Who is signed in
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Account" }
+        "401": { description: Sign in required }
+    delete:
+      operationId: deleteAccount
+      summary: Remove the signed-in person and everything stored about them
+      responses:
+        "204": { description: Account removed }
+        "401": { description: Sign in required }
+  /account/time:
+    post:
+      operationId: addTime
+      summary: Count time spent in the app since the last call
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TimeSpent" }
+      responses:
+        "204": { description: Time counted }
+        "401": { description: Sign in required }
+  /sign-out:
+    post:
+      operationId: signOut
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SignOut" }
+      responses:
+        "204": { description: Signed out }
+        "401": { description: Sign in required }
+  /admin:
+    get:
+      operationId: getAdmin
+      summary: Who uses the app and for how long. Only for the app's admins.
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminReport" }
+        "401": { description: Sign in required }
+        "403": { description: Not an admin }
   /gmail:
     get:
       operationId: getGmail
@@ -313,6 +365,55 @@ paths:
         "502": { description: Service unavailable }
 components:
   schemas:
+    Account:
+      type: object
+      required: [email, name, joined, admin]
+      properties:
+        email: { type: string }
+        name: { type: string }
+        joined: { type: string, description: When this person first signed in }
+        admin: { type: boolean, description: May open the admin page }
+    TimeSpent:
+      type: object
+      required: [seconds]
+      properties:
+        seconds: { type: integer, minimum: 0, maximum: 600 }
+    SignOut:
+      type: object
+      required: [everywhere]
+      properties:
+        everywhere: { type: boolean, description: On every device and not only on this one }
+    AdminReport:
+      type: object
+      required: [people, joined, active, seconds, list, visits]
+      properties:
+        people: { type: integer, description: Everybody with an account }
+        joined: { type: integer, description: New in the last seven days }
+        active: { type: integer, description: Used the app in the last seven days }
+        seconds: { type: integer, description: Time everybody together spent in the last seven days }
+        list: { type: array, items: { $ref: "#/components/schemas/AdminPerson" } }
+        visits: { type: array, items: { $ref: "#/components/schemas/AdminVisit" } }
+    AdminPerson:
+      type: object
+      required: [id, email, name, joined, seen, visits, seconds, recent]
+      properties:
+        id: { type: string }
+        email: { type: string }
+        name: { type: string }
+        joined: { type: string }
+        seen: { type: string, description: Last use of the app }
+        visits: { type: integer }
+        seconds: { type: integer, description: Time spent in total }
+        recent: { type: integer, description: Seconds spent in the last seven days }
+    AdminVisit:
+      type: object
+      required: [id, email, name, began, seconds]
+      properties:
+        id: { type: integer }
+        email: { type: string }
+        name: { type: string }
+        began: { type: string }
+        seconds: { type: integer }
     GmailState:
       type: object
       required: [available, linked]
@@ -330,7 +431,7 @@ components:
       type: object
       required: [action]
       properties:
-        action: { type: string, enum: [start, finish, renew, unlink] }
+        action: { type: string, enum: [start, renew, unlink] }
         access: { type: string, enum: [readonly, modify] }
     AssistantState:
       type: object

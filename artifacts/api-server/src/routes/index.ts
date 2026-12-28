@@ -1,21 +1,22 @@
 import { assistants } from "../mcp/http";
-import { getAuth } from "@clerk/express";
+import account from "./account";
 import assist from "./assist";
 import { Router, type IRouter } from "express";
 import healthRouter from "./health";
 import emailsRouter from "./emails";
 import gmail from "./gmail";
+import { signedIn } from "../lib/people";
 
 const router: IRouter = Router();
 
 router.use(healthRouter);
-router.use((req, res, next) => {
+router.use(async (req, res, next) => {
   res.set({
     "Cache-Control": "private, no-store",
     "X-Content-Type-Options": "nosniff",
   });
-  const { userId } = getAuth(req);
-  if (!userId) {
+  const owner = await signedIn(req, res);
+  if (!owner) {
     res.status(401).json({ error: "Sign in required" });
     return;
   }
@@ -29,9 +30,10 @@ router.use((req, res, next) => {
       return;
     }
   }
-  res.locals.owner = userId;
+  res.locals.owner = owner;
   next();
 });
+router.use(account);
 router.use(assistants);
 router.use(assist);
 router.use(gmail);

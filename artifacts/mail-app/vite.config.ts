@@ -1,10 +1,9 @@
 import { readFileSync, writeFileSync } from 'fs';
 import path from 'path';
-import { clerkJSScriptUrl } from '@clerk/shared/loadClerkJsScript';
-import { parsePublishableKey } from '@clerk/shared/keys';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
-import { defineConfig, type HtmlTagDescriptor, type Plugin } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
+import { crops } from './src/lib/photos';
 
 const rawPort = process.env.PORT;
 
@@ -36,10 +35,13 @@ const pages: Record<string, string> = {
   '/demo': 'welcome',
   '/inbox': 'mail',
   '/gmail': 'gmail',
+  '/sign-in': 'sign-in',
+  '/account': 'account',
+  '/admin': 'admin',
 };
 function startEarly(base: string): Plugin {
-  const publishableKey = process.env.VITE_CLERK_PUBLISHABLE_KEY;
-  const proxyUrl = process.env.VITE_CLERK_PROXY_URL;
+  const { tall, wide } = crops(base, 'fetch');
+  const hero = [tall, { ...wide, src: undefined }];
   return {
     name: 'start-early',
     transformIndexHtml: {
@@ -57,8 +59,8 @@ function startEarly(base: string): Plugin {
             (f) => f !== entry?.fileName && !entry?.imports.includes(f),
           );
         }
-        const script = `(function(base,files){
-          var signedIn=/(^|; )__session=/.test(document.cookie),page=location.pathname.slice(base.length-1),linked="";
+        const script = `(function(base,files,hero){
+          var signedIn=/(^|; )(__Host-)?person=/.test(document.cookie),page=location.pathname.slice(base.length-1),linked="";
           try{linked=localStorage.getItem("shreemail.gmail")||""}catch(e){}
           var gmail=/ (readonly|modify)$/.test(linked);
           function ahead(rel,href){var link=document.createElement("link");link.rel=rel;link.crossOrigin="";link.href=href;document.head.append(link)}
@@ -66,42 +68,15 @@ function startEarly(base: string): Plugin {
           if(signedIn&&(page==="/inbox"||page==="/gmail"&&!/ none$/.test(linked)))document.documentElement.classList.add("signed-in");
           if(signedIn&&gmail&&page==="/gmail")ahead("preconnect","https://gmail.googleapis.com");
           (files[page]||[]).forEach(function(file){ahead("modulepreload",base+file)});
-        })(${JSON.stringify(base)},${JSON.stringify(files)})`;
-        const tags: HtmlTagDescriptor[] = [
+          if(page==="/")hero.forEach(function(crop){var link=document.createElement("link");link.rel="preload";link.as="image";link.fetchPriority="high";link.media=crop.media;link.imageSrcset=crop.srcSet;link.imageSizes=crop.sizes||"";document.head.append(link)});
+        })(${JSON.stringify(base)},${JSON.stringify(files)},${JSON.stringify(hero)})`;
+        return [
           {
             tag: 'script',
             children: script.replace(/\n\s*/g, ''),
             injectTo: 'head-prepend',
           },
         ];
-        if (publishableKey) {
-          const api = parsePublishableKey(publishableKey)?.frontendApi;
-          // Clerk's React package looks for this tag before adding its own.
-          tags.push(
-            {
-              tag: 'link',
-              attrs: {
-                rel: 'preconnect',
-                crossorigin: 'anonymous',
-                href: proxyUrl ?? `https://${api}`,
-              },
-              injectTo: 'head-prepend',
-            },
-            {
-              tag: 'script',
-              attrs: {
-                async: true,
-                crossorigin: 'anonymous',
-                'data-clerk-js-script': true,
-                'data-clerk-publishable-key': publishableKey,
-                ...(proxyUrl ? { 'data-clerk-proxy-url': proxyUrl } : {}),
-                src: clerkJSScriptUrl({ publishableKey, proxyUrl }),
-              },
-              injectTo: 'head',
-            },
-          );
-        }
-        return tags;
       },
     },
   };

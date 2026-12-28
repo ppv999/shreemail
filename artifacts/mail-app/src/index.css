@@ -1,4 +1,4 @@
-@layer theme, base, clerk, components, utilities;
+@layer theme, base, components, utilities;
 @import './fonts/mail.css';
 @import 'tailwindcss';
 @import 'tw-animate-css';
@@ -546,10 +546,6 @@
   .mail-row:is(.mail-current,:hover) .mail-tools > :first-child svg {display:none}
 }
 
-/* This trial offers email-based account setup, not Google account linking. */
-.cl-signIn-root .cl-socialButtons, .cl-signUp-root .cl-socialButtons,
-.cl-signIn-root .cl-dividerRow, .cl-signUp-root .cl-dividerRow {display:none}
-
 /* Keep pale orange behind dark text, never as text against paper. */
 .btn.trial-action { background:#ffab7a; color:#242322; box-shadow:inset 0 0 0 1px #242322; }
 .btn.trial-action:hover:not(:disabled) { background:#ff985e; color:#242322; }
@@ -565,30 +561,12 @@
 .dark [data-accent="Blue"] { --unread: 211 92% 76%; --cursor: #26384e; }
 .dark [data-accent="Violet"] { --unread: 260 92% 81%; --cursor: #39314c; }
 
-/* Account forms sit directly on the page, without a second logo or card. */
-.access .cl-cardBox, .access .cl-card, .access .cl-footer {
-  width: 100%; border: none; border-radius: 0; box-shadow: none; padding: 0; background: transparent;
+/* Google's own rules for its button, a quarter larger:
+   developers.google.com/identity/branding-guidelines */
+.google {
+  display:flex; align-items:center; justify-content:center; gap:12.5px;
+  min-height:50px; padding:0 15px; border-radius:5px;
+  background:#fff; color:#1f1f1f; box-shadow:inset 0 0 0 1px #747775;
+  font:500 17.5px/25px 'Google Sans', Archivo, sans-serif;
 }
-.access .cl-cardBox { overflow:visible; }
-.access .cl-formFieldInput { border-inline-start-style:solid; }
-.access .cl-logoBox { display:none; }
-.access .cl-header { align-items:flex-start; text-align:left; gap:12px; }
-.access .cl-headerTitle {
-  font-family:var(--app-font-display); font-stretch:125%; font-weight:800;
-  font-size:clamp(30px, 4vw, 39px); letter-spacing:-.045em; line-height:1.08; text-align:left;
-}
-.access .cl-headerSubtitle {font-size:16px; line-height:1.5; text-align:left;}
-.access .cl-formFieldLabel {font-size:14px; font-weight:600;}
-.access .cl-formFieldInput, .access .cl-formButtonPrimary {
-  min-height:50px; border-radius:3px; font-size:16px; box-shadow:none;
-}
-.access .cl-formFieldInput {background:#202020; border:1px solid #6b6964; padding-inline:14px;}
-.access .cl-formFieldInput:focus {border-color:#ffab7a;outline:1px solid #ffab7a;}
-.access .cl-formButtonPrimary {
-  background:#ffab7a; border:none; color:#242322; font-weight:650; cursor:pointer;
-}
-.access .cl-formButtonPrimary::after {display:none;}
-.access .cl-formButtonPrimary:hover:not(:disabled) {background:#ff985e;}
-.access .cl-footerAction {justify-content:flex-start; padding:24px 0;}
-.access .cl-footerActionText, .access .cl-footerActionLink {font-size:14px;}
-.access .cl-footerActionLink {color:inherit; text-decoration:underline; text-underline-offset:3px;}
+.google:hover { background:#eee; }

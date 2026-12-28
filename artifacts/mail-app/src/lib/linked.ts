@@ -15,6 +15,13 @@ export function remembered(owner: string): Linked | undefined {
   }
   return;
 }
+export function forget() {
+  try {
+    localStorage.removeItem(place);
+  } catch {
+    /* Storage may be blocked. */
+  }
+}
 export function remember(owner: string, { linked, access }: GmailState) {
   try {
     localStorage.setItem(

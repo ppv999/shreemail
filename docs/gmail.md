@@ -1,23 +1,33 @@
-# Gmail
+# Signing in and Gmail
 
-Any signed-in person can link their own Gmail account at `/gmail`. This page explains how that works and how to set it up. The trial inbox, AI and assistants never use linked mail.
+People sign in with Google, and the same trip links their Gmail. There is no password and no other sign-up. This page explains how that works and how to set it up. The trial inbox, AI and assistants never use linked mail.
 
 ## What is kept where
 
 | Place | What |
 | --- | --- |
-| Database, `gmail_accounts` | One row for each person: address, access level, and Google's long-lived key sealed with `MAIL_VAULT_KEY` |
+| Database, `people` | One row for each person: Google's ID, address, name, when they joined and were last here |
+| Database, `sessions` | One row for each browser that is signed in: only a hash of its cookie, and when it ends |
+| Database, `visits` | When each visit began, when it was last active, and the seconds spent |
+| Database, `gmail_accounts` | One row for each linked mailbox: address, access level, and Google's long-lived key sealed with `MAIL_VAULT_KEY` |
 | Server memory | The current hour-long key, so several tabs share it |
 | Browser memory | The hour-long key and the messages already read. Gone when the tab closes |
-| Browser storage, `shreemail.gmail` | The person's account ID and `readonly`, `modify` or `none`, so the app opens on the right screen |
+| Browser storage, `shreemail.gmail` | The person's ID and `readonly`, `modify` or `none`, so the app opens on the right screen |
+| Cookies | `__Host-session` (HttpOnly) proves who is signed in. `__Host-person` only tells the page whose screen to draw. Without HTTPS both lose the prefix |
 
 Mail travels between the browser and Google only. It never passes through this server.
 
-## Linking
+## Signing in
 
-1. `POST /api/gmail {action: "start", access}` returns Google's address. The attempt (state, PKCE verifier, owner) travels in a sealed, HttpOnly cookie for ten minutes.
-2. Google returns the person to `/api/gmail/oauth/callback`, which adds the code to that cookie and sends them to `/gmail?link=finish`.
-3. The page, signed in as the same person, sends `{action: "finish"}`. Only now are the keys fetched and stored.
+1. `GET /api/sign-in` sends the browser to Google and asks for the person (`openid email profile`) and for Gmail in one go. The attempt (state, nonce, PKCE verifier) travels in a sealed, HttpOnly cookie for ten minutes.
+2. Google returns the person to `/api/gmail/oauth/callback`. The server exchanges the code, checks who it is (issuer, audience, nonce, end), opens a session and stores the sealed key.
+3. Google gives a long-lived key only when it asks for consent. If the person agreed before and no key is stored, the server sends them on a second trip that asks again.
+
+Somebody who leaves the Gmail box empty is signed in all the same. `/gmail` tells them what is missing and offers to link, with full access or read only. That is the same trip, started by `POST /api/gmail {action: "start", access}`, and it has to end in the session that started it.
+
+A session lasts thirty days after the last visit. `POST /api/sign-out` ends it on one browser or on all of them. `DELETE /api/account` removes the person from every table and ends the access at Google.
+
+## Linked mailboxes
 
 `GET /api/gmail` gives the browser its hour-long key. `renew` replaces a key Gmail refused, and `unlink` deletes the stored key and revokes it at Google. When Google has ended a link, the row keeps the address and loses the key.
 
@@ -25,12 +35,19 @@ Google ends every link to an address when one of them is revoked. So if somebody
 
 A page belongs to one address. When another tab links another one, the first page stops and says so.
 
+## Who uses the app
+
+`/admin` lists everybody who has signed in, when they joined, their visits and the time they spent. It opens only for the addresses in `ADMIN_EMAILS`, and only when Google itself answers for that address: a Gmail address, or one of a Google Workspace. Anybody can make a Google account with an address of another provider, so those never count.
+
+The page counts time only while somebody uses it, and stops after two minutes without a key, a click or a scroll. The server never counts more time than has passed. A visit ends after thirty minutes without use.
+
 ## Setting up Google
 
 1. In [Google Cloud](https://console.cloud.google.com/), create a project and enable the **Gmail API**.
 2. In **Google Auth Platform**, set the audience to **External**, then choose **Publish app**. In testing mode every link ends after seven days.
-3. Create a client of type **Web application** with `https://<address>/api/gmail/oauth/callback` as redirect URI. Add one for each address the app answers on.
-4. Set `GMAIL_OAUTH_CLIENT_ID`, `GMAIL_OAUTH_CLIENT_SECRET`, `MAIL_VAULT_KEY` and `MCP_PUBLIC_ORIGIN` (`https://<address>`) on the server. Linking stays off while one is missing.
+3. Create a client of type **Web application** with `https://<address>/api/gmail/oauth/callback` as redirect URI. Add one for each address the app answers on, and `http://localhost:<port>/api/gmail/oauth/callback` for your own computer.
+4. Set `GMAIL_OAUTH_CLIENT_ID`, `GMAIL_OAUTH_CLIENT_SECRET`, `MAIL_VAULT_KEY` and `MCP_PUBLIC_ORIGIN` (`https://<address>`) on the server. Nobody can sign in while one is missing.
+5. Set `ADMIN_EMAILS` to the addresses that may open `/admin`, separated by commas.
 
 Until Google has verified the app, people see "Google hasn't verified this app" and at most 100 people can ever link. That number cannot be reset.
 
@@ -58,4 +75,4 @@ Anybody can send any HTML. A browser's own parser needs minutes for 20 KB of the
 
 ## Checks
 
-`pnpm --filter @workspace/mail-app run test:navigation` runs the screens and the whole app, and `node --test tests/gmail.test.mjs` (in `artifacts/mail-app`) the client. Both talk to `tests/fake-gmail.mjs`, a small mailbox that answers like Gmail. `node tests/gmail.mjs` (in `artifacts/api-server`, with a development database) checks linking.
+`pnpm --filter @workspace/mail-app run test:navigation` runs the screens and the whole app, and `node --test tests/gmail.test.mjs` (in `artifacts/mail-app`) the client. Both talk to `tests/fake-gmail.mjs`, a small mailbox that answers like Gmail. In `artifacts/api-server`, with a development database, `node tests/sign-in.mjs` checks signing in, sessions, the admin page and removal, and `node tests/gmail.mjs` checks linking. Google is played by `tests/google.mjs`.

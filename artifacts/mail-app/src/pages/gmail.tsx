@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { useClerk } from "@clerk/react";
 import { Link } from "wouter";
 import { ArrowLeft, ShieldCheck } from "lucide-react";
 import {
@@ -14,12 +13,14 @@ import { Mark } from "@/components/mail/bits";
 import { Photo } from "@/components/photo";
 import { Shell } from "@/components/shell";
 import { useTheme } from "@/hooks/use-theme";
-import { remember, remembered } from "@/lib/linked";
+import { forget, remember, remembered } from "@/lib/linked";
+import { takeProblem } from "@/lib/problem";
+import { leave } from "@/lib/session";
 import { useStable } from "@/lib/stable";
 import { isHeld } from "@/lib/unsent";
 
-const basePath = import.meta.env.BASE_URL.replace(/\/$/, "");
 const choice = "shreemail.gmail.permission";
+const signOut = () => leave();
 
 /** Stays in place while the trial inbox is open, so nothing pending is lost. */
 export default function GmailPage({
@@ -29,7 +30,6 @@ export default function GmailPage({
   owner: string;
   active: boolean;
 }) {
-  const { signOut } = useClerk();
   const [state, setState] = useState<GmailState>();
   const [api, setApi] = useState<Gmail>();
   const [ended, setEnded] = useState(false);
@@ -76,26 +76,13 @@ export default function GmailPage({
   }
   useEffect(() => {
     alive.current = true;
-    const result = new URLSearchParams(location.search).get("link");
-    if (result) history.replaceState(null, "", basePath + "/gmail");
-    if (result === "finish")
-      changeGmail({ action: "finish" })
-        .then(learn)
-        .catch((error) => {
-          setNotice(explain(error));
-          void check();
-        });
-    else {
-      if (result === "expired")
-        setNotice("That took longer than ten minutes. Start again.");
-      if (result === "cancelled")
-        setNotice("Google did not share a mailbox. Nothing was linked.");
-      const last = remembered(owner);
-      if (!last || last === "none" || result) void check();
-      // Linked last time: open the mailbox now and hear the details later.
-      // The list explains a server that does not answer.
-      else begin(getGmail(), last);
-    }
+    const problem = takeProblem();
+    if (problem) setNotice(problem);
+    const last = remembered(owner);
+    if (!last || last === "none" || problem) void check();
+    // Linked last time: open the mailbox now and hear the details later.
+    // The list explains a server that does not answer.
+    else begin(getGmail(), last);
     // Google's page keeps this one waiting in memory. Coming back frees it.
     const back = (e: PageTransitionEvent) => {
       if (e.persisted) setBusy(false);
@@ -111,9 +98,6 @@ export default function GmailPage({
   useEffect(() => {
     if (active) document.title = "Gmail · ShreeMail";
   }, [active]);
-  const leave = useStable(async () => {
-    await signOut({ redirectUrl: basePath || "/" });
-  });
   const disconnect = useStable(async () => {
     const left = await changeGmail({ action: "unlink" });
     remember(owner, left);
@@ -139,7 +123,7 @@ export default function GmailPage({
           stop();
           void check();
         }}
-        signOut={leave}
+        signOut={signOut}
         disconnect={disconnect}
       />
     );
@@ -156,6 +140,8 @@ export default function GmailPage({
         setNotice("");
         try {
           const { url } = await changeGmail({ action: "start", access });
+          // What it knew is out of date when the person comes back.
+          forget();
           location.assign(url!);
         } catch (error) {
           setNotice(explain(error));

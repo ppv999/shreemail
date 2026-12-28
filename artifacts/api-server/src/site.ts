@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { parsePublishableKey } from "@clerk/shared/keys";
 import express, { Router, type RequestHandler } from "express";
 
 // One service answers for the web app and its API, on one address.
@@ -9,25 +8,20 @@ const root = path.resolve(import.meta.dirname, "../../mail-app/dist/public");
 const file = path.join(root, "index.html");
 const html = existsSync(file) ? readFileSync(file, "utf8") : undefined;
 export const built = !!html;
-const key = parsePublishableKey(process.env.CLERK_PUBLISHABLE_KEY);
-const clerk = key ? `https://${key.frontendApi}` : "";
 
-// Scripts come only from this site and from Clerk (its list of addresses:
-// clerk.com/docs/guides/secure/best-practices/csp-headers), and mail can only
-// be fetched from here or from Gmail. The small scripts in the page itself are
-// allowed by their fingerprint.
+// Everything comes from this site, and the only other place a page may talk to
+// is Gmail. The small scripts in the page itself are allowed by their
+// fingerprint.
 const inline = [...(html ?? "").matchAll(/<script>([\s\S]*?)<\/script>/g)].map(
   ([, code]) =>
     `'sha256-${createHash("sha256").update(code).digest("base64")}'`,
 );
 const policy = [
   "default-src 'self'",
-  `script-src 'self' ${inline.join(" ")} ${clerk} https://challenges.cloudflare.com https://*.protect.clerk.com`,
+  `script-src 'self' ${inline.join(" ")}`,
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: https://img.clerk.com",
-  `connect-src 'self' ${clerk} https://*.protect.clerk.com:* https://gmail.googleapis.com`,
-  "worker-src 'self' blob:",
-  "frame-src https://challenges.cloudflare.com https://*.protect.clerk.com",
+  "img-src 'self' data:",
+  "connect-src 'self' https://gmail.googleapis.com",
   "frame-ancestors 'none'",
   "object-src 'none'",
   "base-uri 'self'",

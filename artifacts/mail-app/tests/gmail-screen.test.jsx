@@ -8,8 +8,7 @@ import { fakeGmail } from "./fake-gmail.mjs";
 
 // The real page, inbox and Gmail client together. Only the two servers they
 // talk to are played: ShreeMail's own answers here, and Gmail by a stand-in.
-const signOut = vi.hoisted(() => vi.fn(async () => {}));
-vi.mock("@clerk/react", () => ({ useClerk: () => ({ signOut }) }));
+vi.mock("@/lib/session", () => ({ leave: vi.fn(async () => {}) }));
 vi.mock("@workspace/api-client-react", async (original) => ({
   ...(await original()),
   getGmail: vi.fn(),
@@ -682,14 +681,27 @@ test("linking asks for the chosen access and goes to Google", async () => {
   expect(location.hash).toBe("#google");
 });
 
-test("coming back from Google finishes the link once and opens the mail", async () => {
+test("coming back from Google opens the mail, without the page for linking on the way", async () => {
   gmail.add({ id: "m0" });
-  history.replaceState(null, "", "/gmail?link=finish");
-  changeGmail.mockResolvedValue(link);
+  localStorage.setItem("shreemail.gmail", "user_1 none");
+  getGmail.mockResolvedValue({ available: true, linked: false });
+  await draw();
+  changeGmail.mockResolvedValue({
+    available: true,
+    linked: false,
+    url: "#google",
+  });
+  await click(button("Continue with Google"));
+  // Google's page stands in between. The server has the link meanwhile.
+  await act(async () => root.unmount());
+  root = createRoot($("#root"));
+  let answer;
+  getGmail.mockReturnValue(new Promise((resolve) => (answer = resolve)));
   await draw();
   await tick();
-  expect(changeGmail).toHaveBeenCalledExactlyOnceWith({ action: "finish" });
-  expect(location.search).toBe("");
+  expect($("main")).toBeNull();
+  await act(async () => answer(link));
+  await tick();
   expect(rows()).toEqual(["m0"]);
   expect(localStorage.getItem("shreemail.gmail")).toBe("user_1 modify");
 });
@@ -697,27 +709,16 @@ test("coming back from Google finishes the link once and opens the mail", async 
 test.each([
   ["expired", "Start again"],
   ["cancelled", "Nothing was linked"],
-])("coming back %s explains what happened", async (result, words) => {
-  history.replaceState(null, "", "/gmail?link=" + result);
+  ["refused", "tick the Gmail box"],
+  ["something new", "Google did not answer"],
+])("coming back %s explains what happened", async (problem, words) => {
+  history.replaceState(null, "", "/gmail?problem=" + problem);
   getGmail.mockResolvedValue({ available: true, linked: false });
   await draw();
   await tick();
   expect($("main").textContent).toContain(words);
   expect(location.search).toBe("");
   expect(changeGmail).not.toHaveBeenCalled();
-});
-
-test("a link that could not be finished says why and can be started again", async () => {
-  history.replaceState(null, "", "/gmail?link=finish");
-  changeGmail.mockRejectedValue(
-    Object.assign(Error("HTTP 409"), {
-      data: { error: "Tick the Gmail box on Google's page." },
-    }),
-  );
-  getGmail.mockResolvedValue({ available: true, linked: false });
-  await draw();
-  await tick();
-  expect($("main").textContent).toContain("Tick the Gmail box");
   expect(button("Continue with Google").disabled).toBe(false);
 });
 
