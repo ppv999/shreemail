@@ -1,0 +1,398 @@
+import { modifier } from "@/lib/shortcut-key";
+import { WritingCommands, type WritingMode } from "./writing-commands";
+import { Writer } from "./assist";
+import { useEffect, useRef, useState } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { ArrowLeft, Ellipsis } from "lucide-react";
+import { z } from "zod";
+import type { Draft } from "@/lib/mail";
+import { cn } from "@/lib/utils";
+import { Tip } from "./bits";
+
+interface Props {
+  startWithAI?: boolean;
+  persist?: (
+    draft: Draft,
+    action: "save" | "copy" | "discard",
+  ) => Promise<void>;
+  kind: "new" | "reply" | "forward";
+  initial: Draft;
+  /** Added below what you write when the message is saved. */
+  quote?: string;
+  onChange: (draft: Draft) => void;
+  onClose: () => void;
+  onDiscard: () => void;
+  onQueue: (draft: Draft) => void;
+}
+
+export function Composer({
+  startWithAI,
+  persist,
+  kind,
+  initial,
+  quote = "",
+  onChange,
+  onClose,
+  onDiscard,
+  onQueue,
+}: Props) {
+  const [busy, wait] = useState(false);
+  const [warning, warn] = useState("");
+  const [conflict, setConflict] = useState(false);
+  const submitted = useRef(false);
+  const [mode, setMode] = useState<WritingMode>(null);
+  const [showQuote, setShowQuote] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+
+  const [source, setSource] = useState<{
+    body: string;
+    start: number;
+    end: number;
+    quote: string;
+    subject: string;
+  } | null>(null);
+  const schema = z.object({
+    toEmail: z
+      .string()
+      .trim()
+      .min(1, "Add a recipient.")
+      .email("That is not a complete email address."),
+    subject: z.string().max(300, "Keep the subject under 300 characters."),
+    body: z
+      .string()
+      .max(
+        19990 - quote.length,
+        "This message is too long to save. Shorten it.",
+      )
+      .refine(
+        (v) => kind === "forward" || v.trim().length > 0,
+        "Write a message first.",
+      ),
+  });
+
+  const {
+    register,
+    setValue,
+    getValues,
+    handleSubmit,
+    watch,
+    setFocus,
+    formState: { errors },
+  } = useForm<Draft>({ resolver: zodResolver(schema), defaultValues: initial });
+
+  useEffect(() => {
+    const sub = watch((value) =>
+      onChangeRef.current({
+        toEmail: value.toEmail ?? "",
+        subject: value.subject ?? "",
+        body: value.body ?? "",
+      }),
+    );
+    return () => sub.unsubscribe();
+  }, [watch]);
+
+  useEffect(() => {
+    if (startWithAI) {
+      startWriting();
+      return;
+    }
+    setFocus(kind === "reply" ? "body" : "toEmail");
+  }, [kind, setFocus]);
+
+  function startWriting() {
+    const area = formRef.current?.querySelector("textarea");
+    setSource({
+      body: getValues("body"),
+      subject: getValues("subject"),
+      quote,
+      start: area?.selectionStart ?? 0,
+      end: area?.selectionEnd ?? 0,
+    });
+  }
+  async function finish(action: "save" | "copy" | "discard") {
+    if (!persist || busy || submitted.current) return;
+    wait(true);
+    try {
+      await persist(getValues(), action);
+    } catch (error) {
+      setConflict((error as { status?: number }).status === 409);
+      warn(
+        (error as { data?: { error?: string } }).data?.error ||
+          "Could not save changes. Your text is still here.",
+      );
+      wait(false);
+    }
+  }
+  const back = () => (persist ? void finish("save") : onClose());
+  const submit = handleSubmit((data) => {
+    if (submitted.current || source || busy) return;
+    submitted.current = true;
+    onQueue(data);
+  });
+
+  const problem =
+    errors.toEmail?.message ?? errors.subject?.message ?? errors.body?.message;
+
+  const field =
+    "min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground";
+  const text =
+    "col-start-1 row-start-1 w-full min-w-0 max-w-[62ch] break-words prose-mail";
+
+  const fields = (
+    <>
+      <label
+        className={cn(
+          "flex h-[52px] shrink-0 items-center border-b transition-colors duration-75 focus-within:border-foreground",
+        )}
+      >
+        <span className="w-[72px] text-muted-foreground">To</span>
+        <input
+          {...register("toEmail")}
+          type="email"
+          autoComplete="off"
+          spellCheck={false}
+          aria-invalid={!!errors.toEmail}
+          data-testid="input-to"
+          className={field}
+        />
+      </label>
+      <label
+        className={cn(
+          "flex h-[52px] shrink-0 items-center border-b transition-colors duration-75 focus-within:border-foreground",
+        )}
+      >
+        <span className="w-[72px] text-muted-foreground">Subject</span>
+        <input
+          {...register("subject")}
+          autoComplete="off"
+          aria-invalid={!!errors.subject}
+          data-testid="input-subject"
+          className={cn(field, "text-lg font-semibold tracking-tight")}
+        />
+      </label>
+      {/* The hidden copy sets the height, so the page scrolls, not the field. */}
+      <div
+        className={cn(
+          "grid pt-3",
+
+          "flex-1 min-h-[140px]",
+        )}
+      >
+        <div
+          aria-hidden="true"
+          className={cn(text, "invisible whitespace-pre-wrap")}
+        >
+          {`${watch("body")}\n`}
+        </div>
+        <textarea
+          {...register("body")}
+          readOnly={!!source}
+          aria-label="Message"
+          aria-invalid={!!errors.body}
+          placeholder={kind === "forward" ? "Add a note" : "Write your message"}
+          data-testid="input-body"
+          className={cn(
+            text,
+            "resize-none overflow-hidden bg-transparent p-0 outline-none placeholder:text-muted-foreground",
+          )}
+        />
+      </div>
+      <div className={"pb-3"}>
+        {source ? (
+          <Writer
+            source={source}
+            close={() => {
+              setSource(null);
+              setFocus("body");
+            }}
+            apply={(body) => {
+              setValue("body", body, {
+                shouldDirty: true,
+                shouldValidate: true,
+              });
+              setSource(null);
+              setFocus("body");
+            }}
+          />
+        ) : null}
+      </div>
+      {quote && (
+        <div className={"pb-2"}>
+          <Tip
+            label={showQuote ? "Hide quoted text" : "Show quoted text"}
+            side="right"
+          >
+            <button
+              type="button"
+              onClick={() => setShowQuote((v) => !v)}
+              aria-expanded={showQuote}
+              aria-label="Quoted text"
+              data-testid="button-toggle-quote"
+              className="grid h-8 w-9 place-items-center rounded-full bg-secondary text-muted-foreground hover:text-foreground"
+            >
+              <Ellipsis className="size-4" />
+            </button>
+          </Tip>
+          {showQuote && (
+            <div
+              data-testid="text-quote"
+              className="prose-mail mt-3 whitespace-pre-wrap break-words border-l-2 pl-4 text-muted-foreground"
+            >
+              {quote}
+            </div>
+          )}
+        </div>
+      )}
+    </>
+  );
+
+  const footer = (
+    <footer className="shrink-0 border-t pb-5 pt-3">
+      {problem && (
+        <p
+          role="alert"
+          data-testid="status-compose-error"
+          className="pb-3 text-[14px] font-medium text-destructive"
+        >
+          {problem}
+        </p>
+      )}
+      {warning && (
+        <p role="alert" className="mb-2 text-sm">
+          {warning}{" "}
+          {conflict && (
+            <button
+              type="button"
+              className="text-link"
+              onClick={() => finish("copy")}
+            >
+              Save as copy
+            </button>
+          )}
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Tip label="Send" keys={[modifier, "↵"]} side="top">
+          <button
+            type="submit"
+            disabled={!!source}
+            data-testid="button-send"
+            className="btn !px-7"
+          >
+            Send
+          </button>
+        </Tip>
+        <div className="flex min-w-0 flex-1 justify-center">
+          <WritingCommands
+            busy={!!source}
+            form={formRef}
+            mode={mode}
+            setMode={setMode}
+            insert={(body) =>
+              setValue("body", body, {
+                shouldDirty: true,
+                shouldValidate: true,
+              })
+            }
+            write={startWriting}
+          />
+        </div>
+        {persist && (
+          <button
+            className="btn-quiet"
+            type="button"
+            disabled={!!source || busy}
+            onClick={back}
+          >
+            {busy ? "Saving…" : "Save draft"}
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={
+            persist
+              ? () => {
+                  if (confirm("Discard this draft and its changes?"))
+                    void finish("discard");
+                }
+              : onDiscard
+          }
+          data-testid="button-discard"
+          className="btn-quiet max-sm:ml-auto"
+        >
+          Discard
+        </button>
+      </div>
+    </footer>
+  );
+
+  return (
+    <form
+      inert={busy}
+      ref={formRef}
+      onSubmit={submit}
+      noValidate
+      data-testid={`form-${kind}`}
+      onKeyDown={(e) => {
+        if (e.defaultPrevented || mode || e.nativeEvent.isComposing) return;
+        if (e.key === "Enter" && e.target instanceof HTMLInputElement) {
+          e.preventDefault();
+          setFocus(e.target.name === "toEmail" ? "subject" : "body");
+          return;
+        }
+        if (source && e.key === "Escape") {
+          e.preventDefault();
+          setSource(null);
+          setFocus("body");
+          return;
+        }
+        if (e.key === "Escape") {
+          e.preventDefault();
+          back();
+        }
+      }}
+      className="absolute inset-0 flex flex-col bg-background"
+    >
+      <div className="flex h-[60px] shrink-0 items-center border-b">
+        <div className="flex w-[52px] shrink-0 justify-center md:w-[64px]">
+          <Tip label="Back, keep draft" keys={["esc"]}>
+            <button
+              type="button"
+              onClick={back}
+              aria-label="Back, keep draft"
+              data-testid="button-close-compose"
+              className="icon-button"
+            >
+              <ArrowLeft className="size-5" strokeWidth={1.7} />
+            </button>
+          </Tip>
+        </div>
+        <h1 className="text-[21px] font-semibold tracking-tight">
+          {kind === "new"
+            ? "New message"
+            : kind === "reply"
+              ? "Reply"
+              : "Forward"}
+        </h1>
+        <span
+          data-testid="text-compose-notice"
+          className="ml-auto pr-5 text-[13px] text-muted-foreground"
+        >
+          <span className="sm:hidden">Trial · Not sent</span>
+          <span className="hidden sm:inline">
+            Trial inbox · Saves to Sent without delivery
+          </span>
+        </span>
+      </div>
+      <div className="pane-scroll min-h-0 flex-1">
+        <div className="mx-auto flex min-h-full max-w-[800px] flex-col px-5 pb-2 pt-4 md:px-10 md:pt-8">
+          {fields}
+        </div>
+      </div>
+      <div className="mx-auto w-full max-w-[800px] px-5 md:px-10">{footer}</div>
+    </form>
+  );
+}

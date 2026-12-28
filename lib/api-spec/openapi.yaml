@@ -1,0 +1,510 @@
+openapi: 3.1.0
+info:
+  # Do not change the title, if the title changes, the import paths will be broken
+  title: Api
+  version: 0.1.0
+  description: API specification
+servers:
+  - url: /api
+    description: Base API path
+tags:
+  - name: health
+    description: Health operations
+paths:
+  /healthz:
+    get:
+      operationId: healthCheck
+      tags: [health]
+      summary: Health check
+      description: Returns server health status
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+  /trial:
+    delete:
+      operationId: resetTrial
+      summary: Remove the signed-in user's sample messages and restore initial samples on next visit
+      responses:
+        "204": { description: Trial cleared }
+        "401": { description: Sign in required }
+  /emails:
+    get:
+      operationId: listEmails
+      summary: List emails in a view, newest first
+      parameters:
+        - name: view
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [inbox, starred, snoozed, sent, done, trash, all]
+        - name: format
+          in: query
+          schema: { type: string, enum: [compact, full] }
+        - name: category
+          in: query
+          description: Split inbox filter, only meaningful for the inbox view
+          schema:
+            type: string
+            enum: [important, other]
+        - name: q
+          in: query
+          description: Search sender, recipient, subject and body
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Emails
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Email"
+    post:
+      operationId: sendEmail
+      summary: Save a composed message to Sent. Demo mailbox, nothing is delivered.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmailInput"
+      responses:
+        "201":
+          description: Saved to Sent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Email"
+  /emails/snapshot:
+    get:
+      operationId: getMailPage
+      summary: Compact page or changed rows within the loaded range
+      parameters:
+        - { name: view, in: query, required: true, schema: { type: string, enum: [inbox, starred, snoozed, sent, done, trash, all] } }
+        - { name: category, in: query, schema: { type: string, enum: [important, other] } }
+        - { name: q, in: query, schema: { type: string } }
+        - { name: senders, in: query, schema: { type: string } }
+        - { name: cursor, in: query, schema: { type: string } }
+        - { name: since, in: query, schema: { type: string } }
+        - { name: afterId, in: query, schema: { type: integer, minimum: 0 } }
+        - { name: context, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Up to 100 previews or changes; cursor bounds the loaded prefix during sync
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MailPage" }
+        "400": { description: Invalid query or cursor }
+  /emails/summary:
+    get:
+      operationId: getMailboxSummary
+      summary: Counts for navigation and split inbox
+      responses:
+        "200":
+          description: Counts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MailboxSummary"
+  /emails/{id}:
+    get:
+      operationId: getEmail
+      summary: Read a full message without changing its read state
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Full email
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Email" }
+        "404":
+          description: Not found
+    patch:
+      operationId: updateEmail
+      summary: Mark read, star, move to done or trash, snooze or unsnooze
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmailUpdate"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Email"
+        "404":
+          description: Not found
+  /assistants:
+    get:
+      operationId: getConnections
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AssistantState" }
+  /assistants/change:
+    post:
+      operationId: changeConnection
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AssistantChange" }
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AssistantState" }
+  /assistants/test:
+    post:
+      operationId: testConnection
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AssistantCheck" }
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AssistantTest" }
+  /assistants/consent:
+    post:
+      operationId: assistantConsent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ConsentInput" }
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConsentResult" }
+  /ai/settings:
+    get:
+      operationId: getAISettings
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AIState" }
+    post:
+      operationId: configureAI
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AIConfig" }
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AIState" }
+  /ai/automatic:
+    post:
+      operationId: generateAutomaticDraft
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WritingResult" }
+  /drafts:
+    get:
+      operationId: listDrafts
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/MailDraft" } }
+    post:
+      operationId: saveDraft
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DraftInput" }
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MailDraft" }
+  /drafts/discard:
+    post:
+      operationId: discardDraft
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DraftRef" }
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WritingResult" }
+  /ai/mail:
+    post:
+      operationId: assistMail
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WritingInput" }
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WritingResult" }
+        "400": { description: Invalid input }
+        "404": { description: Not found }
+        "429": { description: Too many requests }
+        "502": { description: Service unavailable }
+components:
+  schemas:
+    AssistantState:
+      type: object
+      required: [url, preview, grants, events, requests, profile]
+      properties:
+        url: { type: string }
+        preview: { type: boolean }
+        grants: { type: array, items: { $ref: "#/components/schemas/AssistantGrant" } }
+        events: { type: array, items: { $ref: "#/components/schemas/AssistantEvent" } }
+        requests: { type: array, items: { $ref: "#/components/schemas/AssistantRequest" } }
+        profile: { $ref: "#/components/schemas/MailProfile" }
+    AssistantGrant:
+      type: object
+      required: [id, name, scopes, expires]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        scopes: { type: array, items: { type: string } }
+        expires: { type: string }
+    AssistantEvent:
+      type: object
+      required: [action, at, result, name]
+      properties:
+        action: { type: string }
+        at: { type: string }
+        result: { type: string }
+        name: { type: string }
+    AssistantRequest:
+      type: object
+      required: [id, name, action, status, subject, address, body, deadline]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        action: { type: string }
+        status: { type: string }
+        subject: { type: string }
+        address: { type: string }
+        body: { type: string }
+        deadline: { type: string }
+    MailProfile:
+      type: object
+      required: [version, vip, reading, snippets]
+      properties:
+        version: { type: integer }
+        vip: { type: array, items: { type: string } }
+        reading: { $ref: "#/components/schemas/ReaderOptions" }
+        snippets: { type: array, items: { $ref: "#/components/schemas/PersonalSnippet" } }
+    ReaderOptions:
+      type: object
+      required: []
+      properties:
+        accent: { type: string }
+        density: { type: string }
+        previews: { type: string }
+        font: { type: string }
+        size: { type: string }
+        theme: { type: string }
+    PersonalSnippet:
+      type: object
+      required: [name, text]
+      properties:
+        name: { type: string }
+        text: { type: string }
+    AssistantChange:
+      type: object
+      required: [action]
+      properties:
+        action: { type: string }
+        id: { type: string }
+        version: { type: integer }
+        vip: { type: array, items: { type: string } }
+        reading: { $ref: "#/components/schemas/ReaderOptions" }
+    AssistantCheck:
+      type: object
+      required: [check]
+      properties:
+        check: { type: boolean }
+    AssistantTest:
+      type: object
+      required: [tools, protocol]
+      properties:
+        tools: { type: integer }
+        protocol: { type: string }
+    ConsentInput:
+      type: object
+      required: [id, decision]
+      properties:
+        id: { type: string }
+        decision: { type: string }
+        scopes: { type: array, items: { type: string } }
+    ConsentResult:
+      type: object
+      required: [name, redirect, scopes]
+      properties:
+        name: { type: string }
+        redirect: { type: string }
+        scopes: { type: array, items: { type: string } }
+        callback: { type: string }
+    AIState:
+      type: object
+      required: [available, active, openai, anthropic, responses, followups]
+      properties:
+        available: { type: boolean }
+        active: { type: string, enum: [openai, anthropic, none] }
+        openai: { type: boolean }
+        anthropic: { type: boolean }
+        responses: { type: boolean }
+        followups: { type: boolean }
+    AIConfig:
+      type: object
+      required: [provider, action]
+      properties:
+        provider: { type: string, enum: [openai, anthropic] }
+        action: { type: string, enum: [connect, switch, disconnect, automate] }
+        secret: { type: string, maxLength: 512 }
+        responses: { type: boolean }
+        followups: { type: boolean }
+    DraftRef:
+      type: object
+      required: [id, version]
+      properties:
+        id: { type: string, format: uuid }
+        version: { type: integer, minimum: 1 }
+    DraftInput:
+      type: object
+      required: [kind, toEmail, subject, body, quote]
+      properties:
+        previous: { $ref: "#/components/schemas/DraftRef" }
+        kind: { type: string, enum: [new, reply, forward] }
+        sourceId: { type: integer }
+        toEmail: { type: string, maxLength: 320 }
+        subject: { type: string, maxLength: 300 }
+        body: { type: string, maxLength: 20000 }
+        quote: { type: string, maxLength: 20000 }
+    MailDraft:
+      allOf:
+        - $ref: "#/components/schemas/DraftInput"
+        - $ref: "#/components/schemas/DraftRef"
+        - type: object
+          required: [generated, updated]
+          properties:
+            generated: { type: boolean }
+            updated: { type: string, format: date-time }
+    MailPage:
+      type: object
+      required: [rows, removed, sync, total, summary]
+      properties:
+        rows: { type: array, items: { $ref: "#/components/schemas/Email" } }
+        removed: { type: array, items: { type: integer } }
+        cursor: { type: string }
+        sync: { type: string }
+        moreChanges: { type: integer }
+        total: { type: integer }
+        summary: { $ref: "#/components/schemas/MailboxSummary" }
+    WritingInput:
+      type: object
+      required: [mode, text]
+      properties:
+        mode: { type: string, enum: [summary, write, ask, replies] }
+        text: { type: string, maxLength: 42000 }
+        instruction: { type: string, maxLength: 1500 }
+    WritingResult:
+      type: object
+      required: [text]
+      properties:
+        text: { type: string }
+        choices: { type: array, items: { type: string } }
+        sources: { type: array, items: { $ref: "#/components/schemas/Email" } }
+    Email:
+      type: object
+      required: [id, folder, category, fromName, fromEmail, toEmail, subject, body, receivedAt, read, starred, snoozedUntil]
+      properties:
+        id: { type: integer }
+        folder: { type: string, enum: [inbox, sent, done, trash] }
+        category: { type: string, enum: [important, other] }
+        truncated: { type: boolean }
+        fromName: { type: string }
+        fromEmail: { type: string }
+        toEmail: { type: string }
+        subject: { type: string }
+        body: { type: string }
+        confirmedAt: { type: ["string", "null"], format: date-time }
+        receivedAt: { type: string, format: date-time }
+        read: { type: boolean }
+        starred: { type: boolean }
+        snoozedUntil: { type: ["string", "null"], format: date-time }
+    EmailInput:
+      type: object
+      required: [toEmail, subject, body]
+      properties:
+        draft: { $ref: "#/components/schemas/DraftRef" }
+        toEmail: { type: string, format: email, maxLength: 320 }
+        subject: { type: string, maxLength: 300 }
+        body: { type: string, minLength: 1, maxLength: 20000 }
+    EmailUpdate:
+      type: object
+      properties:
+        folder: { type: string, enum: [inbox, sent, done, trash] }
+        read: { type: boolean }
+        starred: { type: boolean }
+        snoozedUntil: { type: ["string", "null"], format: date-time }
+    MailboxSummary:
+      type: object
+      required: [inboxUnread, importantCount, otherCount, starredCount, snoozedCount]
+      properties:
+        inboxUnread: { type: integer }
+        importantCount: { type: integer }
+        otherCount: { type: integer }
+        starredCount: { type: integer }
+        snoozedCount: { type: integer }
+    HealthStatus:
+      type: object
+      properties:
+        status:
+          type: string
+      required:
+        - status
+

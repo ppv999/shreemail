@@ -1,0 +1,42 @@
+import {
+  pgTable,
+  text,
+  boolean,
+  timestamp,
+  integer,
+  uuid,
+  index,
+  primaryKey,
+} from "drizzle-orm/pg-core";
+export const personalAI = pgTable("personal_ai", {
+  owner: text("owner").primaryKey(),
+  openai: text("openai"),
+  anthropic: text("anthropic"),
+  active: text("active"),
+  responses: boolean("responses").notNull().default(false),
+  followups: boolean("followups").notNull().default(false),
+});
+export const savedDrafts = pgTable(
+  "mail_drafts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    owner: text("owner").notNull(),
+    version: integer("version").notNull().default(1),
+    toEmail: text("to_email").notNull(),
+    subject: text("subject").notNull(),
+    body: text("body").notNull(),
+    quote: text("quote").notNull().default(""),
+    kind: text("kind").notNull(),
+    sourceId: integer("source_id"),
+    generated: boolean("generated").notNull().default(false),
+    updated: timestamp("updated", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [index("draft_owner_idx").on(t.owner, t.updated)],
+);
+export const draftAttempts = pgTable(
+  "draft_attempts",
+  { owner: text("owner").notNull(), sourceId: integer("source_id").notNull() },
+  (t) => [primaryKey({ columns: [t.owner, t.sourceId] })],
+);
