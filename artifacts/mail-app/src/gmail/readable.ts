@@ -40,6 +40,8 @@ export const linked = (text: string) =>
 const each = (body: Body) => (typeof body === "string" ? [body] : body);
 const wordsOf = (piece: Piece) =>
   typeof piece === "string" ? piece : piece.text;
+/** The text alone, without where its links lead. */
+export const textOf = (body: Body = "") => each(body).map(wordsOf).join("");
 export const size = (body: Body) =>
   each(body).reduce((sum, piece) => sum + wordsOf(piece).length, 0);
 

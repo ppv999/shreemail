@@ -204,15 +204,31 @@ export const AIStateActive = {
   none: 'none',
 } as const;
 
+export type AIModelProvider = typeof AIModelProvider[keyof typeof AIModelProvider];
+
+
+export const AIModelProvider = {
+  openai: 'openai',
+  anthropic: 'anthropic',
+} as const;
+
+export interface AIModel {
+  provider: AIModelProvider;
+  name: string;
+  /** What ShreeMail asks this model for */
+  use: string;
+}
+
 export interface AIState {
   available: boolean;
   active: AIStateActive;
-  /** AI runs on the app's own key */
-  shared: boolean;
   openai: boolean;
   anthropic: boolean;
   responses: boolean;
   followups: boolean;
+  /** The person allowed this provider to get Gmail text on request */
+  gmail: boolean;
+  models: AIModel[];
 }
 
 export type AIConfigProvider = typeof AIConfigProvider[keyof typeof AIConfigProvider];
@@ -228,9 +244,11 @@ export type AIConfigAction = typeof AIConfigAction[keyof typeof AIConfigAction];
 
 export const AIConfigAction = {
   connect: 'connect',
+  check: 'check',
   switch: 'switch',
   disconnect: 'disconnect',
   automate: 'automate',
+  gmail: 'gmail',
 } as const;
 
 export interface AIConfig {
@@ -238,6 +256,8 @@ export interface AIConfig {
   action: AIConfigAction;
   /** @maxLength 512 */
   secret?: string;
+  /** Whether Gmail text may go to this provider on request */
+  gmail?: boolean;
   responses?: boolean;
   followups?: boolean;
 }
@@ -347,6 +367,8 @@ export interface WritingInput {
   text: string;
   /** @maxLength 1500 */
   instruction?: string;
+  /** The text comes from Gmail and not from the trial inbox */
+  gmail?: boolean;
 }
 
 export interface WritingResult {

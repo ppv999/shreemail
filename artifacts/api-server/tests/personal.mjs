@@ -61,33 +61,48 @@ const request = async (owner, path, body, code = 200) => {
     code,
     `${path} expected ${code}, got ${result.code}: ${result.data?.error ?? ""}`,
   );
-  assert(!JSON.stringify(result.data).includes("sk-"));
+  for (const key of [open, anth])
+    assert(!JSON.stringify(result.data).includes(key));
   return result.data;
 };
-const setup = (provider, secret) =>
-  request(a, "/ai/settings", { provider, action: "connect", secret });
+const setup = (provider, secret, code) =>
+  request(a, "/ai/settings", { provider, action: "connect", secret }, code);
 const open = "sk-" + randomUUID(),
   anth = "sk-ant-" + randomUUID();
 let calls = 0,
   reply = "OK",
   endpoint = "",
-  reject = false;
+  /** The models asked, and everything of the last request. */
+  models = [],
+  asked = {},
+  /** An answer to play instead, for the models it wants to refuse. */
+  refuse = () => undefined;
+const no = (status, error, headers) =>
+  Response.json({ type: "error", error, request_id: "r" }, { status, headers });
 global.fetch = async (url, init) => {
   calls++;
   endpoint = new URL(url).hostname;
   assert.equal(init.redirect, "error");
   assert(!init.body.includes("sk-"));
+  asked = JSON.parse(init.body);
+  models.push(asked.model);
   const headers = new Headers(init.headers);
-  if (reject)
-    return Response.json({ error: { message: open } }, { status: 401 });
+  const refusal = refuse(asked.model);
+  if (refusal) return refusal;
   if (endpoint === "api.openai.com") {
     assert.equal(headers.get("authorization"), "Bearer " + open);
+    assert.equal(asked.store, false);
     return Response.json({ choices: [{ message: { content: reply } }] });
   }
   assert.equal(endpoint, "api.anthropic.com");
   assert.equal(headers.get("authorization"), "Bearer " + anth);
   return Response.json({ content: [{ type: "text", text: reply }] });
 };
+/** Forgets what person A has used up, but for the automatic drafts. */
+const rest = () =>
+  pool.query("delete from trial_usage where key=any($1)", [
+    ["ai:" + a, "ai-day:" + a, "test:" + a],
+  ]);
 try {
   delete process.env.MAIL_VAULT_KEY;
   assert.equal((await request(a, "/ai/settings")).available, false);
@@ -101,8 +116,27 @@ try {
   process.env.MAIL_VAULT_KEY =
     randomUUID().replaceAll("-", "") + randomUUID().replaceAll("-", "");
   const writing = { mode: "write", instruction: "shorter", text: "draft" };
+  const reading = { mode: "summary", text: "abc" };
   await request(a, "/ai/mail", writing, 409);
-  assert.equal((await setup("openai", open)).active, "openai");
+  // A key that cannot be right is refused without asking anybody.
+  for (const [provider, secret, words] of [
+    ["openai", "hello", /whole key.*start with sk-\./],
+    ["anthropic", "sk-short", /whole key.*start with sk-ant-/],
+    ["openai", anth, /a key from Anthropic/],
+    ["anthropic", open, /a key from OpenAI/],
+  ]) {
+    const wrong = await setup(provider, secret, 400);
+    assert.match(wrong.error, words);
+  }
+  assert.equal(calls, 0);
+  // "Accepted" means that every model answered.
+  const mine = await setup("openai", open);
+  assert.equal(mine.active, "openai");
+  assert.deepEqual(models.sort(), ["gpt-6-luna", "gpt-6.2-sol"]);
+  assert.deepEqual(
+    mine.models.filter((m) => m.provider === "openai").map((m) => m.name),
+    ["gpt-6-luna", "gpt-6.2-sol"],
+  );
   const cipher = (
     await pool.query("select openai from personal_ai where owner=$1", [a])
   ).rows[0].openai;
@@ -113,19 +147,271 @@ try {
     [b, cipher],
   );
   await request(b, "/ai/mail", writing, 409);
-  reject = true;
-  await request(
-    a,
-    "/ai/settings",
-    { action: "connect", provider: "openai", secret: "sk-" + randomUUID() },
-    403,
+  // One refused model is enough to refuse the key. The saved one stays.
+  refuse = (model) =>
+    model === "gpt-6.2-sol" &&
+    no(404, { code: "model_not_found", message: open });
+  const blocked = await setup("openai", open, 403);
+  assert.match(blocked.error, /can’t use gpt-6\.2-sol/);
+  assert.match(blocked.fix.href, /^https:\/\/platform\.openai\.com\//);
+  refuse = () => undefined;
+  assert.equal(
+    (await pool.query("select openai from personal_ai where owner=$1", [a]))
+      .rows[0].openai,
+    cipher,
   );
-  reject = false;
+  // A small model reads, the stronger one writes.
   await request(a, "/ai/mail", writing);
-  assert.equal(endpoint, "api.openai.com");
+  assert.deepEqual([endpoint, asked.model], ["api.openai.com", "gpt-6.2-sol"]);
+  await request(a, "/ai/mail", reading);
+  assert.equal(asked.model, "gpt-6-luna");
   await setup("anthropic", anth);
-  await request(a, "/ai/mail", { mode: "summary", text: "abc" });
-  assert.equal(endpoint, "api.anthropic.com");
+  await request(a, "/ai/mail", reading);
+  assert.deepEqual(
+    [endpoint, asked.model],
+    ["api.anthropic.com", "claude-haiku-5-5"],
+  );
+  await request(a, "/ai/mail", writing);
+  assert.equal(asked.model, "claude-sonnet-5-6");
+  await rest();
+
+  // Every reason a provider gives is told in words the person can act on, and
+  // nothing the provider wrote is passed on.
+  const reasons = [
+    [
+      "openai",
+      401,
+      { code: "invalid_api_key" },
+      403,
+      /doesn’t accept this key/,
+    ],
+    [
+      "openai",
+      403,
+      { code: "missing_scope" },
+      403,
+      /isn’t allowed to use gpt-6-luna/,
+    ],
+    [
+      "openai",
+      404,
+      { code: "model_not_found" },
+      403,
+      /can’t use gpt-6-luna.*for summaries/,
+    ],
+    [
+      "openai",
+      403,
+      { code: "unsupported_country_region_territory" },
+      403,
+      /doesn’t serve the country/,
+    ],
+    [
+      "openai",
+      429,
+      { code: "credit_balance_exhausted", type: "insufficient_quota" },
+      402,
+      /OpenAI credit is used up/,
+    ],
+    ["openai", 429, { type: "insufficient_quota" }, 402, /credit is used up/],
+    [
+      "openai",
+      429,
+      { code: "credit_balance_exhausted" },
+      402,
+      /OpenAI credit is used up/,
+    ],
+    [
+      "openai",
+      429,
+      { code: "billing_not_active" },
+      402,
+      /problem with the payment/,
+    ],
+    [
+      "openai",
+      429,
+      { code: "project_spend_limit_exceeded" },
+      402,
+      /The OpenAI project of this key has reached its spending limit/,
+    ],
+    [
+      "openai",
+      429,
+      { code: "rate_limit_exceeded" },
+      429,
+      /too many requests.*in 20 seconds/,
+      { "retry-after": "20" },
+    ],
+    [
+      "openai",
+      400,
+      { code: "context_length_exceeded" },
+      413,
+      /too long for gpt-6-luna/,
+    ],
+    [
+      "openai",
+      503,
+      { code: "server_is_overloaded" },
+      502,
+      /gpt-6-luna is overloaded/,
+    ],
+    ["openai", 500, {}, 502, /problem on its side/],
+    [
+      "openai",
+      418,
+      { code: "made_up_reason" },
+      502,
+      /error 418, made_up_reason/,
+    ],
+    ["openai", 418, { code: `no ${open}` }, 502, /\(error 418\)/],
+    [
+      "anthropic",
+      401,
+      { type: "authentication_error" },
+      403,
+      /Anthropic doesn’t accept this key/,
+    ],
+    [
+      "anthropic",
+      402,
+      { type: "billing_error" },
+      402,
+      /problem with the payment/,
+    ],
+    [
+      "anthropic",
+      403,
+      { type: "permission_error" },
+      403,
+      /isn’t allowed to use claude-haiku-5-5/,
+    ],
+    [
+      "anthropic",
+      404,
+      { type: "not_found_error" },
+      403,
+      /can’t use claude-haiku-5-5/,
+    ],
+    [
+      "anthropic",
+      400,
+      {
+        type: "invalid_request_error",
+        message: "Your credit balance is too low to access the Anthropic API.",
+      },
+      402,
+      /Anthropic credit is used up/,
+    ],
+    [
+      "anthropic",
+      400,
+      {
+        type: "invalid_request_error",
+        message: "You have reached your specified API usage limits.",
+      },
+      402,
+      /reached its spending limit/,
+    ],
+    [
+      "anthropic",
+      400,
+      { type: "invalid_request_error", message: "something else " },
+      502,
+      /error 400, invalid_request_error/,
+    ],
+    [
+      "anthropic",
+      429,
+      { type: "rate_limit_error" },
+      429,
+      /too many requests.*in 2 minutes/,
+      { "retry-after": "110" },
+    ],
+    [
+      "anthropic",
+      529,
+      { type: "overloaded_error" },
+      502,
+      /claude-haiku-5-5 is overloaded/,
+    ],
+  ];
+  let now = "anthropic";
+  for (const [provider, status, error, code, words, headers] of reasons) {
+    if (provider !== now)
+      await request(a, "/ai/settings", { provider, action: "switch" });
+    now = provider;
+    refuse = () => no(status, { message: open + anth, ...error }, headers);
+    const told = await request(a, "/ai/mail", reading, code);
+    assert.match(told.error, words);
+    await rest();
+  }
+  refuse = () => {
+    throw new TypeError("fetch failed");
+  };
+  assert.match(
+    (await request(a, "/ai/mail", reading, 502)).error,
+    /couldn’t reach Anthropic/,
+  );
+  // A saved key can be tested again, and says the same.
+  refuse = (model) =>
+    model === "claude-sonnet-5-6" && no(403, { type: "permission_error" });
+  const check = { provider: "anthropic", action: "check" };
+  assert.match(
+    (await request(a, "/ai/settings", check, 403)).error,
+    /claude-sonnet-5-6/,
+  );
+  refuse = () => undefined;
+  await request(a, "/ai/settings", check);
+  await request(b, "/ai/settings", check, 409);
+  await rest();
+
+  // Text from Gmail goes out only after the person agreed, and to nobody but
+  // the provider they agreed to.
+  const gmail = { ...reading, gmail: true };
+  const agree = (provider, yes, code) =>
+    request(a, "/ai/settings", { provider, action: "gmail", gmail: yes }, code);
+  const asking = calls;
+  assert.match(
+    (await request(a, "/ai/mail", gmail, 403)).error,
+    /Allow AI on your Gmail/,
+  );
+  assert.equal(calls, asking);
+  await agree("openai", true, 409);
+  assert.equal((await agree("anthropic", true)).gmail, true);
+  await request(a, "/ai/mail", {
+    ...gmail,
+    text: "Hi\n\n\n\n  see https://example.com/a/very/long?id=me@example.org or www.example.net/b?key=1. Not https://example.org or www.example.org/ Bye",
+  });
+  assert.match(
+    asked.messages[0].content,
+    /Hi\\n\\nsee https:\/\/example\.com\/… or www\.example\.net\/… Not https:\/\/example\.org or www\.example\.org\/ Bye/,
+  );
+  reply = JSON.stringify({ choices: ["Yes."] });
+  const picks = await request(a, "/ai/mail", { ...gmail, mode: "replies" });
+  assert.deepEqual(picks.choices, ["Yes."]);
+  assert.match(asked.messages[0].content, /abc/);
+  reply = "OK";
+  await request(a, "/ai/mail", { ...gmail, mode: "ask" }, 400);
+  await request(a, "/ai/mail", { ...writing, gmail: true });
+  assert.equal(asked.model, "claude-sonnet-5-6");
+  const other = await request(a, "/ai/settings", {
+    provider: "openai",
+    action: "switch",
+  });
+  assert.equal(other.gmail, false);
+  await request(a, "/ai/mail", gmail, 403);
+  // Coming back asks again: an agreement nobody sees could not be taken back.
+  const back = { provider: "anthropic", action: "switch" };
+  assert.equal((await request(a, "/ai/settings", back)).gmail, false);
+  await request(a, "/ai/mail", gmail, 403);
+  await agree("anthropic", true);
+  assert.equal((await request(a, "/ai/settings", back)).gmail, true);
+  assert.equal((await agree("anthropic", false)).gmail, false);
+  await request(a, "/ai/mail", gmail, 403);
+  await agree("anthropic", true);
+  await rest();
   const rows = (
     await pool.query(
       `insert into emails(owner_id,from_name,from_email,to_email,subject,body) values ($1,'Jane','j@example.org','a@example.org','Lemon','Are you free tomorrow?'),($2,'J','else@example.org','b@example.org','Lemon','private') returning id`,
@@ -185,8 +471,18 @@ try {
   assert.deepEqual(await request(a, "/drafts"), []);
   await request(a, "/ai/automatic", {});
   assert.equal(calls, before + 1);
-  await request(a, "/ai/mail", writing, 429);
-  await pool.query(`delete from trial_usage where key=$1`, ["ai:" + a]);
+  // Six a minute and thirty a day, whatever they are for.
+  await rest();
+  for (let i = 0; i < 6; i++) await request(a, "/ai/mail", reading);
+  assert.match((await request(a, "/ai/mail", reading, 429)).error, /a minute/);
+  await pool.query("delete from trial_usage where key=$1", ["ai:" + a]);
+  await pool.query("update trial_usage set calls=30 where key=$1", [
+    "ai-day:" + a,
+  ]);
+  const enough = await request(a, "/ai/mail", reading, 429);
+  assert.match(enough.error, /30 times in a day/);
+  await rest();
+  const later = calls;
   await pool.query(
     `insert into emails(owner_id,folder,from_name,from_email,to_email,subject,body,received_at) select $1,'sent','A','a@example.org','b@example.org','Follow '||n,'Did it work?',now()-interval '3 days' from generate_series(1,3)n`,
     [a],
@@ -200,7 +496,7 @@ try {
   const drafts = await request(a, "/drafts");
   assert.equal(drafts.length, 2);
   assert.equal(drafts[0].toEmail, "b@example.org");
-  assert.equal(calls, before + 3);
+  assert.equal(calls, later + 2);
   await request(a, "/drafts/discard", drafts[0]);
   assert.equal(
     (
@@ -220,86 +516,46 @@ try {
   await call(a, "delete", "/trial");
   assert.deepEqual(await request(a, "/drafts"), []);
 
-  // The app's own key serves people without one, and nobody else. What earlier
-  // runs used of its day does not count here.
-  const everybody = "delete from trial_usage where key='ai-app-day'";
-  await pool.query(everybody);
+  // Without a key there is no AI. The app has none that could step in.
+  process.env.OPENAI_API_KEY = open;
+  const quiet = calls;
+  const none = await request(c, "/ai/settings");
+  assert.deepEqual([none.active, none.openai], ["none", false]);
+  await request(c, "/ai/mail", writing, 409);
+  await request(c, "/ai/automatic", {});
   const automate = { provider: "openai", action: "automate", followups: true };
   await request(c, "/ai/settings", automate, 409);
-  process.env.OPENAI_API_KEY = open;
-  reply = "OK";
-  const ready = await request(c, "/ai/settings");
-  assert.deepEqual(
-    [ready.active, ready.shared, ready.openai],
-    ["openai", true, false],
-  );
-  assert.equal((await request(c, "/ai/mail", writing)).text, "OK");
-  assert.equal(endpoint, "api.openai.com");
-  // B has a key of their own that cannot be opened. It is not passed over.
+  delete process.env.OPENAI_API_KEY;
+  // B has a key that cannot be opened. That is said, too.
   await request(b, "/ai/mail", writing, 409);
-  assert.equal((await request(b, "/ai/settings")).shared, false);
-  assert.equal((await request(c, "/ai/settings", automate)).followups, true);
-  await pool.query(
-    `insert into emails(owner_id,folder,from_name,from_email,to_email,subject,body,received_at) values($1,'sent','C','c@example.org','d@example.org','Plan','Is this fine?',now()-interval '3 days')`,
-    [c],
-  );
-  await request(c, "/ai/automatic", {});
-  assert.equal((await request(c, "/drafts")).length, 1);
-  await request(c, "/ai/settings", { ...automate, provider: "anthropic" }, 409);
-  reject = true;
-  const refused = await call(c, "post", "/ai/mail", {}, writing);
-  assert.equal(refused.code, 403);
-  assert.match(refused.data.error, /ShreeMail's own AI key/);
-  reject = false;
-  // A person's own provider takes over, with automatic drafts off again.
-  const mine = await request(c, "/ai/settings", {
-    provider: "anthropic",
-    action: "connect",
-    secret: anth,
-  });
-  assert.deepEqual(
-    [mine.active, mine.shared, mine.followups],
-    ["anthropic", false, false],
-  );
-  await request(c, "/ai/mail", writing);
-  assert.equal(endpoint, "api.anthropic.com");
-  // A key of one's own that is saved but switched off means AI is off. Mail
-  // never moves to the app's key unasked.
+  assert.equal(calls, quiet);
+  // Removing a key takes back what was allowed with it.
   await request(c, "/ai/settings", {
     provider: "openai",
     action: "connect",
     secret: open,
   });
-  const off = await request(c, "/ai/settings", {
+  const allow = { provider: "openai", action: "gmail", gmail: true };
+  await request(c, "/ai/settings", allow);
+  // Another key of the same provider changes nothing about it. Another
+  // provider does.
+  const connect = (provider, secret) =>
+    request(c, "/ai/settings", { provider, action: "connect", secret });
+  assert.equal((await connect("openai", open)).gmail, true);
+  assert.equal((await connect("anthropic", anth)).gmail, false);
+  assert.equal((await connect("openai", open)).gmail, false);
+  await request(c, "/ai/settings", allow);
+  const gone = await request(c, "/ai/settings", {
     provider: "openai",
     action: "disconnect",
   });
-  assert.deepEqual(
-    [off.active, off.shared, off.anthropic],
-    ["none", false, true],
-  );
-  const unasked = calls;
-  await request(c, "/ai/mail", writing, 409);
-  await request(c, "/ai/settings", automate, 409);
-  assert.equal(calls, unasked);
-  // Without the app's key, saved choices wait quietly.
+  assert.deepEqual([gone.active, gone.gmail], ["none", false]);
   await request(c, "/ai/settings", {
-    provider: "anthropic",
-    action: "disconnect",
+    provider: "openai",
+    action: "connect",
+    secret: open,
   });
-  assert.equal((await request(c, "/ai/settings")).shared, true);
-  // The app's key has a ceiling for everybody together.
-  await pool.query("update trial_usage set calls=500 where key='ai-app-day'");
-  const full = await call(c, "post", "/ai/mail", {}, writing);
-  assert.equal(full.code, 429);
-  assert.match(full.data.error, /own AI key has reached its limit/);
-  await pool.query(everybody);
-  await request(c, "/ai/settings", automate);
-  delete process.env.OPENAI_API_KEY;
-  const quiet = calls;
-  await request(c, "/ai/automatic", {});
-  assert.equal(calls, quiet);
-  assert.equal((await request(c, "/ai/settings")).active, "none");
+  assert.equal((await request(c, "/ai/settings")).gmail, false);
   console.log(
     "Personal AI, mock SDKs, citations, limits, owner isolation, drafts and send checks passed.",
   );

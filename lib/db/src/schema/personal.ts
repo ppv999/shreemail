@@ -14,6 +14,8 @@ export const personalAI = pgTable("personal_ai", {
   openai: text("openai"),
   anthropic: text("anthropic"),
   active: text("active"),
+  /** The provider this person lets ShreeMail send Gmail text to, on request. */
+  gmail: text("gmail"),
   responses: boolean("responses").notNull().default(false),
   followups: boolean("followups").notNull().default(false),
 });

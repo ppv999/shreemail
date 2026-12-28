@@ -943,6 +943,7 @@ export default function MailPage({
         value={
           owner
             ? {
+                owner,
                 state: personal.data,
                 setup: () => setOverlay("ai"),
                 reply: (email, text) => {

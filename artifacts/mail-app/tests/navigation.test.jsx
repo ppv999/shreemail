@@ -1055,6 +1055,7 @@ test("signed-in trial saves, reopens and restores a draft on Undo; disabled AI p
         active: "none",
         responses: false,
         followups: false,
+        models: [],
       });
     if (path === "/api/drafts") {
       if (init.method === "GET") return Response.json([saved]);

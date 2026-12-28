@@ -6,6 +6,7 @@ import {
   getGmail,
   type GmailState,
 } from "@workspace/api-client-react";
+import { GmailAI } from "@/gmail/ai";
 import { gmailClient, type Access, type Gmail } from "@/gmail/client";
 import GmailInbox from "@/gmail/inbox";
 import { explain, linkKeys } from "@/gmail/link";
@@ -114,18 +115,20 @@ export default function GmailPage({
 
   if (api)
     return (
-      <GmailInbox
-        api={api}
-        active={active}
-        expired={ended}
-        address={state?.address ?? ""}
-        close={() => {
-          stop();
-          void check();
-        }}
-        signOut={signOut}
-        disconnect={disconnect}
-      />
+      <GmailAI owner={owner} active={active && !ended}>
+        <GmailInbox
+          api={api}
+          active={active}
+          expired={ended}
+          address={state?.address ?? ""}
+          close={() => {
+            stop();
+            void check();
+          }}
+          signOut={signOut}
+          disconnect={disconnect}
+        />
+      </GmailAI>
     );
   if (!active) return null;
   if (!state && !notice && remembered(owner) !== "none")
@@ -284,7 +287,8 @@ function Setup({
           <ShieldCheck className="shrink-0" size={18} />
           ShreeMail keeps an encrypted key to your mailbox until you disconnect.
           Your messages go straight from Gmail to this browser. They aren’t
-          stored by ShreeMail, copied to the trial inbox or sent to AI.
+          stored by ShreeMail or copied to the trial inbox, and go to AI only
+          when you ask for it.
         </p>
       </div>
     </main>

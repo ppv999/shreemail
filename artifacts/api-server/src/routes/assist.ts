@@ -29,7 +29,7 @@ export function handle(
           .status(400)
           .json({ error: "Invalid request. Check the field lengths." });
       else if (error instanceof MailError)
-        res.status(error.status).json({ error: error.message });
+        res.status(error.status).json({ error: error.message, fix: error.fix });
       else res.status(500).json({ error: "Unable to complete request." });
     }
   };

@@ -25,6 +25,7 @@ export function WritingCommands({
   insert,
   write,
   busy = false,
+  gmail = false,
 }: {
   form: RefObject<HTMLFormElement | null>;
   mode: WritingMode;
@@ -32,6 +33,8 @@ export function WritingCommands({
   insert: (value: string) => void;
   write?: () => void;
   busy?: boolean;
+  /** Which inbox the list of shortcuts is about. */
+  gmail?: boolean;
 }) {
   const extra = useContext(ExtraSnippets);
   const [tip, setTip] = useState(0);
@@ -52,6 +55,8 @@ export function WritingCommands({
     function key(e: KeyboardEvent) {
       if (e.isComposing || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey)
         return;
+      // A window in front has the keyboard.
+      if (!mode && document.querySelector('[role="dialog"]')) return;
       const key = e.key.toLowerCase();
       if (busy) {
         if (key === "k") {
@@ -107,7 +112,7 @@ export function WritingCommands({
         <span className="hidden sm:inline">{hints[tip % hints.length]}</span>
       </button>
       {mode === "help" ? (
-        <Help gmail={!write} onClose={close} />
+        <Help gmail={gmail} onClose={close} />
       ) : (
         mode && (
           <Window

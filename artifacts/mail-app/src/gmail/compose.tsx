@@ -1,4 +1,6 @@
-import { useRef, useState } from "react";
+import { useContext, useRef, useState } from "react";
+import { Writer } from "@/components/mail/assist";
+import { Personal } from "@/components/mail/personal";
 import {
   WritingCommands,
   type WritingMode,
@@ -14,12 +16,15 @@ export type Draft = {
 
 export function GmailCompose({
   draft,
+  quote,
   online,
   onChange,
   onSend,
   onDiscard,
 }: {
   draft: Draft;
+  /** What the message being answered says, for AI to go by. */
+  quote: () => string;
   online: boolean;
   /** Hears every keystroke. The fields keep the text, so nothing draws again. */
   onChange: (draft: Draft) => void;
@@ -32,9 +37,33 @@ export function GmailCompose({
   const [mode, setMode] = useState<WritingMode>(null);
   const values = useRef(draft);
   const sent = useRef(false);
+  const ai = useContext(Personal);
+  /** What AI is asked to work on. The fields wait meanwhile. */
+  const [source, setSource] =
+    useState<Parameters<typeof Writer>[0]["source"]>();
+  const asked = useRef(false);
   function change(part: Partial<Draft>) {
     values.current = { ...values.current, ...part };
     onChange(values.current);
+  }
+  function setText(text: string) {
+    area.current!.value = text;
+    change({ text });
+  }
+  async function write() {
+    if (asked.current) return;
+    asked.current = true;
+    const yes = await ai!.allow!(() => !!area.current);
+    asked.current = false;
+    // The message can be gone by now.
+    if (!yes || !area.current) return;
+    const { subject, text: body } = values.current;
+    const { selectionStart: start, selectionEnd: end } = area.current;
+    setSource({ body, subject, start, end, quote: quote() });
+  }
+  function endWriting() {
+    setSource(undefined);
+    area.current?.focus();
   }
   const line =
     "border-b bg-transparent py-3 outline-none focus:border-foreground";
@@ -43,6 +72,10 @@ export function GmailCompose({
       ref={form}
       onKeyDown={(e) => {
         if (e.nativeEvent.isComposing || e.defaultPrevented || mode) return;
+        if (e.key === "Escape" && source) {
+          e.preventDefault();
+          endWriting();
+        }
         if (e.key === "Enter" && e.target instanceof HTMLInputElement) {
           e.preventDefault();
           const fields = e.currentTarget.querySelectorAll<
@@ -54,7 +87,7 @@ export function GmailCompose({
       className="flex mx-auto min-h-0 w-full max-w-[800px] flex-1 flex-col gap-1 py-8"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!online || sent.current) return;
+        if (!online || sent.current || source) return;
         if (!values.current.text.trim()) {
           // Spaces alone: the browser asks for a message, as for an empty one.
           area.current!.value = "";
@@ -89,6 +122,7 @@ export function GmailCompose({
       <textarea
         required
         ref={area}
+        readOnly={!!source}
         autoFocus={!!draft.reply}
         aria-label="Message"
         className="prose-mail mx-auto min-h-24 w-full max-w-[62ch] flex-1 resize-none bg-transparent py-5 outline-none"
@@ -96,8 +130,21 @@ export function GmailCompose({
         defaultValue={draft.text}
         onChange={(e) => change({ text: e.target.value })}
       />
+      {source && (
+        // A long answer scrolls here, so the message stays in sight.
+        <div className="pane-scroll max-h-[55dvh] shrink-0">
+          <Writer
+            source={source}
+            close={endWriting}
+            apply={(text) => {
+              setText(text);
+              endWriting();
+            }}
+          />
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-3">
-        <button className="btn" disabled={!online}>
+        <button className="btn" disabled={!online || !!source}>
           Send via Gmail
         </button>
         <button
@@ -111,13 +158,13 @@ export function GmailCompose({
           Discard
         </button>
         <WritingCommands
+          gmail
+          busy={!!source}
           form={form}
           mode={mode}
           setMode={setMode}
-          insert={(text) => {
-            if (area.current) area.current.value = text;
-            change({ text });
-          }}
+          insert={setText}
+          write={ai?.allow && online ? write : undefined}
         />
       </div>
     </form>

@@ -1,7 +1,13 @@
 import { act, Profiler } from "react";
 import { createRoot } from "react-dom/client";
 import { Provider as TooltipProvider } from "@radix-ui/react-tooltip";
-import { changeGmail, getGmail } from "@workspace/api-client-react";
+import {
+  assistMail,
+  changeGmail,
+  configureAI,
+  getAISettings,
+  getGmail,
+} from "@workspace/api-client-react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import GmailPage from "@/pages/gmail";
 import { fakeGmail } from "./fake-gmail.mjs";
@@ -13,6 +19,9 @@ vi.mock("@workspace/api-client-react", async (original) => ({
   ...(await original()),
   getGmail: vi.fn(),
   changeGmail: vi.fn(),
+  getAISettings: vi.fn(),
+  configureAI: vi.fn(),
+  assistMail: vi.fn(),
 }));
 
 let root, gmail, draws, height, resized;
@@ -40,10 +49,15 @@ async function tick(ms = 0) {
       await new Promise((resolve) => setImmediate(resolve));
   });
 }
-function key(key) {
+function key(key, { on = document.body, ...more } = {}) {
   act(() => {
-    document.body.dispatchEvent(
-      new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+    on.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key,
+        bubbles: true,
+        cancelable: true,
+        ...more,
+      }),
     );
   });
 }
@@ -138,7 +152,7 @@ beforeEach(() => {
         this.cb = cb;
       }
       observe() {
-        (resized = this.cb)();
+        (resized = () => this.cb([]))();
       }
       unobserve() {}
       disconnect() {}
@@ -153,8 +167,14 @@ beforeEach(() => {
   history.replaceState(null, "", "/gmail");
   gmail = fakeGmail();
   vi.stubGlobal("fetch", vi.fn(gmail.fetch));
-  getGmail.mockReset();
-  changeGmail.mockReset();
+  for (const played of [
+    getGmail,
+    changeGmail,
+    getAISettings,
+    configureAI,
+    assistMail,
+  ])
+    played.mockReset();
   document.body.innerHTML = '<div id="root"></div>';
   root = createRoot($("#root"));
 });
@@ -897,4 +917,399 @@ test("Escape leaves the search box and brings the folder back", async () => {
   expect(rows()).toHaveLength(4);
   key("j");
   expect(chosen()).toBe("m1");
+});
+
+/** What the server says about somebody's AI. */
+const noAI = {
+  available: true,
+  active: "none",
+  openai: false,
+  anthropic: false,
+  responses: false,
+  followups: false,
+  gmail: false,
+  models: [
+    { provider: "openai", name: "small-one", use: "summaries" },
+    { provider: "openai", name: "strong-one", use: "writing" },
+  ],
+};
+const withKey = { ...noAI, active: "openai", openai: true };
+const allowed = { ...withKey, gmail: true };
+const dialog = () => $('[role="dialog"]')?.textContent;
+/** Opens one message with an id of its own, as answers are kept for a visit. */
+async function openOne(id, more) {
+  gmail.add({ id, date: Date.now(), text: "Can we meet on Friday?", ...more });
+  await open({ count: 0 });
+  key("Enter");
+  await tick();
+}
+
+test("the first summary leads through the key and the agreement, then goes on by itself", async () => {
+  await openOne("ai1");
+  // Nothing about AI is asked for until somebody wants it.
+  expect(getAISettings).not.toHaveBeenCalled();
+  getAISettings.mockResolvedValue(noAI);
+  assistMail.mockResolvedValue({ text: "They ask for Friday." });
+  await click(button("Summarize with AI"));
+  await tick();
+  expect(button("Summarizing…").disabled).toBe(true);
+  expect(dialog()).toContain("Your AI provider");
+  expect(assistMail).not.toHaveBeenCalled();
+  // A key that is refused says why, and where to put it right.
+  configureAI.mockRejectedValueOnce({
+    data: {
+      error: "Your OpenAI credit is used up.",
+      fix: { text: "Open OpenAI billing", href: "https://example.org/pay" },
+    },
+  });
+  const paste = async (secret) => {
+    if (!$('[aria-label="OpenAI API key"]')) await click(button("Connect"));
+    type('[aria-label="OpenAI API key"]', secret);
+    await act(async () =>
+      $('[aria-label="OpenAI API key"]').form.requestSubmit(),
+    );
+    await tick();
+  };
+  await paste("sk-refused");
+  expect(dialog()).toContain("Your OpenAI credit is used up.");
+  expect($('a[href="https://example.org/pay"]')).not.toBeNull();
+  configureAI.mockResolvedValue(withKey);
+  getAISettings.mockResolvedValue(withKey);
+  await paste("sk-good");
+  expect(configureAI).toHaveBeenLastCalledWith({
+    action: "connect",
+    provider: "openai",
+    secret: "sk-good",
+  });
+  expect(dialog()).toContain(
+    "Accepted. small-one and strong-one both answered.",
+  );
+  expect(dialog()).toContain("ShreeMail sends the message to OpenAI");
+  expect(dialog()).toContain("the message you are answering");
+  expect(assistMail).not.toHaveBeenCalled();
+  configureAI.mockResolvedValue(allowed);
+  await click(button("Allow"));
+  await tick();
+  expect(configureAI).toHaveBeenLastCalledWith({
+    action: "gmail",
+    provider: "openai",
+    gmail: true,
+  });
+  expect(dialog()).toBeUndefined();
+  expect(assistMail).toHaveBeenCalledExactlyOnceWith({
+    mode: "summary",
+    text: "Subject ai1\nCan we meet on Friday?",
+    gmail: true,
+  });
+  expect($("article").textContent).toContain("They ask for Friday.");
+});
+
+test("while the AI settings do not load, nothing is sent", async () => {
+  await openOne("ai0");
+  getAISettings.mockRejectedValue(new Error("offline"));
+  await click(button("Summarize with AI"));
+  await tick();
+  expect(dialog()).toContain("Settings unavailable");
+  expect(assistMail).not.toHaveBeenCalled();
+  // They come at the second try. A key that was there before was not tested now.
+  getAISettings.mockResolvedValue(withKey);
+  await click(button("Settings unavailable · Retry"));
+  await tick();
+  expect(dialog()).toContain("Use AI on your Gmail?");
+  expect(dialog()).not.toContain("Accepted.");
+  configureAI.mockResolvedValue(allowed);
+  assistMail.mockResolvedValue({ text: "They ask for Friday." });
+  await click(button("Allow"));
+  await tick();
+  expect($("article").textContent).toContain("They ask for Friday.");
+  // Known once, they are not needed again for the next message.
+  gmail.add({ id: "ai00", date: Date.now() - 60_000 });
+  await tick(30_000);
+  getAISettings.mockRejectedValue(new Error("offline"));
+  key("j");
+  await tick(200);
+  expect(subject()).toBe("Subject ai00");
+  await click(button("Summarize with AI"));
+  await tick();
+  expect(dialog()).toBeUndefined();
+  expect(assistMail).toHaveBeenCalledTimes(2);
+});
+
+test("saying no sends nothing, and an answer is paid for once", async () => {
+  await openOne("ai2");
+  gmail.add({ id: "older", date: Date.now() - 60_000 });
+  await tick(30_000);
+  getAISettings.mockResolvedValue(withKey);
+  await click(button("Summarize with AI"));
+  await tick();
+  expect(dialog()).toContain("Use AI on your Gmail?");
+  await click(button("Not now"));
+  await tick();
+  expect(assistMail).not.toHaveBeenCalled();
+  expect(button("Summarize with AI").disabled).toBe(false);
+  // Allowed in the trial inbox or in another tab in the meantime.
+  getAISettings.mockResolvedValue(allowed);
+  const answer = Promise.withResolvers();
+  assistMail.mockReturnValue(answer.promise);
+  await click(button("Summarize with AI"));
+  await tick();
+  // Leaving and coming back while it is under way does not ask again.
+  key("j");
+  await tick();
+  expect(subject()).toBe("Subject older");
+  key("k");
+  await tick(200);
+  await click(button("Summarize with AI"));
+  answer.resolve({ text: "Friday it is." });
+  await tick();
+  expect($("article").textContent).toContain("Friday it is.");
+  // What was answered once is there at once, without a question to anybody.
+  await click(button("Hide AI summary"));
+  getAISettings.mockClear();
+  await click(button("Summarize with AI"));
+  await tick();
+  expect($("article").textContent).toContain("Friday it is.");
+  expect(getAISettings).not.toHaveBeenCalled();
+  expect(assistMail).toHaveBeenCalledTimes(1);
+});
+
+test("closing a message takes back what was pressed for it", async () => {
+  await openOne("ai7");
+  gmail.add({ id: "ai8", date: Date.now() - 60_000 });
+  await tick(30_000);
+  let settings = Promise.withResolvers();
+  getAISettings.mockReturnValue(settings.promise);
+  await click(button("Summarize with AI"));
+  key("j");
+  await tick(200);
+  expect(subject()).toBe("Subject ai8");
+  settings.resolve(withKey);
+  await tick();
+  expect(dialog()).toBeUndefined();
+  settings = Promise.withResolvers();
+  getAISettings.mockReturnValue(settings.promise);
+  await click(button("Summarize with AI"));
+  key("Escape");
+  await tick();
+  settings.resolve(allowed);
+  await tick();
+  expect(assistMail).not.toHaveBeenCalled();
+});
+
+test("going to another screen ends the question about AI", async () => {
+  await openOne("ai9");
+  getAISettings.mockResolvedValue(withKey);
+  await click(button("Summarize with AI"));
+  await tick();
+  expect(dialog()).toContain("Use AI on your Gmail?");
+  await draw(false);
+  await tick();
+  await draw();
+  await tick();
+  expect(dialog()).toBeUndefined();
+  expect(button("Summarize with AI").disabled).toBe(false);
+  expect(assistMail).not.toHaveBeenCalled();
+});
+
+test("a link that ends takes the question about AI along", async () => {
+  await openOne("ai11");
+  getAISettings.mockResolvedValue(withKey);
+  key("r");
+  type("form textarea", "friday ok");
+  key("j", { ctrlKey: true });
+  await tick();
+  expect(dialog()).toContain("Use AI on your Gmail?");
+  gmail.keys.clear();
+  changeGmail.mockResolvedValue({ available: true, linked: false });
+  await tick(30_000);
+  expect($("h1").textContent).toBe("Gmail session ended");
+  expect($("textarea").value).toContain("friday ok");
+  expect(dialog()).toBeUndefined();
+});
+
+test("of two answers about the settings the latest question counts", async () => {
+  await openOne("ai12");
+  gmail.add({ id: "ai13", date: Date.now() - 60_000 });
+  await tick(30_000);
+  const first = Promise.withResolvers();
+  getAISettings.mockReturnValueOnce(first.promise);
+  await click(button("Summarize with AI"));
+  key("j");
+  await tick(200);
+  // Another tab has connected another provider by now.
+  getAISettings.mockResolvedValue({
+    ...withKey,
+    active: "anthropic",
+    anthropic: true,
+  });
+  await click(button("Summarize with AI"));
+  await tick();
+  expect(dialog()).toContain("sends the message to Claude (Anthropic)");
+  first.resolve(allowed);
+  await tick();
+  expect(dialog()).toContain("sends the message to Claude (Anthropic)");
+  expect(assistMail).not.toHaveBeenCalled();
+});
+
+test("opening the AI settings takes back what was pressed before", async () => {
+  await openOne("ai14");
+  const slow = Promise.withResolvers();
+  getAISettings.mockReturnValueOnce(slow.promise).mockResolvedValue(allowed);
+  await click(button("Summarize with AI"));
+  await act(async () => $('header [aria-label="Reading settings"]').click());
+  await click(button("AI settings"));
+  slow.resolve(allowed);
+  await tick();
+  expect(dialog()).toContain("Your AI provider");
+  expect(button("Summarize with AI").disabled).toBe(false);
+  expect(assistMail).not.toHaveBeenCalled();
+});
+
+test("no draft goes to another provider than the one named beside it", async () => {
+  await openOne("ai10");
+  getAISettings.mockResolvedValue(allowed);
+  key("r");
+  type("form textarea", "friday ok");
+  key("j", { ctrlKey: true });
+  await tick();
+  expect($("form").textContent).toContain("Uses OpenAI with this draft");
+  // Another tab connects Anthropic, and allows it for Gmail as well.
+  getAISettings.mockResolvedValue({
+    ...allowed,
+    active: "anthropic",
+    anthropic: true,
+  });
+  await click(button("Shorten"));
+  await tick();
+  expect(assistMail).not.toHaveBeenCalled();
+  expect(dialog()).toContain("sends the message to Claude (Anthropic)");
+  configureAI.mockResolvedValue({ ...allowed, active: "anthropic" });
+  assistMail.mockResolvedValue({ text: "Friday." });
+  await click(button("Allow"));
+  await tick();
+  expect(assistMail).toHaveBeenCalledTimes(1);
+  expect($("form").textContent).toContain("Uses Claude (Anthropic)");
+});
+
+test("a suggested reply opens as an answer, and a failure can be tried again", async () => {
+  await openOne("ai3");
+  getAISettings.mockResolvedValue(allowed);
+  assistMail.mockRejectedValueOnce({
+    data: { error: "small-one is overloaded at OpenAI right now." },
+  });
+  await click(button("Suggest replies"));
+  await tick();
+  expect($("article").textContent).toContain("small-one is overloaded");
+  assistMail.mockResolvedValue({ text: "", choices: ["Friday works.", "No."] });
+  await click(button("Suggest replies"));
+  await tick();
+  expect(assistMail).toHaveBeenCalledTimes(2);
+  await click(button("Friday works."));
+  expect($("form h1").textContent).toBe("Reply");
+  expect($('[aria-label="To"]').value).toBe("sender@example.invalid");
+  expect($("form textarea").value).toBe("Friday works.");
+  // It counts as written, so it is not lost unasked.
+  expect(held()).toBe(true);
+});
+
+test("AI writes into the message only when the person takes it", async () => {
+  await openOne("ai4");
+  getAISettings.mockResolvedValue(allowed);
+  assistMail.mockResolvedValue({ text: "Friday at ten suits me." });
+  key("r");
+  // More than AI can take at once.
+  type("form textarea", "Long. ".repeat(8_000));
+  key("j", { ctrlKey: true });
+  await tick();
+  expect($("form").textContent).toContain("This draft is too long for AI.");
+  expect($("form textarea")).not.toBe(document.activeElement);
+  key("Escape", { on: document.activeElement });
+  expect($("form").textContent).not.toContain("This draft is too long for AI.");
+  type("form textarea", "friday ok");
+  // The whole draft selected is the draft, and is not sent twice.
+  $("form textarea").select();
+  key("j", { ctrlKey: true });
+  await tick();
+  expect($("form textarea").readOnly).toBe(true);
+  expect(button("Send via Gmail").disabled).toBe(true);
+  // Escape leaves the writer at any time, also while it writes.
+  const slow = Promise.withResolvers();
+  assistMail.mockReturnValueOnce(slow.promise);
+  point(button("Shorten"));
+  await tick();
+  expect($("form").textContent).toContain("Writing…");
+  expect($("form").contains(document.activeElement)).toBe(true);
+  key("Escape", { on: document.activeElement });
+  expect($("form textarea").readOnly).toBe(false);
+  expect(document.activeElement).toBe($("form textarea"));
+  slow.resolve({ text: "Too late." });
+  await tick();
+  expect($("form").textContent).not.toContain("Too late.");
+  $("form textarea").select();
+  key("j", { ctrlKey: true });
+  await tick();
+  await click(button("Polish writing"));
+  await tick();
+  const [asked] = assistMail.mock.lastCall;
+  expect(asked).toMatchObject({
+    mode: "write",
+    instruction: "Polish writing",
+    gmail: true,
+  });
+  expect(JSON.parse(asked.text)).toEqual({
+    subject: "Re: Subject ai4",
+    quotedContext: "Can we meet on Friday?",
+    draft: "friday ok",
+  });
+  expect($("form textarea").value).toBe("friday ok");
+  await click(button("Use draft"));
+  expect($("form textarea").value).toBe("Friday at ten suits me.");
+  expect($("form textarea").readOnly).toBe(false);
+  await send();
+  await tick(10_000);
+  const [, words] = sent()[0].raw.split("\r\n\r\n");
+  expect(Buffer.from(words, "base64").toString()).toBe(
+    "Friday at ten suits me.",
+  );
+});
+
+test("a read-only link offers no replies, and a mail without words no AI", async () => {
+  gmail.add({ id: "ai5", date: Date.now(), text: "Some words." });
+  gmail.add({ id: "ai6", date: Date.now() - 1000, text: "" });
+  localStorage.setItem("shreemail.gmail", "user_1 readonly");
+  getGmail.mockResolvedValue({ ...link, access: "readonly" });
+  await draw();
+  await tick();
+  key("Enter");
+  await tick();
+  expect(button("Suggest replies")).toBeUndefined();
+  expect(button("Summarize with AI")).toBeDefined();
+  key("j");
+  await tick(200);
+  expect($("article h1").textContent).toBe("Subject ai6");
+  expect(button("Summarize with AI")).toBeUndefined();
+});
+
+test("AI settings can be opened from the reading settings, and AI taken back", async () => {
+  await open({ count: 1 });
+  getAISettings.mockResolvedValue(allowed);
+  await act(async () => $('header [aria-label="Reading settings"]').click());
+  await click(button("AI settings"));
+  await tick();
+  expect(dialog()).toContain("Use AI on my Gmail messages when I ask for it");
+  // Automatic drafts belong to the trial inbox.
+  expect(dialog()).not.toContain("Automatic drafts");
+  // The window in front has the keyboard.
+  key("k", { ctrlKey: true });
+  expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+  configureAI.mockResolvedValue(withKey);
+  getAISettings.mockResolvedValue(withKey);
+  await click($('[role="dialog"] input[type="checkbox"]'));
+  await tick();
+  expect(configureAI).toHaveBeenLastCalledWith({
+    action: "gmail",
+    provider: "openai",
+    gmail: false,
+  });
+  expect($('[role="dialog"] input[type="checkbox"]').checked).toBe(false);
 });

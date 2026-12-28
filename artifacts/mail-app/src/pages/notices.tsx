@@ -18,6 +18,8 @@ export default function Notices() {
   function follow(e: MouseEvent) {
     const link = (e.target as Element).closest("a");
     if (!link || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    // Another place on this page is the browser's to find.
+    if (link.hash && link.pathname === location.pathname) return;
     if (link.origin !== location.origin || /\.\w+$/.test(link.pathname)) return;
     e.preventDefault();
     go(link.pathname.slice(base.length - 1));

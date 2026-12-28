@@ -13,6 +13,8 @@ export * from './adminVisit';
 export * from './aIConfig';
 export * from './aIConfigAction';
 export * from './aIConfigProvider';
+export * from './aIModel';
+export * from './aIModelProvider';
 export * from './aIState';
 export * from './aIStateActive';
 export * from './assistantChange';

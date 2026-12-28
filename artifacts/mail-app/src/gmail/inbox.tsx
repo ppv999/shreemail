@@ -17,6 +17,7 @@ import type { Gmail, Message } from "./client";
 import { GmailCompose, type Draft } from "./compose";
 import { GmailList } from "./list";
 import { answerTo } from "./people";
+import { textOf } from "./readable";
 import { GmailReader } from "./reader";
 import { useGmailAhead } from "./use-gmail-ahead";
 import { belongs, folders, useGmailList, type Folder } from "./use-gmail-list";
@@ -184,7 +185,7 @@ export default function GmailInbox({
     setError("");
     setNotice("");
   }
-  function compose(reply?: Message) {
+  function compose(reply?: Message, text = "") {
     if (!write) return;
     edit({
       reply,
@@ -194,7 +195,7 @@ export default function GmailInbox({
           ? reply.subject
           : "Re: " + reply.subject
         : "",
-      text: "",
+      text,
     });
   }
   function done() {
@@ -215,7 +216,10 @@ export default function GmailInbox({
   }
 
   const key = useStable((e: KeyboardEvent) => {
-    if (!active || expired) return;
+    // Escape has closed a window in front. The message behind it stays open.
+    if (!active || expired || e.defaultPrevented) return;
+    // Another window than the one with the shortcuts has the keyboard.
+    if (!commands && document.querySelector('[role="dialog"]')) return;
     if (!draft && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
       e.preventDefault();
       setCommands((v) => !v);
@@ -280,6 +284,7 @@ export default function GmailInbox({
   const moveBy = useStable(move);
   const back = useStable(() => setReading(false));
   const reply = useStable(() => compose(current));
+  const answer = useStable((text: string) => compose(current, text));
   const starIt = useStable(star);
   const fileIt = useStable(file);
   const newMessage = useStable(() => compose());
@@ -387,6 +392,7 @@ export default function GmailInbox({
                     "R · Reply",
                     "E · Archive",
                     "S · Star",
+                    `${modifier} J · Write with AI while composing`,
                     `${modifier} ; · Insert snippet while writing`,
                     `${modifier} Enter · Send`,
                   ]
@@ -438,6 +444,9 @@ export default function GmailInbox({
       {draft ? (
         <GmailCompose
           draft={writing.current ?? draft}
+          quote={() =>
+            draft.reply ? textOf(api.peek(draft.reply.id)).slice(0, 6000) : ""
+          }
           online={online}
           onChange={keep}
           onSend={send}
@@ -455,6 +464,7 @@ export default function GmailInbox({
           onSeen={seen}
           onBack={back}
           onReply={reply}
+          onAnswer={answer}
           onStar={starIt}
           onFile={fileIt}
           onMove={moveBy}

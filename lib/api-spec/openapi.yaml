@@ -532,22 +532,31 @@ components:
         callback: { type: string }
     AIState:
       type: object
-      required: [available, active, shared, openai, anthropic, responses, followups]
+      required: [available, active, openai, anthropic, responses, followups, gmail, models]
       properties:
         available: { type: boolean }
         active: { type: string, enum: [openai, anthropic, none] }
-        shared: { type: boolean, description: "AI runs on the app's own key" }
         openai: { type: boolean }
         anthropic: { type: boolean }
         responses: { type: boolean }
         followups: { type: boolean }
+        gmail: { type: boolean, description: The person allowed this provider to get Gmail text on request }
+        models: { type: array, items: { $ref: "#/components/schemas/AIModel" } }
+    AIModel:
+      type: object
+      required: [provider, name, use]
+      properties:
+        provider: { type: string, enum: [openai, anthropic] }
+        name: { type: string }
+        use: { type: string, description: What ShreeMail asks this model for }
     AIConfig:
       type: object
       required: [provider, action]
       properties:
         provider: { type: string, enum: [openai, anthropic] }
-        action: { type: string, enum: [connect, switch, disconnect, automate] }
+        action: { type: string, enum: [connect, check, switch, disconnect, automate, gmail] }
         secret: { type: string, maxLength: 512 }
+        gmail: { type: boolean, description: Whether Gmail text may go to this provider on request }
         responses: { type: boolean }
         followups: { type: boolean }
     DraftRef:
@@ -594,6 +603,7 @@ components:
         mode: { type: string, enum: [summary, write, ask, replies] }
         text: { type: string, maxLength: 42000 }
         instruction: { type: string, maxLength: 1500 }
+        gmail: { type: boolean, description: The text comes from Gmail and not from the trial inbox }
     WritingResult:
       type: object
       required: [text]

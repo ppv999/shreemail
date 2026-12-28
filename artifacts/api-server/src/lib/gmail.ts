@@ -15,7 +15,8 @@ import { reserve } from "./quota";
 
 // The server keeps one thing about a linked Gmail account: Google's long-lived
 // key, sealed. The browser gets a key that works for an hour and talks to Gmail
-// itself, so no message passes through this server or is stored on it.
+// itself. A message passes through here only when AI is asked about it
+// (mail-ai.ts), and none is ever stored.
 
 type Row = typeof accounts.$inferSelect;
 

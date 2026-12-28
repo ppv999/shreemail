@@ -1,4 +1,4 @@
-import { memo, useEffect, useReducer, useState } from "react";
+import { memo, useContext, useEffect, useReducer, useState } from "react";
 import {
   ArrowLeft,
   ChevronDown,
@@ -7,10 +7,12 @@ import {
   Star,
 } from "lucide-react";
 import type { Gmail, Message } from "./client";
+import { Assist } from "@/components/mail/assist";
+import { Personal } from "@/components/mail/personal";
 import { letGo } from "@/lib/focus";
 import { fullTime } from "@/lib/mail";
 import { written } from "./people";
-import { blocks, type Body } from "./readable";
+import { blocks, textOf, type Body } from "./readable";
 
 const control = "btn-quiet";
 
@@ -25,6 +27,7 @@ export const GmailReader = memo(function GmailReader({
   onSeen,
   onBack,
   onReply,
+  onAnswer,
   onStar,
   onFile,
   onMove,
@@ -40,6 +43,8 @@ export const GmailReader = memo(function GmailReader({
   onSeen: (message: Message) => void;
   onBack: () => void;
   onReply: () => void;
+  /** Starts a reply with this text. */
+  onAnswer: (text: string) => void;
   onStar: () => void;
   /** Archives the message, or moves it back to the inbox. */
   onFile: () => void;
@@ -103,6 +108,7 @@ export const GmailReader = memo(function GmailReader({
         online={online}
         hurry={hurry}
         onSeen={onSeen}
+        onAnswer={onAnswer}
       />
     </>
   );
@@ -116,6 +122,7 @@ function Article({
   online,
   hurry,
   onSeen,
+  onAnswer,
 }: {
   api: Gmail;
   message: Message;
@@ -123,8 +130,10 @@ function Article({
   online: boolean;
   hurry: boolean;
   onSeen: (message: Message) => void;
+  onAnswer: (text: string) => void;
 }) {
   const { id } = message;
+  const ai = useContext(Personal);
   const [body, setBody] = useState(() => api.peek(id));
   const [problem, setProblem] = useState("");
   const [attempt, retry] = useReducer((n: number) => n + 1, 0);
@@ -163,14 +172,28 @@ function Article({
     if (shown && online) onSeen(message);
     // Once for each opening: a failed change must not repeat itself.
   }, [shown, online]);
+  const text = () => `${message.subject}\n${textOf(body)}`.slice(0, 40000);
   return (
     <article className="pane-scroll mx-auto w-full max-w-3xl flex-1 break-words py-8">
       <h1 className="mail-subject">{message.subject || "(no subject)"}</h1>
-      <p className="mb-8 mt-6 border-t pt-3.5 text-sm text-muted-foreground">
+      <p className="mt-6 border-t pt-3.5 text-sm text-muted-foreground">
         {written(message) ? `To: ${message.to}` : message.from} ·{" "}
         {fullTime(new Date(message.date).toISOString())}
       </p>
-      <div className="prose-mail max-w-[66ch] select-text whitespace-pre-wrap">
+      {/* Without words, as in a mail of pictures, there is nothing to say. */}
+      {ai && body?.length !== 0 && (
+        <div onClick={letGo}>
+          <Assist
+            id={`gmail ${id}`}
+            disabled={!shown || !online}
+            text={text}
+            replies={
+              api.access === "modify" ? { text, pick: onAnswer } : undefined
+            }
+          />
+        </div>
+      )}
+      <div className="prose-mail mt-8 max-w-[66ch] select-text whitespace-pre-wrap">
         {body !== undefined ? (
           <Text body={body} />
         ) : (

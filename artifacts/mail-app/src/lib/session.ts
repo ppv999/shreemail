@@ -31,7 +31,10 @@ function check() {
   if (leaving) return;
   const now = cookie();
   over = now !== person && isHeld();
-  if (!over) person = now;
+  if (!over) {
+    if (person && person !== now) forgetVisits(person);
+    person = now;
+  }
   listeners.forEach((tell) => tell());
 }
 setSession({ current: () => cookie() === person, ended: check });
@@ -55,11 +58,19 @@ export function start() {
   }
   window.location.replace(import.meta.env.BASE_URL);
 }
+/** Every tab keeps its own list of the messages opened in it. */
+function forgetVisits(owner: string) {
+  try {
+    sessionStorage.removeItem("shreemail.visits:" + owner);
+  } catch {
+    /* Storage may be blocked. */
+  }
+}
 /** Takes out of this browser what it keeps of one person's trial inbox. */
 export function forgetTrial(owner: string) {
+  forgetVisits(owner);
   try {
     localStorage.removeItem("shreemail.vip:" + owner);
-    sessionStorage.removeItem("shreemail.visits:" + owner);
   } catch {
     /* Storage may be blocked. */
   }

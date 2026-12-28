@@ -36,12 +36,15 @@
         agree.
       </li>
       <li>
-        Your browser reads your Gmail messages straight from Google. They never
-        pass through ShreeMail’s server and are never stored there.
+        Your browser reads your Gmail messages straight from Google. ShreeMail
+        never stores them. A message passes through its server only when you use
+        AI on it or on your answer to it. It then goes on to OpenAI or
+        Anthropic, whichever you chose.
       </li>
       <li>
         ShreeMail stores your name, your email address, an encrypted key to your
-        mailbox, and when and how long you use ShreeMail.
+        mailbox, when and how long you use ShreeMail, and your AI key, if you
+        add one.
       </li>
       <li>
         ShreeMail does not sell your data, use it for advertising or use it to
@@ -96,8 +99,9 @@
 
     <h2>How ShreeMail uses Google user data</h2>
     <p>
-      Only to sign you in, to give you the mail screen you are using, to enforce
-      usage limits, and to see who uses ShreeMail and how much:
+      Only to sign you in, to give you the mail screen you are using, to help
+      you with a message when you ask AI to, to enforce usage limits, and to see
+      who uses ShreeMail and how much:
     </p>
     <ul>
       <li>
@@ -116,6 +120,12 @@
         <em>Manage mail</em>, opening a message marks it as read.
       </li>
       <li>
+        To summarize a message, suggest replies or help you write, if you ask
+        for it. ShreeMail then sends the text to OpenAI or Anthropic with your
+        own key. What exactly is sent stands under
+        <a href="#ai">AI with your own key</a>.
+      </li>
+      <li>
         To show reported opens. They come from notifications that are already in
         your mailbox, not from tracking pixels or confirmation requests. They do
         not prove that a person read a message.
@@ -128,14 +138,14 @@
     <p>
       ShreeMail does not use Google user data for advertising, to build a
       profile of you or for any purpose that this page does not name. It does
-      not use it to develop, improve or train AI models, and its AI features do
-      not work with Gmail messages. Nobody who runs ShreeMail reads your Gmail
-      messages, because they never reach its server. When you link Gmail, the
-      server asks Google for your Gmail address. Google’s answer also says how
-      many messages the mailbox has, which ShreeMail does not use or keep. After
-      that the server uses the stored key only to get short-lived keys for your
-      own browser, and to end the access at Google when you disconnect, link
-      another mailbox or delete your account.
+      not use it to develop, improve or train AI models. Nobody who runs
+      ShreeMail reads your Gmail messages: its server never stores them, and one
+      passes through it only when you use AI on it or on your answer to it. When
+      you link Gmail, the server asks Google for your Gmail address. Google’s
+      answer also says how many messages the mailbox has, which ShreeMail does
+      not use or keep. After that the server uses the stored key only to get
+      short-lived keys for your own browser, and to end the access at Google
+      when you disconnect, link another mailbox or delete your account.
     </p>
 
     <h2>What ShreeMail stores, and what it never stores</h2>
@@ -173,7 +183,10 @@
       ShreeMail never stores your Gmail messages, their subjects, senders,
       recipients or attachments, your Gmail searches or what you write in the
       Gmail inbox. Your browser exchanges all of that with Google directly, and
-      holds it in the memory of the tab until you close it.
+      holds it in the memory of the tab until you close it. The one exception is
+      AI: the texts named under <a href="#ai">AI with your own key</a> and the
+      answers pass through ShreeMail’s server, without being stored or logged
+      there.
     </p>
     <p>
       What ShreeMail stores for the trial inbox, AI and connected assistants is
@@ -183,16 +196,22 @@
     <h2>Who Google user data is shared with</h2>
     <p>
       ShreeMail does not sell, rent or trade Google user data. It does not
-      transfer it to advertisers, data brokers, AI companies or anybody else,
-      with two exceptions:
+      transfer it to advertisers, data brokers or anybody else, with three
+      exceptions:
     </p>
     <ul>
       <li>
+        <strong>OpenAI or Anthropic</strong>, only if you add your own key for
+        one of them and allow it for Gmail. That company then gets the texts
+        named under <a href="#ai">AI with your own key</a>, each time you ask
+        and at no other time.
+      </li>
+      <li>
         <a href="https://render.com/privacy">Render</a>, the company that hosts
         ShreeMail’s server and database in Singapore, holds what ShreeMail
-        stores. Traffic between you and the server, including the short-lived
-        keys, passes through Cloudflare, which Render uses to run and protect
-        its network.
+        stores. Traffic between you and the server passes through Cloudflare,
+        which Render uses to run and protect its network. That includes the
+        short-lived keys and, when you use AI, the texts and the answers.
       </li>
       <li>Authorities, if the law requires it.</li>
     </ul>
@@ -240,8 +259,10 @@
         <em>Disconnect</em> in the Gmail inbox. ShreeMail then deletes the link
         at once: the mailbox address, the kind of access, the date and the key.
         It also asks Google to end the access. The email address you sign in
-        with stays until you delete your account. At your next sign-in, Google
-        asks again whether ShreeMail may use your Gmail.
+        with stays until you delete your account. An AI key, and what you
+        allowed AI to do, stay too. You can remove both in the AI settings. At
+        your next sign-in, Google asks again whether ShreeMail may use your
+        Gmail.
       </li>
       <li>
         <strong>Shared mailboxes:</strong> if another ShreeMail account has
@@ -275,8 +296,11 @@
         which a connected assistant can add, stay until you delete your account.
       </li>
       <li>
-        <strong>AI keys:</strong> <em>Disconnect</em> in Settings → AI deletes a
-        key.
+        <strong>AI keys:</strong> <em>Disconnect</em> in the AI settings deletes
+        a key from ShreeMail. You find them in the Gmail inbox under
+        <em>Aa</em>, and in the trial inbox under Settings. The key itself keeps
+        working until you delete it at OpenAI or Anthropic. What they already
+        received is not deleted with it.
       </li>
       <li>
         <strong>Unused accounts:</strong> ShreeMail does not delete them by
@@ -323,22 +347,75 @@
       inbox, Send only saves a copy to Sent. Both are separate from Gmail.
     </p>
 
-    <h2>Writing assistance</h2>
+    <h2 id="ai">AI with your own key</h2>
     <p>
-      Optional AI works in the trial inbox, with your own API key for OpenAI or
-      Anthropic. ShreeMail stores the key encrypted. When you use AI, the text
-      it needs goes to the provider you chose: message subjects, bodies, quoted
-      text, draft content and instructions. Ask Inbox includes up to six
-      matching excerpts with names, addresses and dates. Automatic drafts work
-      only if you switch them on. While your trial inbox is on screen, they send
-      your provider important trial messages from the last 14 days, and sent
-      ones without an answer after 48 hours. Your provider’s own data policy
-      applies, and your provider bills you, including for connection tests.
+      AI is optional. It runs on your own API key for OpenAI or Anthropic.
+      ShreeMail stores the key encrypted, with the provider you use and what you
+      allow. When you save or test a key, ShreeMail sends that provider two very
+      short requests without any data about you, to see whether the key works.
     </p>
     <p>
-      Check all results. Nothing is sent automatically. Limits are six requests
-      per minute and 30 daily, including up to three automatic attempts. Failed
-      requests may count.
+      <strong>With Gmail</strong>, ShreeMail asks for your agreement before the
+      first use, and again when you change the provider. You can take it back at
+      any time in the AI settings. AI starts only when you press its button or
+      its shortcut. ShreeMail then sends the provider you chose:
+    </p>
+    <ul>
+      <li>
+        for a summary or for suggested replies, the subject and the text of the
+        open message, with most web addresses shortened to their site,
+      </li>
+      <li>
+        for help with writing, your instruction, the subject and text of your
+        draft, and the text of the message you are answering, with web addresses
+        as they are.
+      </li>
+    </ul>
+    <p>
+      Long messages are cut. Your draft is sent whole, even if you select only a
+      part of it. Attachments, pictures, your other messages, the sender and the
+      recipients are not sent. But the text of a message can quote earlier ones,
+      name people and addresses and describe its pictures. All of that goes
+      along.
+    </p>
+    <p>
+      The text goes from your browser through ShreeMail’s server to the
+      provider, and the answer comes back the same way. ShreeMail stores and
+      logs neither. Your browser keeps an answer until you close or reload the
+      page.
+    </p>
+    <p>
+      <strong>In the trial inbox</strong>, the same buttons send trial messages.
+      Ask Inbox sends your question with up to six matching excerpts, including
+      names, addresses and dates. Automatic drafts work only here and only if
+      you switch them on. While your trial inbox is on screen, they send your
+      provider important trial messages from the last 14 days, and sent ones
+      without an answer after 48 hours.
+    </p>
+    <p>
+      Your provider bills you, also for testing the key, and its own data policy
+      applies.
+      <a href="https://developers.openai.com/api/docs/guides/your-data"
+        >OpenAI</a
+      >
+      and
+      <a
+        href="https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training"
+        >Anthropic</a
+      >
+      say that they do not train their models on what comes through their API,
+      unless you choose to allow it. Both usually delete it within 30 days, but
+      can keep it longer, for example if they suspect abuse or the law asks for
+      it. OpenAI explains this on the same page, Anthropic
+      <a
+        href="https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data"
+        >on another one</a
+      >.
+    </p>
+    <p>
+      Check all results. AI never sends, deletes or changes mail. Limits are six
+      requests per minute and 30 daily, including up to three automatic
+      attempts. Failed requests may count.
     </p>
 
     <h2>Connected assistants</h2>

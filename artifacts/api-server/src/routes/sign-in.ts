@@ -90,7 +90,10 @@ arrival.get(callback, async (req, res) => {
   try {
     const { grant, person } = await exchange(trip, code);
     if (owner) {
-      if ((await signedIn(req, res)) !== owner) throw new Halt("expired");
+      const now = await signedIn(req, res);
+      // Signed out meanwhile: only the sign-in page can say so.
+      if (!now) page = "/sign-in";
+      if (now !== owner) throw new Halt("expired");
       await link(owner, ask, grant);
       return res.redirect(303, to);
     }

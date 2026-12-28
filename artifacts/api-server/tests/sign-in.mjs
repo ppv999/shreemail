@@ -287,6 +287,13 @@ try {
     await b.follow(`${callback}?error=access_denied&state=${state}`),
     request,
   );
+  // Signed out on the way: the sign-in page says so and keeps the request.
+  const late = await signIn(b, ben, { query: "?to=" + request });
+  await b.ask("/sign-out", { method: "POST", body: {}, status: 204 });
+  assert.equal(
+    await b.follow(google.agree(late, ben)),
+    "/sign-in?problem=expired&to=" + request,
+  );
   const third = await signIn(b, ben);
   assert.equal(await b.follow(google.agree(third, ben)), "/gmail");
   assert.equal((await b.ask("/gmail")).address, ben.email);

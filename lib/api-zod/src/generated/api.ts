@@ -441,11 +441,16 @@ export const ChangeGmailResponse = zod.object({
 export const GetAISettingsResponse = zod.object({
   "available": zod.boolean(),
   "active": zod.enum(['openai', 'anthropic', 'none']),
-  "shared": zod.boolean().describe('AI runs on the app\'s own key'),
   "openai": zod.boolean(),
   "anthropic": zod.boolean(),
   "responses": zod.boolean(),
-  "followups": zod.boolean()
+  "followups": zod.boolean(),
+  "gmail": zod.boolean().describe('The person allowed this provider to get Gmail text on request'),
+  "models": zod.array(zod.object({
+  "provider": zod.enum(['openai', 'anthropic']),
+  "name": zod.string(),
+  "use": zod.string().describe('What ShreeMail asks this model for')
+}))
 })
 
 
@@ -455,8 +460,9 @@ export const configureAIBodySecretMax = 512;
 
 export const ConfigureAIBody = zod.object({
   "provider": zod.enum(['openai', 'anthropic']),
-  "action": zod.enum(['connect', 'switch', 'disconnect', 'automate']),
+  "action": zod.enum(['connect', 'check', 'switch', 'disconnect', 'automate', 'gmail']),
   "secret": zod.string().max(configureAIBodySecretMax).optional(),
+  "gmail": zod.boolean().optional().describe('Whether Gmail text may go to this provider on request'),
   "responses": zod.boolean().optional(),
   "followups": zod.boolean().optional()
 })
@@ -464,11 +470,16 @@ export const ConfigureAIBody = zod.object({
 export const ConfigureAIResponse = zod.object({
   "available": zod.boolean(),
   "active": zod.enum(['openai', 'anthropic', 'none']),
-  "shared": zod.boolean().describe('AI runs on the app\'s own key'),
   "openai": zod.boolean(),
   "anthropic": zod.boolean(),
   "responses": zod.boolean(),
-  "followups": zod.boolean()
+  "followups": zod.boolean(),
+  "gmail": zod.boolean().describe('The person allowed this provider to get Gmail text on request'),
+  "models": zod.array(zod.object({
+  "provider": zod.enum(['openai', 'anthropic']),
+  "name": zod.string(),
+  "use": zod.string().describe('What ShreeMail asks this model for')
+}))
 })
 
 
@@ -628,7 +639,8 @@ export const assistMailBodyInstructionMax = 1500;
 export const AssistMailBody = zod.object({
   "mode": zod.enum(['summary', 'write', 'ask', 'replies']),
   "text": zod.string().max(assistMailBodyTextMax),
-  "instruction": zod.string().max(assistMailBodyInstructionMax).optional()
+  "instruction": zod.string().max(assistMailBodyInstructionMax).optional(),
+  "gmail": zod.boolean().optional().describe('The text comes from Gmail and not from the trial inbox')
 })
 
 export const AssistMailResponse = zod.object({

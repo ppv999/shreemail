@@ -1,6 +1,6 @@
 # Signing in and Gmail
 
-People sign in with Google, and the same trip links their Gmail. There is no password and no other sign-up. This page explains how that works and how to set it up. The trial inbox, AI and assistants never use linked mail.
+People sign in with Google, and the same trip links their Gmail. There is no password and no other sign-up. This page explains how that works and how to set it up. The trial inbox and assistants never use linked mail. AI does when the person asks for it: see [AI](ai.md).
 
 ## What is kept where
 
@@ -11,11 +11,11 @@ People sign in with Google, and the same trip links their Gmail. There is no pas
 | Database, `visits` | When each visit began, when it was last active, and the seconds spent |
 | Database, `gmail_accounts` | One row for each linked mailbox: address, access level, and Google's long-lived key sealed with `MAIL_VAULT_KEY` |
 | Server memory | The current hour-long key, so several tabs share it |
-| Browser memory | The hour-long key and the messages already read. Gone when the tab closes |
+| Browser memory | The hour-long key, the messages already read and AI's answers. Gone when the tab closes |
 | Browser storage, `shreemail.gmail` | The person's ID and `readonly`, `modify` or `none`, so the app opens on the right screen |
-| Cookies | `__Host-session` (HttpOnly) proves who is signed in. `__Host-person` only tells the page whose screen to draw. `__Host-google` (HttpOnly) holds the trip to Google, sealed, for ten minutes. Browsers let no other site set a cookie with this prefix. It is left out only where `MCP_PUBLIC_ORIGIN` is not an HTTPS address, as on your own computer |
+| Cookies | `__Host-session` (HttpOnly) proves who is signed in. `__Host-person` only tells the page whose screen to draw. `__Host-google` (HttpOnly) holds the trip to Google, sealed, for ten minutes. Browsers let no other site set a cookie with this prefix. It is left out only where `MCP_PUBLIC_ORIGIN` is an `http://localhost` address, as on your own computer |
 
-Mail travels between the browser and Google only. It never passes through this server.
+Mail travels between the browser and Google only. The one exception is what somebody uses AI for: the message, or the draft and the message it answers. That passes through this server without being stored or logged.
 
 ## Signing in
 

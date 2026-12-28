@@ -256,9 +256,11 @@ test("signing out ends the mailbox at once, in every tab", async () => {
   expect(restarts).toHaveBeenCalledOnce();
   // Another tab, or the cookie running out:
   act(() => void window.dispatchEvent(new Event("pageshow")));
+  sessionStorage.setItem("shreemail.visits:1001", "[]");
   sign();
   expect($("#gmail-m0")).toBeNull();
   expect(location.pathname).toBe("/sign-in");
+  expect(sessionStorage).toHaveLength(0);
 });
 
 test("a page drawn for one person never asks in another's name", async () => {

@@ -1,5 +1,5 @@
 import { Check } from "lucide-react";
-import { useState } from "react";
+import { useContext, useState } from "react";
 import {
   choices,
   setReading,
@@ -12,6 +12,7 @@ import {
   PopoverContent,
 } from "@/components/ui/popover";
 import { THEMES, type Theme } from "@/hooks/use-theme";
+import { Personal } from "./personal";
 
 const labels = {
   density: "Inbox spacing",
@@ -108,8 +109,10 @@ export function GmailReadingMenu({
   theme: Theme;
   setTheme: (theme: Theme) => void;
 }) {
+  const ai = useContext(Personal);
+  const [open, setOpen] = useState(false);
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         aria-label="Reading settings"
         title="Reading settings"
@@ -120,7 +123,7 @@ export function GmailReadingMenu({
       <PopoverContent
         aria-label="Reading settings"
         align="end"
-        className="pane-scroll max-h-[80dvh] w-[min(340px,94vw)] p-5"
+        className="pane-scroll relative max-h-[80dvh] w-[min(340px,94vw)] p-5"
       >
         <h2 className="mb-4 text-lg font-semibold">Reading settings</h2>
         <div role="group" aria-label="Theme" className="flex">
@@ -136,6 +139,19 @@ export function GmailReadingMenu({
           ))}
         </div>
         <ReadingSettings />
+        {ai && (
+          // In sight beside the heading, and still the last one for the keyboard.
+          <button
+            type="button"
+            className="text-link absolute right-5 top-6 text-sm font-medium"
+            onClick={() => {
+              setOpen(false);
+              ai.setup();
+            }}
+          >
+            AI settings
+          </button>
+        )}
       </PopoverContent>
     </Popover>
   );
