@@ -3,6 +3,7 @@ import { Star } from "lucide-react";
 import { useRowWindow } from "@/hooks/use-row-window";
 import { listTime } from "@/lib/mail";
 import type { Message } from "./client";
+import { who } from "./people";
 
 const received = (m: Message) => m.date;
 
@@ -143,7 +144,7 @@ const Row = memo(function Row({
             className="mr-1.5 inline fill-current align-[-1px]"
           />
         )}
-        {m.from}
+        {who(m)}
       </span>
       <span
         className={`order-last col-span-2 truncate md:order-none md:col-span-1 ${unread ? "font-semibold" : ""}`}

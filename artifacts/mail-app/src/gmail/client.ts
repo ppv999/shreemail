@@ -40,6 +40,7 @@ function preview(m: Item) {
     id: m.id,
     thread: m.threadId,
     from: header("from"),
+    to: header("to"),
     reply: header("reply-to") || header("from"),
     report:
       /multipart\/report\b.*report-type\s*=\s*"?disposition-notification\b/i.test(
@@ -160,7 +161,7 @@ const site = "https://gmail.googleapis.com";
 const mailbox = "/gmail/v1/users/me/";
 // Ask only for what is shown. Whole headers are often larger than the message.
 const headers =
-  "?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Reply-To&metadataHeaders=Message-ID&metadataHeaders=Content-Type&fields=id,threadId,labelIds,snippet,internalDate,payload/headers";
+  "?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Subject&metadataHeaders=Reply-To&metadataHeaders=Message-ID&metadataHeaders=Content-Type&fields=id,threadId,labelIds,snippet,internalDate,payload/headers";
 const content =
   "?format=full&fields=payload(mimeType,filename,body/data,parts)";
 const changes =

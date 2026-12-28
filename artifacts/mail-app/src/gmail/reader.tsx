@@ -7,6 +7,8 @@ import {
   Star,
 } from "lucide-react";
 import type { Gmail, Message } from "./client";
+import { fullTime } from "@/lib/mail";
+import { written } from "./people";
 import type { Body } from "./readable";
 
 const control = "btn-quiet";
@@ -156,7 +158,8 @@ function Article({
     <article className="pane-scroll mx-auto w-full max-w-3xl flex-1 break-words py-8">
       <h1 className="mail-subject">{message.subject || "(no subject)"}</h1>
       <p className="mb-8 mt-6 border-t pt-3.5 text-sm text-muted-foreground">
-        {message.from} · {new Date(message.date).toLocaleString()}
+        {written(message) ? `To: ${message.to}` : message.from} ·{" "}
+        {fullTime(new Date(message.date).toISOString())}
       </p>
       <div className="prose-mail max-w-[66ch] select-text whitespace-pre-wrap">
         {body !== undefined ? (

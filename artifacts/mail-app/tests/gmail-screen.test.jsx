@@ -508,3 +508,50 @@ test("typing a message does not draw the page again, and nothing typed is lost",
   expect($("form textarea")).toBeNull();
   expect(rows()).toEqual(["new", "m0"]);
 });
+
+test("sent mail names who it went to, and an answer goes on to them", async () => {
+  gmail.add({
+    id: "s0",
+    from: "Me <me@example.invalid>",
+    to: '"Rao, Asha" <asha@example.invalid>, Vikram <v@example.invalid>',
+    labels: ["SENT"],
+    date: Date.now(),
+  });
+  await open({ count: 2 });
+  expect($("#gmail-m0 span").textContent).toBe("Sender");
+  folder("Sent");
+  await tick();
+  expect($("#gmail-s0 span").textContent).toBe("To: Rao, Asha, Vikram");
+  key("Enter");
+  await tick();
+  expect($("article p").textContent).toContain("Vikram <v@example.invalid>");
+  key("r");
+  expect($('[aria-label="To"]').value).toBe("asha@example.invalid");
+});
+
+test("Escape leaves the search box and brings the folder back", async () => {
+  await open({ count: 4 });
+  key("/");
+  const field = $("#gmail-search");
+  expect(document.activeElement).toBe(field);
+  type("#gmail-search", "m2");
+  act(() => field.form.requestSubmit());
+  await tick();
+  expect(rows()).toEqual(["m2"]);
+  field.focus();
+  act(() => {
+    field.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  await tick();
+  expect(document.activeElement).not.toBe(field);
+  expect(field.value).toBe("");
+  expect(rows()).toHaveLength(4);
+  key("j");
+  expect(chosen()).toBe("m1");
+});

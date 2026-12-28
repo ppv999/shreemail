@@ -69,6 +69,7 @@ export function fakeGmail({ address = "me@example.invalid" } = {}) {
       const m = {
         labels: ["INBOX", "UNREAD"],
         from: "Sender <sender@example.invalid>",
+        to: address,
         subject: "Subject " + message.id,
         text: "Text of " + message.id,
         date: Date.now(),
@@ -125,6 +126,7 @@ export function fakeGmail({ address = "me@example.invalid" } = {}) {
     const wanted = query.getAll("metadataHeaders").map((h) => h.toLowerCase());
     const headers = [
       ["From", m.from],
+      ["To", m.to],
       ["Subject", m.subject],
       ["Message-ID", `<${m.id}@example.invalid>`],
       ["X-Padding", "x".repeat(200)],

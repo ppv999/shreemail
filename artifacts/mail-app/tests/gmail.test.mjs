@@ -7,6 +7,7 @@ import {
   outgoing,
   reportedOpen,
 } from "../src/gmail/client.ts";
+import { answerTo, who } from "../src/gmail/people.ts";
 import { linked, readable } from "../src/gmail/readable.ts";
 import { fakeGmail } from "./fake-gmail.mjs";
 
@@ -441,4 +442,49 @@ test("formatted mail is read as words and links, with nothing hidden or loaded",
     ").",
   ]);
   assert.equal(linked("No address here"), "No address here");
+});
+
+test("rows name people, and answers go to an address", () => {
+  const got = (from, reply = from) => ({ labels: ["INBOX"], from, reply });
+  const names = [
+    ["Asha Rao <asha@example.invalid>", "Asha Rao"],
+    ['"Rao, Asha" <asha@example.invalid>', "Rao, Asha"],
+    ['"The \\"A\\" team" <a@example.invalid>', 'The "A" team'],
+    ['"a <b>" <c@example.invalid>', "a <b>"],
+    ["asha@example.invalid", "asha@example.invalid"],
+    ["<asha@example.invalid>", "asha@example.invalid"],
+    ["", ""],
+  ];
+  for (const [from, name] of names) assert.equal(who(got(from)), name);
+  assert.equal(answerTo(got(names[1][0])), "asha@example.invalid");
+  assert.equal(answerTo(got(names[3][0])), "c@example.invalid");
+  // Some programs forget the quotes around a comma.
+  assert.equal(
+    answerTo(got("Rao, Asha <a@example.invalid>")),
+    "a@example.invalid",
+  );
+  assert.equal(answerTo(got("", "")), "");
+
+  const sent = {
+    labels: ["SENT"],
+    from: "Me <me@example.invalid>",
+    reply: "Me <me@example.invalid>",
+    to: '"Rao, Asha" <asha@example.invalid>, v@example.invalid',
+  };
+  assert.equal(who(sent), "To: Rao, Asha, v@example.invalid");
+  assert.equal(answerTo(sent), "asha@example.invalid");
+  const note = { ...sent, labels: ["SENT", "INBOX"] };
+  assert.equal(who(note), "Me");
+  assert.equal(answerTo(note), "me@example.invalid");
+
+  // Whatever a sender puts in a header, it is read at once.
+  const from = performance.now();
+  for (const nasty of [
+    '"'.repeat(1e5),
+    '"' + '\\"'.repeat(1e5),
+    " ".repeat(1e5),
+    ",".repeat(1e5),
+  ])
+    who({ ...sent, from: nasty, to: nasty });
+  assert(performance.now() - from < 200);
 });

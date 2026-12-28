@@ -14,6 +14,7 @@ import { GmailActivity } from "./activity";
 import type { Gmail, Message } from "./client";
 import { GmailCompose, type Draft } from "./compose";
 import { GmailList } from "./list";
+import { answerTo } from "./people";
 import { GmailReader } from "./reader";
 import { useGmailAhead } from "./use-gmail-ahead";
 import { belongs, folders, useGmailList, type Folder } from "./use-gmail-list";
@@ -176,10 +177,9 @@ export default function GmailInbox({
   }
   function compose(reply?: Message) {
     if (!write) return;
-    const recipient = reply?.reply ?? "";
     edit({
       reply,
-      to: recipient.match(/<([^<>]+)>/)?.[1] ?? recipient,
+      to: reply ? answerTo(reply) : "",
       subject: reply
         ? /^re:/i.test(reply.subject)
           ? reply.subject
@@ -478,31 +478,33 @@ const Top = memo(function Top({
   disconnect: () => Promise<void>;
 }) {
   const [theme, setTheme] = useTheme();
+  const kind = write ? "Gmail" : "Read only";
+  const button = `${control} shrink-0 max-md:px-2`;
   return (
-    <header className="ink -mx-4 flex flex-wrap items-center gap-2 px-4 py-2 dark:border-b md:-mx-8 md:px-8">
+    <header className="ink -mx-4 flex items-center gap-1 px-4 py-2 dark:border-b md:-mx-8 md:gap-2 md:px-8">
       <Link
         href="/inbox"
         title="Trial inbox"
         aria-label="Trial inbox"
-        className="mr-1"
+        className="mr-1 shrink-0"
       >
         <Mark className="h-5 w-7" />
       </Link>
       <span className="mr-auto min-w-0 truncate text-sm">
-        {address && `${address} · `}
-        {write ? "Gmail" : "Read only"}
+        {address || kind}
+        {address && <span className="max-md:hidden"> · {kind}</span>}
       </span>
       <GmailReadingMenu theme={theme} setTheme={setTheme} />
       <button
         disabled={pending}
-        className={control}
+        className={button}
         onClick={() => leave(signOut)}
       >
         Sign out
       </button>
       <button
         disabled={pending || !online}
-        className={control}
+        className={button}
         onClick={() => {
           if (confirm("Revoke Google access for Swift Mail?"))
             leave(disconnect);
@@ -563,6 +565,14 @@ const Bar = memo(function Bar({
           onChange={(e) => {
             setInput(e.target.value);
             if (!e.target.value && query) show(folder, "");
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== "Escape") return;
+            // Back to the list, where J and K move again.
+            e.preventDefault();
+            setInput("");
+            if (query) show(folder, "");
+            e.currentTarget.blur();
           }}
           placeholder="Search all Gmail"
           className="min-w-0 flex-1 rounded-[2px] bg-muted px-3 py-2"
