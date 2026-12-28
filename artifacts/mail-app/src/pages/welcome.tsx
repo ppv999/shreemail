@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "wouter";
 import { Key, Mark } from "@/components/mail/bits";
 import { Photo } from "@/components/photo";
@@ -20,10 +20,15 @@ export default function Welcome() {
   );
 }
 
+const CODE = "https://github.com/ppv999/shreemail";
+const TOP_LINK =
+  "inline-flex min-h-10 items-center text-base font-semibold underline underline-offset-4";
+
+/** Scrolls away in layers: each has its own `--lag` behind the page. */
 function Hero() {
   return (
-    <section className="relative isolate flex min-h-[100dvh] flex-col overflow-hidden wide:min-h-[max(100dvh,500px)]">
-      <div className="absolute right-0 top-[min(0px,25dvh-195px)] -z-10 h-[76dvh] w-full max-w-[58dvh] [mask-image:linear-gradient(#000_60%,transparent_94%)] wide:top-0 wide:h-full wide:max-w-none wide:[mask-image:none]">
+    <section className="layers relative isolate flex min-h-[100dvh] flex-col overflow-hidden [--photo:16dvh] wide:min-h-[max(100dvh,500px)] wide:[--photo:34dvh]">
+      <div className="layer absolute right-0 top-[min(0px,25dvh-195px)] -z-10 h-[76dvh] w-full max-w-[58dvh] [--dim:0.35] [--lag:var(--photo)] [mask-image:linear-gradient(#000_60%,transparent_94%)] wide:top-0 wide:h-full wide:max-w-none wide:[--dim:1] wide:[mask-image:none]">
         <Photo
           name="fetch"
           first
@@ -32,14 +37,15 @@ function Hero() {
         />
       </div>
 
-      <header className="relative z-10 flex items-center gap-2.5 px-5 pt-5 md:px-10 md:pt-8">
-        <Mark className="size-10" />
-        <span className="display text-[19px]">ShreeMail</span>
-        <Link
-          href="/sign-in"
-          data-testid="link-sign-in"
-          className="ml-auto inline-flex min-h-10 items-center text-base font-semibold underline underline-offset-4"
-        >
+      <header className="layer relative z-10 flex items-center gap-5 px-5 pt-5 [--lag:45dvh] md:gap-8 md:px-10 md:pt-8">
+        <span className="mr-auto inline-flex items-center gap-2.5">
+          <Mark className="size-10" />
+          <span className="display text-[19px]">ShreeMail</span>
+        </span>
+        <a href={CODE} data-testid="link-code" className={TOP_LINK}>
+          <span className="max-md:hidden">Open source on&nbsp;</span>GitHub
+        </a>
+        <Link href="/sign-in" data-testid="link-sign-in" className={TOP_LINK}>
           Sign in
         </Link>
       </header>
@@ -48,7 +54,7 @@ function Hero() {
         style={{
           backgroundImage: `url(${import.meta.env.BASE_URL}images/shree-fetch-ink-1024.webp)`,
         }}
-        className="display unroll two-tone mt-auto px-4 text-[min(21vw,9.8dvh)] uppercase leading-[0.8] tracking-[-0.055em] max-wide:!bg-none md:px-9 wide:absolute wide:inset-0 wide:flex wide:flex-col wide:justify-end wide:pb-[196px] wide:text-[clamp(64px,(100dvh-310px)/2.42,16.2vw)]"
+        className="display headline mt-auto px-4 [--lag:-5dvh] text-[min(21vw,9.8dvh)] uppercase leading-[0.8] tracking-[-0.055em] max-wide:!bg-none md:px-9 wide:absolute wide:inset-0 wide:flex wide:flex-col wide:justify-end wide:pb-[196px] wide:text-[clamp(64px,(100dvh-310px)/2.42,16.2vw)] wide:[--lag:-12dvh]"
       >
         <span className="block">Sit. </span>
         <span className="block">Stay. </span>
@@ -57,8 +63,10 @@ function Hero() {
 
       <div className="relative flex flex-col gap-5 px-5 pb-6 pt-6 md:px-10 md:pb-10 wide:mt-auto wide:pt-0">
         <div>
-          <p className="text-[18px] font-semibold leading-snug md:text-[20px]">
-            A quick, quiet inbox for your Gmail.
+          <p className="text-balance text-[18px] font-semibold leading-snug md:text-[20px]">
+            A quick, quiet,{" "}
+            <span className="whitespace-nowrap">open-source</span> inbox for
+            your Gmail.
           </p>
           <p className="mt-1 text-[14px] text-muted-foreground md:text-[15px]">
             Try five sample emails first. Nothing is sent.
@@ -335,7 +343,7 @@ export function Demo() {
   );
 }
 
-const PROMISES: [string, string][] = [
+const PROMISES: [string, ReactNode][] = [
   [
     "Your mail stays in Gmail",
     "Your browser reads it straight from Google. ShreeMail does not store it.",
@@ -347,6 +355,15 @@ const PROMISES: [string, string][] = [
   [
     "Read it your way",
     "Choose the font, the text size, the spacing and one accent color.",
+  ],
+  [
+    "It is open source",
+    <>
+      Read the code, change it or run your own copy, under the MIT license.{" "}
+      <a className="text-link hover:text-foreground" href={CODE}>
+        See it on GitHub
+      </a>
+    </>,
   ],
 ];
 
@@ -371,7 +388,7 @@ function Closing() {
           Try demo
         </Link>
       </div>
-      <dl className="grid gap-x-10 gap-y-7 border-t px-5 py-9 md:grid-cols-3 md:px-10 md:py-11">
+      <dl className="grid gap-x-10 gap-y-7 border-t px-5 py-9 md:grid-cols-2 md:px-10 md:py-11 xl:grid-cols-4">
         {PROMISES.map(([name, text]) => (
           <div key={name}>
             <dt className="text-[17px] font-bold">{name}</dt>

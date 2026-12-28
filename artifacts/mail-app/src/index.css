@@ -457,8 +457,15 @@
 
   /* Painted with a picture that lies exactly over the photograph: the letters
      are light on the night and dark where they cross the dog. */
-  .two-tone { color: transparent; background: hsl(var(--foreground)) right top / cover no-repeat; background-clip: text; }
-  .unroll { animation: unroll 700ms cubic-bezier(0.3, 0, 0.2, 1) backwards; }
+  .headline { color: transparent; background: hsl(var(--foreground)) right top / cover no-repeat; background-clip: text; animation: unroll 700ms cubic-bezier(0.3, 0, 0.2, 1) backwards; }
+  /* The first screen scrolls away in layers. The browser ties them to the
+     scroll itself, so they stay smooth while the page is busy. */
+  @supports (animation-timeline: view()) {
+    /* Without the second part Firefox takes the lag for a jump and scrolls after it. */
+    .layers { view-timeline: --layers; overflow-anchor: none; }
+    .layer { animation: lag 1ms linear both; animation-timeline: --layers; animation-range: exit-crossing; }
+    .headline { animation: unroll 700ms cubic-bezier(0.3, 0, 0.2, 1) backwards, lag 1ms linear both, ink 1ms linear both; animation-timeline: auto, --layers, --layers; animation-range: normal, exit-crossing, exit-crossing; }
+  }
 
   [cmdk-item] { position: relative; display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 20px; }
   [cmdk-item][data-selected='true'] { --muted-foreground: 60 2% 68%; background: hsl(var(--foreground)); color: hsl(var(--background)); }
@@ -471,6 +478,9 @@
 @keyframes rise-in { from { opacity: 0; transform: translateY(8px); } }
 @keyframes slide-in { from { opacity: 0; transform: translateX(-16px); } }
 @keyframes unroll { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0); } }
+@keyframes lag { to { translate: 0 var(--lag); opacity: var(--dim, 1); } }
+/* Keeps the letters' picture over the photograph while both move. */
+@keyframes ink { to { background-position-y: calc(var(--photo) - var(--lag)); } }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
