@@ -1,4 +1,4 @@
-// This adapter never calls Swift Mail's sample or AI endpoints.
+// This adapter never calls ShreeMail's sample or AI endpoints.
 import { linked, readable, size, type Body } from "./readable.ts";
 
 export type Access = "readonly" | "modify";
@@ -346,14 +346,14 @@ export function gmailClient(
         "/batch/gmail/v1",
         {
           method: "POST",
-          headers: { "Content-Type": "multipart/mixed; boundary=swift" },
+          headers: { "Content-Type": "multipart/mixed; boundary=shreemail" },
           body:
             left
               .map(
                 ({ path }, i) =>
-                  `--swift\r\nContent-Type: application/http\r\nContent-ID: <${i}>\r\n\r\nGET ${mailbox}${path}\r\n\r\n`,
+                  `--shreemail\r\nContent-Type: application/http\r\nContent-ID: <${i}>\r\n\r\nGET ${mailbox}${path}\r\n\r\n`,
               )
-              .join("") + "--swift--\r\n",
+              .join("") + "--shreemail--\r\n",
         },
         async (response) => {
           const text = await response.text();

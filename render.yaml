@@ -1,12 +1,12 @@
-# Swift Mail on Render: one web service and one database.
+# ShreeMail on Render: one web service and one database.
 # The service answers for the pages, the API, assistants and the Gmail callback.
 # No secret is written here. The keys marked "sync: false" are set on Render only.
 projects:
-  - name: Swift Mail
+  - name: ShreeMail
     environments:
       - name: production
         services:
-          - name: swift-mail
+          - name: shreemail
             type: web
             runtime: node
             plan: 0.5c-512mb
@@ -29,11 +29,11 @@ projects:
                 value: 24.13.0
               - key: DATABASE_URL
                 fromDatabase:
-                  name: swift-mail-db
+                  name: shreemail-db
                   property: connectionString
               # The one address people sign in on. Any other address is refused.
               - key: MCP_PUBLIC_ORIGIN
-                value: https://swift-mail.onrender.com
+                value: https://shreemail.onrender.com
               # Clerk's public key. Every page carries it, so it is not a secret.
               # The second name is the one the web page is built with.
               - key: CLERK_PUBLISHABLE_KEY
@@ -55,9 +55,9 @@ projects:
               - key: OPENAI_API_KEY
                 sync: false
         databases:
-          - name: swift-mail-db
-            databaseName: swift_mail
-            user: swift_mail
+          - name: shreemail-db
+            databaseName: shreemail
+            user: shreemail
             plan: 0.1c-256mb
             region: singapore
             postgresMajorVersion: "16"

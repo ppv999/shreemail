@@ -149,7 +149,7 @@ export async function authenticate(token: string): Promise<Grant> {
       [hash(token), resource],
     )
   ).rows;
-  if (!g) throw new InvalidTokenError("Reconnect Swift Mail.");
+  if (!g) throw new InvalidTokenError("Reconnect ShreeMail.");
   return g;
 }
 const provider: OAuthServerProvider = {
@@ -321,7 +321,7 @@ oauth.use(
 oauth.get([discovery, discovery + "/api/mcp"], (_, res) =>
   res.json({
     resource,
-    resource_name: "Swift Mail trial",
+    resource_name: "ShreeMail trial",
     authorization_servers: [origin],
     scopes_supported: scopes,
     bearer_methods_supported: ["header"],

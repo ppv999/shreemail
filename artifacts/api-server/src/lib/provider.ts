@@ -242,7 +242,7 @@ export async function model(owner: string, expected?: Row) {
     if (!own && !(await reserve("ai-app-day", 500, 86400)))
       throw new MailError(
         429,
-        "Swift Mail's own AI key has reached its limit for today. Connect your own key in AI settings, or try tomorrow.",
+        "ShreeMail's own AI key has reached its limit for today. Connect your own key in AI settings, or try tomorrow.",
       );
     try {
       return await generate(
@@ -257,7 +257,7 @@ export async function model(owner: string, expected?: Row) {
       if (!own && error instanceof MailError && error.status < 500)
         throw new MailError(
           error.status,
-          "Swift Mail's own AI key was refused or is out of credit. Tell the person who runs this app.",
+          "ShreeMail's own AI key was refused or is out of credit. Tell the person who runs this app.",
         );
       throw error;
     }

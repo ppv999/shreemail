@@ -19,8 +19,8 @@ const service = spawn(process.execPath, ["dist/index.mjs"], {
     NODE_ENV: "production",
     LOG_LEVEL: "silent",
     PORT: String(port),
-    MCP_PUBLIC_ORIGIN: "https://swift.example",
-    CLERK_PUBLISHABLE_KEY: "pk_test_" + btoa("swift.clerk.accounts.dev$"),
+    MCP_PUBLIC_ORIGIN: "https://shreemail.example",
+    CLERK_PUBLISHABLE_KEY: "pk_test_" + btoa("shreemail.clerk.accounts.dev$"),
     CLERK_SECRET_KEY: "sk_test_fixture",
   },
 });

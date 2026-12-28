@@ -2,7 +2,7 @@ import type { GmailState } from "@workspace/api-client-react";
 
 // What this device last knew, so the app opens on the right screen at once.
 // It names the account and the access, never the mailbox or a key.
-const place = "swift.gmail";
+const place = "shreemail.gmail";
 export type Linked = "readonly" | "modify" | "none";
 export function remembered(owner: string): Linked | undefined {
   try {

@@ -7,7 +7,7 @@ import GmailPage from "@/pages/gmail";
 import { fakeGmail } from "./fake-gmail.mjs";
 
 // The real page, inbox and Gmail client together. Only the two servers they
-// talk to are played: Swift Mail's own answers here, and Gmail by a stand-in.
+// talk to are played: ShreeMail's own answers here, and Gmail by a stand-in.
 const signOut = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("@clerk/react", () => ({ useClerk: () => ({ signOut }) }));
 vi.mock("@workspace/api-client-react", async (original) => ({
@@ -109,7 +109,7 @@ const draw = (active = true) =>
 async function open({ count = 10 } = {}) {
   for (let i = 0; i < count; i++)
     gmail.add({ id: "m" + i, date: Date.now() - i * 60_000 });
-  localStorage.setItem("swift.gmail", "user_1 modify");
+  localStorage.setItem("shreemail.gmail", "user_1 modify");
   getGmail.mockResolvedValue(link);
   await draw();
   await tick();
@@ -150,7 +150,7 @@ beforeEach(() => {
     () => height,
   );
   localStorage.clear();
-  localStorage.setItem("swift.panel", "hidden");
+  localStorage.setItem("shreemail.panel", "hidden");
   history.replaceState(null, "", "/gmail");
   gmail = fakeGmail();
   vi.stubGlobal("fetch", vi.fn(gmail.fetch));
@@ -168,7 +168,7 @@ afterEach(() => {
 
 test("someone who linked Gmail before gets their mail without a set-up page", async () => {
   gmail.add({ id: "m0" });
-  localStorage.setItem("swift.gmail", "user_1 modify");
+  localStorage.setItem("shreemail.gmail", "user_1 modify");
   const answer = Promise.withResolvers();
   getGmail.mockReturnValue(answer.promise);
   await draw();
@@ -180,7 +180,7 @@ test("someone who linked Gmail before gets their mail without a set-up page", as
   expect(rows()).toEqual(["m0"]);
   expect($("header").textContent).toContain("me@example.invalid · Gmail");
   expect(getGmail).toHaveBeenCalledTimes(1);
-  expect(document.title).toBe("Gmail · Swift Mail");
+  expect(document.title).toBe("Gmail · ShreeMail");
 });
 
 test("holding J asks only for the message it stops on", async () => {
@@ -406,7 +406,7 @@ test("a message that does not open can be tried again in place", async () => {
   expect(gmail.box.get("late").labels).not.toContain("UNREAD");
 });
 
-test("links in a message open outside Swift Mail and tell the site nothing", async () => {
+test("links in a message open outside ShreeMail and tell the site nothing", async () => {
   gmail.add({ id: "l", text: "Pay at https://pay.example/1." });
   await open({ count: 0 });
   key("Enter");
@@ -453,7 +453,7 @@ test("a link ended at Google leads back to linking, with the address", async () 
   await tick();
   expect($("main").textContent).toContain("Link ended");
   expect($("main").textContent).toContain("me@example.invalid");
-  expect(localStorage.getItem("swift.gmail")).toBe("user_1 none");
+  expect(localStorage.getItem("shreemail.gmail")).toBe("user_1 none");
 });
 
 test("another address linked in another tab never shows under this one", async () => {
@@ -475,7 +475,7 @@ test("another address linked in another tab never shows under this one", async (
 
 test("the address appears even when the first answer never came", async () => {
   gmail.add({ id: "m0" });
-  localStorage.setItem("swift.gmail", "user_1 modify");
+  localStorage.setItem("shreemail.gmail", "user_1 modify");
   getGmail.mockRejectedValueOnce(Error("offline")).mockResolvedValue(link);
   await draw();
   await tick();
@@ -497,7 +497,7 @@ test("disconnecting an address somebody else linked too says that their link sta
   });
   await click(button("Disconnect"));
   await tick();
-  expect($("main").textContent).toContain("Someone else on Swift Mail");
+  expect($("main").textContent).toContain("Someone else on ShreeMail");
   expect($("main").textContent).not.toContain("did not confirm");
 });
 
@@ -691,7 +691,7 @@ test("coming back from Google finishes the link once and opens the mail", async 
   expect(changeGmail).toHaveBeenCalledExactlyOnceWith({ action: "finish" });
   expect(location.search).toBe("");
   expect(rows()).toEqual(["m0"]);
-  expect(localStorage.getItem("swift.gmail")).toBe("user_1 modify");
+  expect(localStorage.getItem("shreemail.gmail")).toBe("user_1 modify");
 });
 
 test.each([
@@ -744,7 +744,7 @@ test("disconnecting asks first, ends the link and forgets it here", async () => 
   await tick();
   expect(changeGmail).toHaveBeenCalledExactlyOnceWith({ action: "unlink" });
   expect($("main").textContent).toContain("Google access revoked.");
-  expect(localStorage.getItem("swift.gmail")).toBe("user_1 none");
+  expect(localStorage.getItem("shreemail.gmail")).toBe("user_1 none");
 });
 
 test("a waiting message is still sent after going to another screen", async () => {

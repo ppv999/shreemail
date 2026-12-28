@@ -147,11 +147,11 @@ test("a link that ended at Google ends the session without another try", async (
 });
 
 test("a problem with the key or the connection is explained and keeps the session", async (t) => {
-  let problem = Error("Swift Mail did not answer.");
+  let problem = Error("ShreeMail did not answer.");
   const { api, ended } = mailbox(t, {
     keys: () => (problem ? Promise.reject(problem) : "good"),
   });
-  await assert.rejects(api.list("in:inbox"), /Swift Mail did not answer/);
+  await assert.rejects(api.list("in:inbox"), /ShreeMail did not answer/);
   problem = undefined;
   globalThis.fetch.mock.mockImplementationOnce(() =>
     Promise.reject(new TypeError("Failed to fetch")),

@@ -1,6 +1,6 @@
 kind = "web"
 previewPath = "/"
-title = "Swift Mail"
+title = "ShreeMail"
 description = "Internal preview of a keyboard-first web email client with a sample inbox and optional Gmail setup."
 version = "1.0.0"
 id = "artifacts/mail-app"

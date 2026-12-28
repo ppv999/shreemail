@@ -1,3 +1,4 @@
+import { AllDone } from "./all-done";
 import { Summary } from "./assist";
 import { useLayoutEffect, useRef } from "react";
 import {
@@ -360,35 +361,22 @@ export function ZeroState({
     (other === "other" ? summary?.otherCount : summary?.importantCount) ?? 0;
   const name = (c: Category) => (c === "important" ? "Important" : "Other");
   return (
-    <div
-      data-testid="status-inbox-zero"
-      className="relative flex min-h-0 flex-1 flex-col overflow-hidden pl-[52px] pr-6 pt-[5dvh] md:pl-16"
-    >
-      <img
-        src={`${import.meta.env.BASE_URL}images/swift-wing.jpg`}
-        alt=""
-        className="horizon absolute inset-x-0 bottom-0 h-[78%] w-full object-cover object-center"
-      />
-      <div className="relative">
-        <h2 className="display text-[42px] md:text-[clamp(52px,7vw,104px)]">
-          {left > 0 ? `${name(category)} is clear` : "Inbox zero"}
-        </h2>
-        <p className="prose-mail mt-4">
-          {left > 0
-            ? `${left} ${left === 1 ? "message is" : "messages are"} still waiting in ${name(other)}.`
-            : "Everything has been dealt with."}
-        </p>
-        {left > 0 && (
-          <button
-            type="button"
-            onClick={() => onCategory(other)}
-            data-testid="button-other-split"
-            className="btn mt-6"
-          >
-            Go to {name(other)} <Key>Tab</Key>
-          </button>
-        )}
-      </div>
-    </div>
+    <AllDone title={left > 0 ? `${name(category)} is clear.` : undefined}>
+      <p>
+        {left > 0
+          ? `${left} ${left === 1 ? "message is" : "messages are"} still waiting in ${name(other)}.`
+          : "Every message has been dealt with."}
+      </p>
+      {left > 0 && (
+        <button
+          type="button"
+          onClick={() => onCategory(other)}
+          data-testid="button-other-split"
+          className="btn"
+        >
+          Go to {name(other)} <Key>Tab</Key>
+        </button>
+      )}
+    </AllDone>
   );
 }

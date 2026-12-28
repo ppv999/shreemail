@@ -9,7 +9,7 @@ Any signed-in person can link their own Gmail account at `/gmail`. This page exp
 | Database, `gmail_accounts` | One row for each person: address, access level, and Google's long-lived key sealed with `MAIL_VAULT_KEY` |
 | Server memory | The current hour-long key, so several tabs share it |
 | Browser memory | The hour-long key and the messages already read. Gone when the tab closes |
-| Browser storage, `swift.gmail` | The person's account ID and `readonly`, `modify` or `none`, so the app opens on the right screen |
+| Browser storage, `shreemail.gmail` | The person's account ID and `readonly`, `modify` or `none`, so the app opens on the right screen |
 
 Mail travels between the browser and Google only. It never passes through this server.
 

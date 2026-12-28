@@ -95,13 +95,13 @@ export const Rail = memo(function Rail({
     >
       <Tip label="Inbox" keys={["G", "I"]}>
         <button
-          aria-label="Swift Mail inbox"
+          aria-label="ShreeMail inbox"
           data-testid="button-mail"
           className="flex items-center gap-2 text-foreground transition-opacity hover:opacity-80"
           onClick={onInbox}
         >
-          <Mark className="h-5 w-7 md:h-6 md:w-8" />
-          <span className="display text-[16px] md:text-[18px]">Swift Mail</span>
+          <Mark className="size-6 md:size-7" />
+          <span className="display text-[16px] md:text-[18px]">ShreeMail</span>
         </button>
       </Tip>
       <span className="ml-2 mr-auto border-l border-current/30 pl-3 text-[12px] text-muted-foreground md:ml-4 md:pl-4 md:text-[13px]">

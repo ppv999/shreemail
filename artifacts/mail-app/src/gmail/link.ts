@@ -8,7 +8,7 @@ import { LinkEnded, type Keys } from "./client.ts";
 /** What the server said went wrong, in words for the person. */
 export const explain = (error: unknown) =>
   (error as { data?: { error?: string } }).data?.error ??
-  "Swift Mail did not answer. Check your connection and try again.";
+  "ShreeMail did not answer. Check your connection and try again.";
 
 /**
  * Hour-long keys from the link kept on the server. Asks for the next one a

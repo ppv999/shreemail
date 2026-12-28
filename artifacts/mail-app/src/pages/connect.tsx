@@ -35,7 +35,7 @@ export default function Connect({ id }: { id: string }) {
   return (
     <main className="pane-scroll h-dvh">
       <article className="mx-auto max-w-lg space-y-5 px-5 py-12 text-sm leading-relaxed">
-        <div className="display text-xl">Swift Mail</div>
+        <div className="display text-xl">ShreeMail</div>
         {error ? (
           <p role="alert">{error}</p>
         ) : !data ? (

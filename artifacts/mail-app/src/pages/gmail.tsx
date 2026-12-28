@@ -11,6 +11,7 @@ import { gmailClient, type Access, type Gmail } from "@/gmail/client";
 import GmailInbox from "@/gmail/inbox";
 import { explain, linkKeys } from "@/gmail/link";
 import { Mark } from "@/components/mail/bits";
+import { Photo } from "@/components/photo";
 import { Shell } from "@/components/shell";
 import { useTheme } from "@/hooks/use-theme";
 import { remember, remembered } from "@/lib/linked";
@@ -18,7 +19,7 @@ import { useStable } from "@/lib/stable";
 import { isHeld } from "@/lib/unsent";
 
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, "");
-const choice = "swift.gmail.permission";
+const choice = "shreemail.gmail.permission";
 
 /** Stays in place while the trial inbox is open, so nothing pending is lost. */
 export default function GmailPage({
@@ -108,7 +109,7 @@ export default function GmailPage({
     };
   }, []);
   useEffect(() => {
-    if (active) document.title = "Gmail · Swift Mail";
+    if (active) document.title = "Gmail · ShreeMail";
   }, [active]);
   const leave = useStable(async () => {
     await signOut({ redirectUrl: basePath || "/" });
@@ -120,9 +121,9 @@ export default function GmailPage({
     setState(left);
     setNotice(
       left.shared
-        ? "Disconnected here. Someone else on Swift Mail linked this address too, and that link stays. To end all access, remove Swift Mail in your Google Account connections."
+        ? "Disconnected here. Someone else on ShreeMail linked this address too, and that link stays. To end all access, remove ShreeMail in your Google Account connections."
         : left.revoked === false
-          ? "Disconnected here. Google did not confirm, so remove Swift Mail in your Google Account connections too."
+          ? "Disconnected here. Google did not confirm, so remove ShreeMail in your Google Account connections too."
           : "Google access revoked.",
     );
   });
@@ -196,19 +197,19 @@ function Setup({
   const off = state && !state.available;
   return (
     <main className="pane-scroll h-dvh bg-background md:grid md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-      <aside className="ink relative isolate flex min-h-[250px] flex-col justify-between overflow-hidden p-5 md:sticky md:top-0 md:h-dvh md:p-9">
-        <img
-          alt=""
-          src={`${import.meta.env.BASE_URL}images/swift-feather.jpg`}
-          className="absolute inset-0 -z-10 size-full object-cover opacity-75"
+      <aside className="night relative isolate flex min-h-[250px] flex-col justify-between overflow-hidden p-5 md:sticky md:top-0 md:h-dvh md:p-9">
+        <Photo
+          name="hundreds"
+          tall="(min-width: 768px)"
+          className="-z-10 object-right"
         />
         <Link
           href="/inbox"
           data-testid="link-welcome"
           className="flex items-center gap-2.5 self-start"
         >
-          <Mark className="h-5 w-7" />
-          <span className="display text-[17px]">Swift Mail</span>
+          <Mark className="size-7" />
+          <span className="display text-[17px]">ShreeMail</span>
         </Link>
         <h1 className="display text-[15vw] md:text-[7.4vw]">
           Add
@@ -246,7 +247,7 @@ function Setup({
           </p>
         </section>
         <Link className="text-link mt-4 inline-block text-sm" href="/notices">
-          How Swift Mail handles your data
+          How ShreeMail handles your data
         </Link>
         <fieldset disabled={busy} className="mt-7">
           <legend className="label mb-2">Gmail access</legend>
@@ -280,7 +281,7 @@ function Setup({
         </fieldset>
         <p className="mb-6 border-y py-4 text-sm leading-6">
           Google may say it hasn’t verified this app. To go on, choose{" "}
-          <strong>Advanced</strong>, then <strong>Go to Swift Mail</strong>. On
+          <strong>Advanced</strong>, then <strong>Go to ShreeMail</strong>. On
           the next page, tick the Gmail box.
         </p>
         <button
@@ -295,9 +296,9 @@ function Setup({
         </p>
         <p className="mt-4 flex gap-2 text-sm leading-5 text-muted-foreground">
           <ShieldCheck className="shrink-0" size={18} />
-          Swift Mail keeps an encrypted key to your mailbox until you
-          disconnect. Your messages go straight from Gmail to this browser. They
-          aren’t stored by Swift Mail, copied to the trial inbox or sent to AI.
+          ShreeMail keeps an encrypted key to your mailbox until you disconnect.
+          Your messages go straight from Gmail to this browser. They aren’t
+          stored by ShreeMail, copied to the trial inbox or sent to AI.
         </p>
       </div>
     </main>

@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
-import { Mark } from "@/components/mail/bits";
+import { Key, Mark } from "@/components/mail/bits";
+import { Photo } from "@/components/photo";
+import { useNight } from "@/hooks/use-night";
 import { cn } from "@/lib/utils";
 
-const image = (name: string) => `${import.meta.env.BASE_URL}images/${name}.jpg`;
-
+/** The home page is a night scene in either theme, like its photographs. */
 export default function Welcome() {
+  useNight();
   useEffect(() => {
-    document.title = "Swift Mail";
+    document.title = "ShreeMail";
   }, []);
   return (
-    <main className="welcome-scroll h-dvh overflow-y-auto overflow-x-hidden bg-background">
+    <main className="night h-dvh overflow-y-auto overflow-x-hidden">
       <Hero />
       <Hundreds />
       <Closing />
@@ -20,25 +22,19 @@ export default function Welcome() {
 
 function Hero() {
   return (
-    <section className="relative isolate flex min-h-[100dvh] flex-col overflow-hidden bg-secondary dark:bg-muted">
-      <div className="cover-art absolute inset-x-0 -top-[4%] h-[80%] [mask-image:linear-gradient(#000_81%,transparent)] md:inset-y-0 md:h-full md:[mask-image:none]">
-        <picture>
-          <source
-            media="(max-aspect-ratio: 4/5)"
-            srcSet={image("swift-dive")}
-          />
-          <img
-            src={image("swift-wing")}
-            alt="Monochrome illustration of a bird with outstretched wings"
-            fetchPriority="high"
-            className="negative size-full scale-[1.12] object-cover object-center"
-          />
-        </picture>
+    <section className="relative isolate flex min-h-[100dvh] flex-col overflow-hidden wide:min-h-[max(100dvh,500px)]">
+      <div className="absolute right-0 top-[min(0px,25dvh-195px)] -z-10 h-[76dvh] w-full max-w-[58dvh] [mask-image:linear-gradient(#000_60%,transparent_94%)] wide:top-0 wide:h-full wide:max-w-none wide:[mask-image:none]">
+        <Photo
+          name="fetch"
+          first
+          alt="A golden Labrador in a checked bow tie, holding a white envelope"
+          className="object-top wide:object-right-top"
+        />
       </div>
 
-      <div className="cut relative flex items-center gap-2.5 px-5 pt-5 md:px-10 md:pt-8">
-        <Mark className="h-6 w-[34px]" />
-        <span className="display text-[19px]">Swift Mail</span>
+      <header className="relative z-10 flex items-center gap-2.5 px-5 pt-5 md:px-10 md:pt-8">
+        <Mark className="size-8" />
+        <span className="display text-[19px]">ShreeMail</span>
         <Link
           href="/sign-in"
           data-testid="link-sign-in"
@@ -46,20 +42,26 @@ function Hero() {
         >
           Sign in
         </Link>
-      </div>
+      </header>
 
-      <h1 className="cut display relative my-auto px-4 py-8 text-[21.5vw] uppercase leading-[0.8] tracking-[-0.055em] md:px-9 md:text-[min(13.2vw,30dvh)]">
-        Read <br className="md:hidden" />
-        on <br className="hidden md:block" />
-        the <br className="md:hidden" />
-        wing.
+      <h1
+        style={{
+          backgroundImage: `url(${import.meta.env.BASE_URL}images/shree-fetch-ink-1024.webp)`,
+        }}
+        className="display unroll two-tone mt-auto px-4 text-[min(21vw,9.8dvh)] uppercase leading-[0.8] tracking-[-0.055em] max-wide:!bg-none md:px-9 wide:absolute wide:inset-0 wide:flex wide:flex-col wide:justify-end wide:pb-[196px] wide:text-[clamp(64px,(100dvh-310px)/2.42,16.2vw)]"
+      >
+        <span className="block">Sit. </span>
+        <span className="block">Stay. </span>
+        <span className="block">Reply.</span>
       </h1>
 
-      <div className="relative flex flex-col gap-6 px-5 pb-6 md:flex-row md:items-end md:justify-between md:px-10 md:pb-9">
-        <div className="cut max-w-[40ch] text-[17px] font-medium leading-snug md:text-[19px]">
-          <p>Try five sample emails in your browser.</p>
-          <p className="mt-2 text-[14px] font-normal">
-            No sign-up needed. The demo doesn’t send email.
+      <div className="relative flex flex-col gap-5 px-5 pb-6 pt-6 md:px-10 md:pb-10 wide:mt-auto wide:pt-0">
+        <div>
+          <p className="text-[18px] font-semibold leading-snug md:text-[20px]">
+            A quick, quiet inbox for your Gmail.
+          </p>
+          <p className="mt-1 text-[14px] text-muted-foreground md:text-[15px]">
+            Try five sample emails first. Nothing is sent.
           </p>
         </div>
         <div className="grid grid-cols-2 gap-2 md:flex">
@@ -83,24 +85,45 @@ function Hero() {
   );
 }
 
+const HABITS: [string[], string, string][] = [
+  [["J", "K"], "Move", "from one message to the next."],
+  [["E"], "File", "what is dealt with. It leaves your inbox."],
+  [["R"], "Reply,", "with ten seconds to call it back."],
+  [["/"], "Find", "anything in all your mail."],
+];
+
 function Hundreds() {
   return (
-    <section className="relative isolate flex min-h-[92dvh] items-start overflow-hidden bg-secondary md:items-end">
-      <img
-        src={image("swift-hundreds")}
-        alt="A sky full of swifts, one much closer than the rest"
-        loading="lazy"
-        className="negative absolute inset-0 -z-10 size-full object-cover object-[78%_50%] md:object-center"
-      />
-      <div className="px-5 pt-16 md:max-w-[62vw] md:px-10 md:pb-14">
-        <h2 className="cut display text-[13vw] md:text-[6.4vw]">
-          Hundreds arrive. A few matter.
-        </h2>
-        <p className="cut prose-mail mt-6 max-w-[36ch] !text-[20px] !leading-[1.42] md:!text-[23px]">
-          Create an account to try a private inbox. Switch between Important and
-          Other, search sample mail and practise replying. Replies stay in Sent.
-        </p>
+    <section className="relative isolate flex min-h-[100dvh] flex-col justify-between gap-[88vw] overflow-hidden px-5 pb-8 pt-16 md:px-10 md:pb-14 md:pt-20 wide:gap-10">
+      <div className="absolute inset-x-0 bottom-0 -z-10 h-[74%] [mask-image:linear-gradient(transparent,#000_26%)] wide:h-full wide:[mask-image:none]">
+        <Photo name="hundreds" className="object-top wide:object-right" />
+        <div className="absolute inset-0 bg-gradient-to-t from-background from-20% to-transparent to-60% wide:bg-gradient-to-r wide:from-background/85 wide:from-0% wide:to-55%" />
       </div>
+      <h2 className="display max-w-[9ch] text-[13.5vw] wide:text-[min(6.6vw,13dvh)]">
+        Hundreds arrive. A&nbsp;few matter.
+      </h2>
+      <dl className="max-w-[430px]">
+        {HABITS.map(([keys, name, rest]) => (
+          <div
+            key={name}
+            className="flex items-center gap-4 border-t border-foreground/25 py-3 text-[16px] md:text-[17px]"
+          >
+            <dt className="flex w-[62px] shrink-0 gap-1.5 pointer-coarse:hidden">
+              {keys.map((k) => (
+                <Key
+                  key={k}
+                  className="!h-7 !min-w-7 !rounded-[4px] bg-background !text-[14px]"
+                >
+                  {k}
+                </Key>
+              ))}
+            </dt>
+            <dd className="text-foreground/80">
+              <strong className="text-foreground">{name}</strong> {rest}
+            </dd>
+          </div>
+        ))}
+      </dl>
     </section>
   );
 }
@@ -154,7 +177,7 @@ const SAMPLES: Sample[] = [
 /** A working slice of the inbox, driven by the same keys. */
 export function Demo() {
   useEffect(() => {
-    document.title = "Inbox demo · Swift Mail";
+    document.title = "Inbox demo · ShreeMail";
   }, []);
   const [done, setDone] = useState<number[]>([]);
   const [cursor, setCursor] = useState(0);
@@ -206,7 +229,7 @@ export function Demo() {
             className="display inline-flex items-center gap-2 text-lg"
           >
             <Mark className="size-6" />
-            Swift Mail
+            ShreeMail
           </Link>
           <Link href="/" className="text-link text-sm">
             Back to home
@@ -312,37 +335,64 @@ export function Demo() {
   );
 }
 
+const PROMISES: [string, string][] = [
+  [
+    "Your mail stays in Gmail",
+    "Your browser reads it straight from Google. ShreeMail does not store it.",
+  ],
+  [
+    "Senders are not told",
+    "Pictures inside messages are not loaded, so tracking pictures cannot report that you opened one.",
+  ],
+  [
+    "Read it your way",
+    "Choose the font, the text size, the spacing and one accent color.",
+  ],
+];
+
 function Closing() {
   return (
-    <section className="ink relative isolate flex min-h-[86dvh] flex-col justify-between gap-16 overflow-hidden px-5 py-10 md:px-10 md:py-12">
-      <img
-        src={image("swift-feather")}
-        alt=""
-        loading="lazy"
-        className="absolute inset-0 -z-10 size-full object-cover opacity-80"
-      />
-      <div className="absolute inset-0 -z-10 bg-gradient-to-r from-background/90 via-background/55 to-transparent" />
-      <h2 className="display max-w-[11ch] text-[14vw] md:text-[8vw]">
-        A quieter page.
-      </h2>
-      <div className="grid gap-8 md:grid-cols-[minmax(0,40ch)_auto] md:items-end md:justify-between">
-        <p className="prose-mail !text-[21px] !leading-[1.42]">
-          In your trial inbox, choose your reading font, text size and accent
-          color. Hide previews for a simpler message list.
-        </p>
-        <p className="max-w-[34ch] text-[14px] leading-relaxed text-muted-foreground">
-          <Link href="/demo" className="btn trial-action">
-            Try demo
-          </Link>
-          <br />
-          <Link
-            href="/notices"
-            className="mt-4 inline-block underline underline-offset-4"
-          >
-            Trial terms and privacy
-          </Link>
-        </p>
+    <section className="relative isolate overflow-hidden">
+      <div className="relative flex min-h-[78dvh] flex-col px-5 pb-[84vw] pt-16 md:px-10 md:pt-20 wide:min-h-[88dvh] wide:pb-16">
+        <div className="absolute inset-x-0 bottom-0 -z-10 h-[86vw] wide:h-full">
+          <Photo
+            name="asleep"
+            alt="The same Labrador asleep, one paw on an envelope"
+            className="object-bottom wide:object-right"
+          />
+        </div>
+        <h2 className="display max-w-[8ch] text-[13.5vw] wide:text-[min(7.4vw,15dvh)]">
+          Nothing left to fetch.
+        </h2>
+        <Link
+          href="/demo"
+          className="btn trial-action mt-8 self-start !min-h-[54px] !px-8 !text-[16px] wide:mt-auto"
+        >
+          Try demo
+        </Link>
       </div>
+      <dl className="grid gap-x-10 gap-y-7 border-t px-5 py-9 md:grid-cols-3 md:px-10 md:py-11">
+        {PROMISES.map(([name, text]) => (
+          <div key={name}>
+            <dt className="text-[17px] font-bold">{name}</dt>
+            <dd className="mt-1.5 max-w-[40ch] text-[15px] leading-relaxed text-muted-foreground">
+              {text}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <footer className="flex flex-wrap items-center gap-x-6 gap-y-3 border-t px-5 py-6 text-[14px] text-muted-foreground md:px-10">
+        <span className="mr-auto inline-flex items-center gap-2 text-foreground">
+          <Mark className="size-6" />
+          <span className="display text-[15px]">ShreeMail</span>
+        </span>
+        <Link className="text-link py-1 hover:text-foreground" href="/notices">
+          Trial terms and privacy
+        </Link>
+        <Link className="text-link py-1 hover:text-foreground" href="/sign-in">
+          Sign in
+        </Link>
+      </footer>
     </section>
   );
 }

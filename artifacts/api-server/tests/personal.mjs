@@ -244,7 +244,7 @@ try {
   reject = true;
   const refused = await call(c, "post", "/ai/mail", {}, writing);
   assert.equal(refused.code, 403);
-  assert.match(refused.data.error, /Swift Mail's own AI key/);
+  assert.match(refused.data.error, /ShreeMail's own AI key/);
   reject = false;
   // A person's own provider takes over, with automatic drafts off again.
   const mine = await request(c, "/ai/settings", {

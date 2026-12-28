@@ -8,7 +8,7 @@ import type { Email } from "@workspace/api-client-react";
 
 type Visit = { id: number; at: number };
 export function useVisits(id?: number, owner = "") {
-  const visitsKey = "swift.visits:" + owner;
+  const visitsKey = "shreemail.visits:" + owner;
   const [visits, setVisits] = useState<Visit[]>(() => {
     try {
       const entries = JSON.parse(sessionStorage.getItem(visitsKey) || "[]");

@@ -5,6 +5,9 @@
 @plugin "@tailwindcss/typography";
 
 @custom-variant dark (&:is(.dark *));
+/* Room for a photograph and words side by side. */
+@custom-variant wide (@media (min-width: 768px) and (min-aspect-ratio: 1/1));
+@custom-variant max-wide (@media not ((min-width: 768px) and (min-aspect-ratio: 1/1)));
 
 @theme inline {
   --color-background: hsl(var(--background));
@@ -74,6 +77,7 @@
 /*
  * Two inks. Every surface is one of these two palettes:
  *   .ink      always black, in either theme (the rail, photography panels)
+ *   .night    the same, in the exact tone behind the dog photographs
  *   .inverse  the opposite of the page (the cursor row, chosen commands)
  * Both work by re-scoping the variables, so utilities inside follow along.
  */
@@ -118,6 +122,8 @@
 .dark,
 .ink,
 .dark .ink,
+.night,
+.dark .night,
 .inverse {
   --background: 0 0% 6%;
   --foreground: 60 7% 94%;
@@ -195,7 +201,7 @@
   --unread: 0 0% 5%;
   --knob: 0 0% 5%;
 }
-.ink, .inverse { background-color: hsl(var(--background)); color: hsl(var(--foreground)); }
+.ink, .night, .inverse { background-color: hsl(var(--background)); color: hsl(var(--foreground)); }
 .dark { color-scheme: dark; }
 
 :root {
@@ -401,7 +407,7 @@
 .boot { display: none; }
 .signed-in .boot { display: block; }
 
-/* Swift Mail */
+/* ShreeMail */
 @layer base {
   html, body, #root { height: 100%; }
   body { overflow: hidden; overscroll-behavior: none; font-size: 15px; font-variant-numeric: tabular-nums; }
@@ -419,7 +425,7 @@
 
   .pane-scroll { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: hsl(var(--input) / 0.6) transparent; }
 
-  .keycap { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 2px; font-size: 12px; font-weight: 600; line-height: 1; box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 38%, transparent); flex-shrink: 0; }
+  .keycap { font-family: inherit; display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 2px; font-size: 12px; font-weight: 600; line-height: 1; box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 38%, transparent); flex-shrink: 0; }
 
   .icon-button { display: grid; place-items: center; width: 36px; height: 36px; flex-shrink: 0; border-radius: 2px; color: hsl(var(--muted-foreground)); transition: background-color 70ms linear, color 70ms linear; }
   .icon-button:hover:not(:disabled) { background: hsl(var(--secondary)); color: hsl(var(--foreground)); }
@@ -449,14 +455,10 @@
   .rise-in { animation: rise-in 120ms cubic-bezier(0.2, 0.9, 0.3, 1); }
   .slide-in { animation: slide-in 120ms cubic-bezier(0.2, 0.9, 0.3, 1); }
 
-  /* Photographs are printed as a negative in the dark theme. */
-  .dark .negative { filter: invert(1); }
-  .horizon { mix-blend-mode: multiply; mask-image: linear-gradient(to bottom, transparent 0%, hsl(0 0% 0%) 45%); }
-  .dark .horizon { filter: invert(1); mix-blend-mode: screen; }
-
-  /* White in difference mode: black on the sky, white across the bird. */
-  .cut { color: #fff; mix-blend-mode: difference; }
-  .glide { animation: glide 1100ms cubic-bezier(0.16, 1, 0.3, 1); }
+  /* Painted with a picture that lies exactly over the photograph: the letters
+     are light on the night and dark where they cross the dog. */
+  .two-tone { color: transparent; background: hsl(var(--foreground)) right top / cover no-repeat; background-clip: text; }
+  .unroll { animation: unroll 700ms cubic-bezier(0.3, 0, 0.2, 1) backwards; }
 
   [cmdk-item] { position: relative; display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 20px; }
   [cmdk-item][data-selected='true'] { --muted-foreground: 60 2% 68%; background: hsl(var(--foreground)); color: hsl(var(--background)); }
@@ -468,7 +470,7 @@
 @keyframes late { from { opacity: 0; } }
 @keyframes rise-in { from { opacity: 0; transform: translateY(8px); } }
 @keyframes slide-in { from { opacity: 0; transform: translateX(-16px); } }
-@keyframes glide { from { transform: translate3d(-14%, 9%, 0) scale(1.12); } }
+@keyframes unroll { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0); } }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
@@ -496,6 +498,7 @@
   --ring: 21 98% 73%;
   --cursor: #42332c;
 }
+.night, .dark .night { --background: 0 0% 9.02%; --foreground: 44 18% 94%; --muted-foreground: 40 4% 70%; --border: 0 0% 22%; }
 [data-spacing] .ink { --background: 202 9% 16%; --muted-foreground: 190 6% 78%; --secondary: 200 7% 24%; }
 [data-spacing] [role=tablist] .display {font-stretch:105%; font-weight:550;font-size:1rem;letter-spacing:-.01em}
 [data-spacing] [role=tab][aria-selected=true] {font-weight:720;box-shadow:inset 0 -2px hsl(var(--unread))}
@@ -548,22 +551,6 @@
 .dark [data-accent="Blue"] { --unread: 211 92% 76%; --cursor: #26384e; }
 .dark [data-accent="Violet"] { --unread: 260 92% 81%; --cursor: #39314c; }
 
-/* Keep the cover tied to the landing page's own scroll container. */
-@media (prefers-reduced-motion: no-preference) {
-  @supports (animation-timeline: scroll()) and (animation-range: 0px 100dvh) {
-    .welcome-scroll { scroll-timeline: --welcome block; }
-    .cover-art {
-      animation: cover-drift auto linear both;
-      animation-timeline: --welcome;
-      animation-range: 0px 100dvh;
-    }
-    @keyframes cover-drift {
-      from { transform: translateY(0); }
-      to { transform: translateY(22dvh); }
-    }
-  }
-}
-
 /* Account forms sit directly on the page, without a second logo or card. */
 .access .cl-cardBox, .access .cl-card, .access .cl-footer {
   width: 100%; border: none; border-radius: 0; box-shadow: none; padding: 0; background: transparent;
@@ -581,13 +568,13 @@
 .access .cl-formFieldInput, .access .cl-formButtonPrimary {
   min-height:50px; border-radius:3px; font-size:16px; box-shadow:none;
 }
-.access .cl-formFieldInput {background:white; border:1px solid #aaa8a4; padding-inline:14px;}
-.access .cl-formFieldInput:focus {border-color:#242322;outline:2px solid #ffab7a;outline-offset:1px;}
+.access .cl-formFieldInput {background:#202020; border:1px solid #6b6964; padding-inline:14px;}
+.access .cl-formFieldInput:focus {border-color:#ffab7a;outline:1px solid #ffab7a;}
 .access .cl-formButtonPrimary {
-  background:#ffab7a; border:1px solid #242322; color:#242322; font-weight:650; cursor:pointer;
+  background:#ffab7a; border:none; color:#242322; font-weight:650; cursor:pointer;
 }
 .access .cl-formButtonPrimary::after {display:none;}
 .access .cl-formButtonPrimary:hover:not(:disabled) {background:#ff985e;}
 .access .cl-footerAction {justify-content:flex-start; padding:24px 0;}
 .access .cl-footerActionText, .access .cl-footerActionLink {font-size:14px;}
-.access .cl-footerActionLink {color:#242322; text-decoration:underline; text-underline-offset:3px;}
+.access .cl-footerActionLink {color:inherit; text-decoration:underline; text-underline-offset:3px;}

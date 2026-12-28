@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-const key = "swift.reading";
+const key = "shreemail.reading";
 export const choices = {
   accent: ["Apricot", "Sage", "Blue", "Violet"],
   density: ["Relaxed", "Compact"],

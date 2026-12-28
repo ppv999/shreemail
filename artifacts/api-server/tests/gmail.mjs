@@ -13,7 +13,7 @@ await build({
     resolveDir: process.cwd(),
     loader: "ts",
   },
-  define: { "process.env.REPLIT_DEV_DOMAIN": '"swift.example"' },
+  define: { "process.env.REPLIT_DEV_DOMAIN": '"shreemail.example"' },
   bundle: true,
   platform: "node",
   outfile: file,
@@ -41,7 +41,7 @@ const base = "http://127.0.0.1:" + listener.address().port;
 const real = global.fetch;
 const readonly = "https://www.googleapis.com/auth/gmail.readonly",
   modify = "https://www.googleapis.com/auth/gmail.modify";
-const redirect = "https://swift.example/api/gmail/oauth/callback";
+const redirect = "https://shreemail.example/api/gmail/oauth/callback";
 // What Google knows: codes waiting to be used, and long-lived keys that work.
 const codes = new Map(),
   keys = new Map(),

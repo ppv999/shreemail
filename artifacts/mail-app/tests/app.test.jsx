@@ -136,8 +136,8 @@ beforeEach(() => {
   restarts.mockClear();
   sessionStorage.clear();
   localStorage.clear();
-  localStorage.setItem("swift.panel", "hidden");
-  localStorage.setItem("swift.gmail", "user_1 modify");
+  localStorage.setItem("shreemail.panel", "hidden");
+  localStorage.setItem("shreemail.gmail", "user_1 modify");
   gmail = fakeGmail();
   gmail.add({ id: "m0" });
   vi.stubGlobal("fetch", vi.fn(gmail.fetch));
@@ -178,7 +178,7 @@ test("what is half written is still there after a look at another page", async (
   expect(written()).toBeUndefined();
   await go("/gmail");
   expect(written()).toBe("Tomorrow at");
-  expect(document.title).toBe("Gmail · Swift Mail");
+  expect(document.title).toBe("Gmail · ShreeMail");
 });
 
 test("a sign-in service that is late never takes the page away", async () => {
@@ -237,7 +237,7 @@ test("the account page waits for what is unsent", async () => {
 test("without a known person the same problem fills the page", async () => {
   hear({ known: false, loaded: false, userId: undefined });
   await open("/gmail");
-  expect(status()).toEqual(["Opening Swift Mail…"]);
+  expect(status()).toEqual(["Opening ShreeMail…"]);
   await tick(10_000);
   expect(status()).toEqual(["Could not load sign-in.Try again"]);
 });
@@ -264,7 +264,7 @@ test("nobody signs out or resets while something is unsent", async () => {
 });
 
 test("a screen a release took away starts the page again once, never over something unsent", async () => {
-  const mark = () => sessionStorage.getItem("swift.reloaded");
+  const mark = () => sessionStorage.getItem("shreemail.reloaded");
   const gone = () => Promise.reject(Error("Failed to fetch"));
   const show = async (props) => {
     const Screen = part(gone);

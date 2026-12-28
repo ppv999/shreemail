@@ -3,14 +3,14 @@ import { Link } from "wouter";
 import { Mark } from "@/components/mail/bits";
 export default function Notices() {
   useEffect(() => {
-    document.title = "Trial terms and privacy · Swift Mail";
+    document.title = "Trial terms and privacy · ShreeMail";
   }, []);
   return (
     <main className="pane-scroll h-dvh px-6 py-10">
       <article className="mx-auto max-w-[66ch] space-y-5 text-base leading-relaxed [&_a]:underline [&_a]:underline-offset-4 [&_h2]:pt-3 [&_h2]:font-semibold">
         <Link href="/" className="inline-flex items-center gap-2 font-semibold">
           <Mark className="size-6" />
-          Swift Mail
+          ShreeMail
         </Link>
         <h1 className="text-3xl font-semibold tracking-tight">
           Trial terms and privacy
@@ -24,7 +24,7 @@ export default function Notices() {
         </p>
         <h2>Accounts and sample data</h2>
         <p>
-          Clerk handles sign-in, account details and session cookies. Swift Mail
+          Clerk handles sign-in, account details and session cookies. ShreeMail
           uses your account ID to keep your trial separate, store messages and
           changes in PostgreSQL, and enforce usage limits. The service runs on
           Render. Technical logs record request paths and status codes.
@@ -43,10 +43,10 @@ export default function Notices() {
         </p>
         <h2>Undo Send</h2>
         <p>
-          For sends you start in the composer, Swift Mail holds each message in
+          For sends you start in the composer, ShreeMail holds each message in
           this tab for 10 seconds. Select Undo to stop the send and edit the
           message. Stay in the inbox until the countdown finishes: leaving the
-          page cancels pending timers. Once sending starts, Swift Mail cannot
+          page cancels pending timers. Once sending starts, ShreeMail cannot
           recall the message. Trial messages only go to Sent.
         </p>
         <h2>Connected assistants</h2>
@@ -69,7 +69,7 @@ export default function Notices() {
         </p>
         <h2>Writing assistance</h2>
         <p>
-          Optional AI uses Swift Mail’s own OpenAI key where the app has one, or
+          Optional AI uses ShreeMail’s own OpenAI key where the app has one, or
           your encrypted API key for OpenAI or Anthropic. For your own key, your
           provider bills you, including for connection tests. Requests can
           include message subjects, bodies, quoted text, draft content and
@@ -77,19 +77,19 @@ export default function Notices() {
           addresses. Automatic drafts share eligible trial messages while your
           inbox is visible only if you opt in. Check all results. Nothing is
           sent automatically. Limits are six requests per minute and 30 daily,
-          including up to three automatic attempts. Swift Mail’s own key also
+          including up to three automatic attempts. ShreeMail’s own key also
           stops at 500 daily for everybody together. Failed requests may count.
           Disconnect in Settings → AI to delete a key.
         </p>
         <h2>Gmail access is separate from the trial</h2>
         <p>
           The demo and trial do not connect to your Gmail account. If you link
-          Gmail, Google asks for your permission first. Swift Mail then stores
+          Gmail, Google asks for your permission first. ShreeMail then stores
           your address and an encrypted key from Google, and gives your browser
           keys that last an hour. The browser reads and searches messages at
           Google directly. Manage mode also permits sending and changing message
           labels and read status. Messages stay in this tab’s memory. They are
-          not stored by Swift Mail, copied to your trial inbox or sent to the AI
+          not stored by ShreeMail, copied to your trial inbox or sent to the AI
           writer.
         </p>
         <p>
@@ -109,8 +109,8 @@ export default function Notices() {
         </p>
         <h2>Attribution</h2>
         <p>
-          Swift Mail is independent. Gmail and Google are trademarks of Google
-          LLC. Google does not sponsor or endorse Swift Mail. Bird illustrations
+          ShreeMail is independent. Gmail and Google are trademarks of Google
+          LLC. Google does not sponsor or endorse ShreeMail. The dog photographs
           were generated with AI.
         </p>
         <p>

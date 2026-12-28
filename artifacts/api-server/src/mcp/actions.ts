@@ -124,7 +124,7 @@ export async function propose(
   return {
     ...req,
     notice:
-      "Review in Swift Mail → Connected assistants. Trial only; never delivered.",
+      "Review in ShreeMail → Connected assistants. Trial only; never delivered.",
   };
 }
 export async function pending(owner: string) {

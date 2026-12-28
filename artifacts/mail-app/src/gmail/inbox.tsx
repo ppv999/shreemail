@@ -530,7 +530,7 @@ const Top = memo(function Top({
         aria-label="Trial inbox"
         className="mr-1 shrink-0"
       >
-        <Mark className="h-5 w-7" />
+        <Mark className="size-7" />
       </Link>
       <span className="mr-auto min-w-0 truncate text-sm">
         {address || kind}
@@ -548,8 +548,7 @@ const Top = memo(function Top({
         disabled={pending || !online}
         className={button}
         onClick={() => {
-          if (confirm("Revoke Google access for Swift Mail?"))
-            leave(disconnect);
+          if (confirm("Revoke Google access for ShreeMail?")) leave(disconnect);
         }}
       >
         Disconnect

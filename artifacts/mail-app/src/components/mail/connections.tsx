@@ -82,7 +82,10 @@ export function useAssistants(
         if (JSON.stringify(p.vip) !== JSON.stringify(vip)) {
           setVip(p.vip);
           try {
-            localStorage.setItem("swift.vip:" + owner, JSON.stringify(p.vip));
+            localStorage.setItem(
+              "shreemail.vip:" + owner,
+              JSON.stringify(p.vip),
+            );
           } catch {
             /* server copy remains */
           }
@@ -269,7 +272,7 @@ function Setup({ state }: { state: AssistantState }) {
           >
             Claude → Settings → Connectors
           </a>
-          , add a custom connector named Swift Mail. Paste this URL, then
+          , add a custom connector named ShreeMail. Paste this URL, then
           Connect. Your plan or organization may require administrator approval.
         </p>
       ) : (
@@ -289,7 +292,7 @@ function Setup({ state }: { state: AssistantState }) {
         </p>
       )}
       <p>
-        Sign in to Swift Mail in a separate tab and approve only the permissions
+        Sign in to ShreeMail in a separate tab and approve only the permissions
         you need. Try “Show my unread inbox count.” No AI key is needed for
         mailbox tools.
       </p>

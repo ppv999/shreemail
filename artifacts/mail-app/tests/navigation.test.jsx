@@ -84,8 +84,8 @@ beforeEach(() => {
   });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   sessionStorage.clear();
-  localStorage.removeItem("swift.readerPanel");
-  localStorage.setItem("swift.panel", "hidden");
+  localStorage.removeItem("shreemail.readerPanel");
+  localStorage.setItem("shreemail.panel", "hidden");
   fixture.writes = [];
   requests = [];
   failed = new Set();
@@ -304,7 +304,7 @@ test("hidden tabs skip warming; leaving a slow message never marks it read", asy
 });
 
 test("the reader defaults to focus and remembers its own details preference", async () => {
-  localStorage.removeItem("swift.panel");
+  localStorage.removeItem("shreemail.panel");
   mount();
   await tick(latency + 20);
   const contact = () => document.querySelector('[data-testid="panel-contact"]');
@@ -317,7 +317,7 @@ test("the reader defaults to focus and remembers its own details preference", as
   expect(contact()).toBeNull();
   toggle();
   expect(contact()).toBeTruthy();
-  expect(localStorage.getItem("swift.readerPanel")).toBe("visible");
+  expect(localStorage.getItem("shreemail.readerPanel")).toBe("visible");
   key("Escape");
   toggle();
   expect(details()).toBeNull();
@@ -351,7 +351,7 @@ test("reading preferences persist and changing density keeps the cursor visible"
       "[data-face=Sans][data-previews=Hide][data-reading-size=Large]",
     ),
   ).toBeTruthy();
-  expect(JSON.parse(localStorage.getItem("swift.reading"))).toEqual({
+  expect(JSON.parse(localStorage.getItem("shreemail.reading"))).toEqual({
     accent: "Apricot",
     density: "Compact",
     font: "Sans",
@@ -799,7 +799,7 @@ test("accent swatches update the inbox and preview without moving the cursor", a
       document.querySelector("fieldset .mail-current").closest("[data-accent]")
         .dataset.accent,
     ).toBe(accent);
-    expect(JSON.parse(localStorage.getItem("swift.reading")).accent).toBe(
+    expect(JSON.parse(localStorage.getItem("shreemail.reading")).accent).toBe(
       accent,
     );
     expect(cursor()).toBe(selected);

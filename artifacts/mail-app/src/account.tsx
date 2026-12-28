@@ -1,4 +1,6 @@
 import { Mark } from "@/components/mail/bits";
+import { Photo } from "@/components/photo";
+import { useNight } from "@/hooks/use-night";
 import { ClerkProvider, SignIn, SignUp, useClerk, useUser } from "@clerk/react";
 import { useLocation, Link } from "wouter";
 import { useEffect, useState, type ReactNode } from "react";
@@ -51,6 +53,20 @@ const appearance = {
     footerActionLink: "font-semibold",
   },
 };
+/** The same forms on the dark sign-in pages. */
+const night = {
+  variables: {
+    colorPrimary: "#ffab7a",
+    colorPrimaryForeground: "#242322",
+    colorForeground: "#f2f0ea",
+    colorMutedForeground: "#b5b2ac",
+    colorDanger: "#f0a59b",
+    colorBackground: "#171717",
+    colorInput: "#202020",
+    colorInputForeground: "#f2f0ea",
+    colorNeutral: "#f2f0ea",
+  },
+};
 export function Accounts({ children }: { children: ReactNode }) {
   const [, setLocation] = useLocation();
   return (
@@ -69,7 +85,7 @@ export function Accounts({ children }: { children: ReactNode }) {
         signIn: {
           start: {
             title: "Welcome back",
-            subtitle: "Sign in to your Swift Mail inbox.",
+            subtitle: "Sign in to your ShreeMail inbox.",
           },
         },
         signUp: {
@@ -119,26 +135,22 @@ export function Forms({ children }: { children: ReactNode }) {
   ) : null;
 }
 export function Login({ register = false }: { register?: boolean }) {
+  useNight();
   useEffect(() => {
-    document.title =
-      (register ? "Create account" : "Sign in") + " · Swift Mail";
+    document.title = (register ? "Create account" : "Sign in") + " · ShreeMail";
   }, [register]);
   return (
-    <main className="access pane-scroll h-dvh bg-white text-[#1b1a19]">
+    <main className="night access pane-scroll h-dvh">
       <div className="flex min-h-dvh flex-col md:grid md:grid-cols-[minmax(0,1fr)_max(50%,450px)]">
-        <aside className="relative isolate p-6 md:sticky md:top-0 md:h-dvh md:bg-[#eee] md:p-9">
-          <div
-            aria-hidden="true"
-            className="absolute inset-0 -z-10 hidden bg-cover bg-center md:block"
-            style={{
-              backgroundImage: `url(${basePath}/images/swift-dive.jpg)`,
-            }}
-          />
+        <aside className="relative isolate p-6 md:sticky md:top-0 md:h-dvh md:overflow-hidden md:p-9">
+          <div aria-hidden className="absolute inset-0 -z-10 max-md:hidden">
+            <Photo name="fetch" tall="all" className="object-top" />
+          </div>
           <Link
             href="/"
             className="display inline-flex items-center gap-2.5 text-[19px]"
           >
-            <Mark className="h-6 w-[34px]" /> Swift Mail
+            <Mark className="size-8" /> ShreeMail
           </Link>
         </aside>
         <div className="flex min-w-0 flex-1 flex-col px-6 pb-6 md:px-10 md:py-9">
@@ -146,12 +158,14 @@ export function Login({ register = false }: { register?: boolean }) {
             <Forms>
               {register ? (
                 <SignUp
+                  appearance={night}
                   routing="path"
                   path={`${basePath}/sign-up`}
                   signInUrl={`${basePath}/sign-in`}
                 />
               ) : (
                 <SignIn
+                  appearance={night}
                   routing="path"
                   path={`${basePath}/sign-in`}
                   signUpUrl={`${basePath}/sign-up`}
@@ -159,9 +173,9 @@ export function Login({ register = false }: { register?: boolean }) {
               )}
             </Forms>
           </div>
-          <footer className="mx-auto w-full max-w-[390px] border-t border-black/15 pt-4 text-[13px] leading-5 text-[#615f5b]">
+          <footer className="mx-auto w-full max-w-[390px] border-t pt-4 text-[13px] leading-5 text-muted-foreground">
             <p>Trial messages stay in Sent and aren’t delivered.</p>
-            <div className="mt-2 flex flex-wrap justify-between gap-x-4 font-medium text-[#242322]">
+            <div className="mt-2 flex flex-wrap justify-between gap-x-4 font-medium text-foreground">
               <Link className="text-link py-1" href="/demo">
                 Try the demo
               </Link>
@@ -198,8 +212,8 @@ export function AccountControls() {
       return;
     }
     try {
-      localStorage.removeItem("swift.vip:" + user.id);
-      sessionStorage.removeItem("swift.visits:" + user.id);
+      localStorage.removeItem("shreemail.vip:" + user.id);
+      sessionStorage.removeItem("shreemail.visits:" + user.id);
     } catch {
       /* Storage may be blocked. */
     }

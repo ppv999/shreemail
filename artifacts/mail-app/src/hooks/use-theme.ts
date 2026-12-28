@@ -9,7 +9,7 @@ export const THEMES: { id: Theme; label: string }[] = [
 ];
 
 // Also read by the inline script in index.html, which runs before first paint.
-const STORAGE_KEY = 'swift-mail-theme';
+const STORAGE_KEY = 'shreemail-theme';
 
 function stored(): Theme {
   try {

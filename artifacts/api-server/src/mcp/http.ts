@@ -119,7 +119,7 @@ assistants.post(
       if (req.path.endsWith("/test")) {
         const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
         const client = new Client({
-          name: "Swift Mail local test",
+          name: "ShreeMail local test",
           version: "1",
         });
         const server = tools({

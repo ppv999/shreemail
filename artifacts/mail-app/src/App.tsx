@@ -107,7 +107,7 @@ function Home({ owner }: { owner: string }) {
       .catch(() => {})
       .finally(() => setLinked(remembered(owner) ?? "none"));
   }, []);
-  if (!linked) return <Shell label="Opening Swift Mail…" />;
+  if (!linked) return <Shell label="Opening ShreeMail…" />;
   return <Redirect to={linked === "none" ? "/inbox" : "/gmail"} replace />;
 }
 function Routes() {
@@ -148,7 +148,7 @@ function Routes() {
                   role="status"
                   className="grid h-dvh place-content-center gap-4 text-center"
                 >
-                  {slow ? retry : "Opening Swift Mail…"}
+                  {slow ? retry : "Opening ShreeMail…"}
                 </div>
               </Route>
             ) : null}

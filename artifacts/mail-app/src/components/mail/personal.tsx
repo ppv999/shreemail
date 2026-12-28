@@ -154,7 +154,7 @@ function Settings({
       <h2 className="text-xl font-semibold">Your AI provider</h2>
       <p>
         {state.shared
-          ? "AI is ready, with Swift Mail’s own OpenAI key. You can connect your own instead. "
+          ? "AI is ready, with ShreeMail’s own OpenAI key. You can connect your own instead. "
           : "Use your own API account. "}
         Your provider bills you directly for your own key, including the short
         connection test. Chat subscriptions don’t cover API usage.
@@ -182,7 +182,7 @@ function Settings({
             <span className="text-xs">
               {!state[provider]
                 ? state.shared && provider === "openai"
-                  ? "Swift Mail’s key"
+                  ? "ShreeMail’s key"
                   : "Not connected"
                 : !state.available
                   ? "Unavailable"

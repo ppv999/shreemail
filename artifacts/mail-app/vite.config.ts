@@ -43,7 +43,7 @@ function startEarly(base: string): Plugin {
   const publishableKey = process.env.VITE_CLERK_PUBLISHABLE_KEY;
   const proxyUrl = process.env.VITE_CLERK_PROXY_URL;
   return {
-    name: 'swift-start-early',
+    name: 'start-early',
     transformIndexHtml: {
       order: 'post',
       handler(_html, { bundle, chunk: entry }) {
@@ -61,7 +61,7 @@ function startEarly(base: string): Plugin {
         }
         const script = `(function(base,files){
           var signedIn=/(^|; )__session=/.test(document.cookie),page=location.pathname.slice(base.length-1),linked="";
-          try{linked=localStorage.getItem("swift.gmail")||""}catch(e){}
+          try{linked=localStorage.getItem("shreemail.gmail")||""}catch(e){}
           var gmail=/ (readonly|modify)$/.test(linked);
           function ahead(rel,href){var link=document.createElement("link");link.rel=rel;link.crossOrigin="";link.href=href;document.head.append(link)}
           if(signedIn&&page==="/")page=gmail?"/gmail":"/inbox";

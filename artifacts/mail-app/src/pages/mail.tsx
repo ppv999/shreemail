@@ -96,10 +96,10 @@ export default function MailPage({
   owner?: string;
   account?: React.ReactNode;
 }) {
-  const vipKey = "swift.vip:" + owner;
+  const vipKey = "shreemail.vip:" + owner;
   const [panel, setPanel] = useState(() => {
     try {
-      return localStorage.getItem("swift.panel") !== "hidden";
+      return localStorage.getItem("shreemail.panel") !== "hidden";
     } catch {
       return true;
     }
@@ -107,8 +107,10 @@ export default function MailPage({
   // Keep the message column free of distractions without changing the inbox shelf.
   const [readerPanel, setReaderPanel] = useState(() => {
     try {
-      const preference = localStorage.getItem("swift.readerPanel");
-      return (preference ?? localStorage.getItem("swift.panel")) === "visible";
+      const preference = localStorage.getItem("shreemail.readerPanel");
+      return (
+        (preference ?? localStorage.getItem("shreemail.panel")) === "visible"
+      );
     } catch {
       return false;
     }
@@ -241,7 +243,7 @@ export default function MailPage({
   const lastOpened = useRef<number | null>(null);
   const visits = useVisits(message?.id, owner);
   useEffect(() => {
-    document.title = "Inbox · Swift Mail";
+    document.title = "Inbox · ShreeMail";
   }, []);
   const picked = selected.size ? emails.filter((e) => selected.has(e.id)) : [];
   const targets = openEmail
@@ -632,7 +634,7 @@ export default function MailPage({
         draft.toEmail !== blank.toEmail)
     )
       say(
-        `Draft kept while Swift Mail is open. Press ${shortcut} to pick it up.`,
+        `Draft kept while ShreeMail is open. Press ${shortcut} to pick it up.`,
       );
   };
 
@@ -885,14 +887,17 @@ export default function MailPage({
     if (openEmail) setReaderPanel(next);
     else setPanel(next);
     try {
-      if (!openEmail && localStorage.getItem("swift.readerPanel") === null) {
+      if (
+        !openEmail &&
+        localStorage.getItem("shreemail.readerPanel") === null
+      ) {
         localStorage.setItem(
-          "swift.readerPanel",
+          "shreemail.readerPanel",
           readerPanel ? "visible" : "hidden",
         );
       }
       localStorage.setItem(
-        openEmail ? "swift.readerPanel" : "swift.panel",
+        openEmail ? "shreemail.readerPanel" : "shreemail.panel",
         next ? "visible" : "hidden",
       );
     } catch {

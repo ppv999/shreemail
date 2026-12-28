@@ -52,8 +52,8 @@ export function Tip({
 
 export function Mark({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 32 30" className={className} aria-hidden="true">
-      <path fill="currentColor" d="M3 28 L8 12 Q10 6 16 5 L30 2 L3 28 Z M9 27 L29 7 L26 18 L20 20 L24 20 Q21 26 15 26 Z" />
+    <svg viewBox="0 0 32 32" className={className} aria-hidden="true">
+      <path fill="currentColor" fillRule="evenodd" d="M2.6 18.2 16 26.4l13.4-8.2v9.2a2.4 2.4 0 0 1-2.4 2.4H5a2.4 2.4 0 0 1-2.4-2.4Zm13.4 5.9-8.6-5.2c.6-2.3.8-4.5.8-7.5C8.2 5.6 11 2.2 16 2.2s7.8 3.4 7.8 9.2c0 3 .2 5.2.8 7.5ZM12.4 9.9a1.3 1.3 0 1 0 .01 0Zm7.2 0a1.3 1.3 0 1 0 .01 0ZM16 15.2c-2.1 0-3.1.8-3.1 1.9 0 1.5 1.9 2.7 3.1 2.7s3.1-1.2 3.1-2.7c0-1.1-1-1.9-3.1-1.9ZM9.4 3.3C5.4 2.8 2.6 5 1.6 8.8.9 11.6 1 14.4 2.4 15.5 4 16.6 6.6 14.6 6.6 11.2 6.6 7.8 7.5 5 9.4 3.3Zm13.2 0C26.6 2.8 29.4 5 30.4 8.8c.7 2.8.6 5.6-.8 6.7-1.6 1.1-4.2-.9-4.2-4.3 0-3.4-.9-6.2-2.8-7.9Z" />
     </svg>
   );
 }
