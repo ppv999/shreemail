@@ -1,80 +1,75 @@
 import { useReading } from "./use-reading";
-import { useLayoutEffect, useMemo, useState, type RefObject } from "react";
+import {
+  useLayoutEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
+import { flushSync } from "react-dom";
 
-import type { Email } from "@workspace/api-client-react";
-import { isReturned } from "@/lib/mail";
+// Rows kept ready above and below the screen, so the next J/K target and the
+// first rows of a scroll are already there. The window moves STEP rows at a
+// time, so most keystrokes and scroll frames leave the mounted rows alone.
+const MARGIN = 6;
+const STEP = 4;
 
-// Window the list using the same fixed heights as the rows and date labels.
-// Overscan keeps nearby J/K targets mounted before the cursor reaches them.
-export function useRowWindow(
+type Dated = { date: Date; day: number };
+const dated = new WeakMap<object, Dated>();
+const dayOf = (d: Date) =>
+  d.getFullYear() * 512 + d.getMonth() * 32 + d.getDate();
+function dateOf(row: object, received: string | number) {
+  let known = dated.get(row);
+  if (!known) {
+    const date = new Date(received);
+    dated.set(row, (known = { date, day: dayOf(date) }));
+  }
+  return known;
+}
+
+/**
+ * Window the list using the same fixed heights as the rows and date labels.
+ * `received` gives a row's date and `pinned` marks rows that lead the list
+ * whatever their date.
+ */
+export function useRowWindow<T extends { id: string | number }>(
   ref: RefObject<HTMLDivElement | null>,
-  mail: Email[],
+  rows: T[],
   index: number,
   dates: boolean,
+  received: (row: T) => string | number,
+  pinned?: (row: T) => boolean,
 ) {
-  const [box, setBox] = useState({
-    top: 0,
+  const [pane, setPane] = useState(() => ({
     height: 900,
     desktop: matchMedia("(min-width:768px)").matches,
-  });
+  }));
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  const top = useRef(0);
   const compact = useReading().density === "Compact";
-  const height = (box.desktop ? 36 : 68) + (compact ? 0 : 8);
+  const height = (pane.desktop ? 36 : 68) + (compact ? 0 : 8);
   const layout = useMemo(() => {
     // Date grouping is hot when an optimistic read/star patch replaces the list.
     // Most mailboxes contain runs of messages from the same local calendar day.
-    const day = (d: Date) =>
-      d.getFullYear() * 512 + d.getMonth() * 32 + d.getDate();
-    const today = day(new Date());
+    const today = dayOf(new Date());
     let previous = -1;
     let offset = 0;
-    const positions = mail.map((email) => {
-      const date = new Date(email.receivedAt);
-      const stamp = day(date);
-      const returned = isReturned(email);
-      const heading =
-        dates && !returned && stamp !== today && stamp !== previous;
-      previous = returned ? -1 : stamp;
+    const positions = rows.map((row) => {
+      const { date, day } = dateOf(row, received(row));
+      const lead = !!pinned?.(row);
+      const heading = dates && !lead && day !== today && day !== previous;
+      previous = lead ? -1 : day;
       const top = offset;
       offset += height + (heading ? 40 : 0);
       return { top, heading, date };
     });
     return { positions, total: offset };
-  }, [mail, dates, height]);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const sync = () => {
-      const top = el.scrollTop,
-        height = el.clientHeight,
-        desktop = matchMedia("(min-width:768px)").matches;
-      setBox((old) =>
-        old.top === top && old.height === height && old.desktop === desktop
-          ? old
-          : { top, height, desktop },
-      );
-    };
-    const observer = new ResizeObserver(sync);
-    observer.observe(el);
-    el.addEventListener("scroll", sync, { passive: true });
-    return () => {
-      el.removeEventListener("scroll", sync);
-      observer.disconnect();
-    };
-  }, [ref]);
-  const current = layout.positions[index];
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el || !current) return;
-    const bottom = current.top + (current.heading ? 40 : 0) + height;
-    if (current.top < el.scrollTop) el.scrollTop = current.top;
-    else if (bottom > el.scrollTop + el.clientHeight)
-      el.scrollTop = bottom - el.clientHeight;
-    else return;
-    setBox((prev) => ({ ...prev, top: el.scrollTop }));
-  }, [mail[index]?.id, current?.top, box.height, height]);
+  }, [rows, dates, height, received, pinned]);
+
   const find = (y: number) => {
     let low = 0,
-      high = mail.length;
+      high = rows.length;
     while (low < high) {
       const mid = (low + high) >>> 1;
       if (layout.positions[mid].top < y) low = mid + 1;
@@ -82,8 +77,64 @@ export function useRowWindow(
     }
     return low;
   };
-  const start = Math.max(0, find(box.top) - 10),
-    end = Math.min(mail.length, find(box.top + box.height) + 10);
+  const span = (y: number) => ({
+    start: Math.max(0, Math.floor((find(y) - MARGIN) / STEP) * STEP),
+    end: Math.min(
+      rows.length,
+      Math.ceil((find(y + pane.height) + MARGIN) / STEP) * STEP,
+    ),
+  });
+  const { start, end } = span(top.current);
+  const shown = useRef({ span, start, end });
+  shown.current = { span, start, end };
+  const moved = () => {
+    const now = shown.current;
+    const next = now.span(top.current);
+    return next.start !== now.start || next.end !== now.end;
+  };
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const scrolled = () => {
+      top.current = el.scrollTop;
+      // Draw the new rows in the same frame as the scroll that needs them.
+      if (moved()) flushSync(redraw);
+    };
+    const measure = () => {
+      const height = el.clientHeight,
+        desktop = matchMedia("(min-width:768px)").matches;
+      top.current = el.scrollTop;
+      setPane((old) =>
+        old.height === height && old.desktop === desktop
+          ? old
+          : { height, desktop },
+      );
+      if (moved()) redraw();
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    el.addEventListener("scroll", scrolled, { passive: true });
+    return () => {
+      el.removeEventListener("scroll", scrolled);
+      observer.disconnect();
+    };
+  }, [ref]);
+
+  const current = layout.positions[index];
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || !current) return;
+    const bottom = current.top + (current.heading ? 40 : 0) + height;
+    // Asking the browser where it is would lay the page out on every key.
+    if (current.top < top.current) el.scrollTop = current.top;
+    else if (bottom > top.current + pane.height)
+      el.scrollTop = bottom - pane.height;
+    else return;
+    top.current = el.scrollTop;
+    if (moved()) redraw();
+  }, [rows[index]?.id, current?.top, pane.height, height]);
+
   return {
     start,
     end,

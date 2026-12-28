@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import {
   getMailPage,
   getGetMailPageQueryOptions,
@@ -13,6 +17,7 @@ import {
   type MailPage,
 } from "@workspace/api-client-react";
 import { mergePage, patchPage } from "@/lib/mail-pages";
+import { canPredict } from "@/lib/read-queue";
 
 export const inboxPrefetch = () =>
   getGetMailPageQueryOptions(
@@ -28,7 +33,7 @@ export function useMailbox(params: GetMailPageParams) {
   const list = useQuery({
     queryKey: key,
     enabled: params.view !== "all" || !!params.q,
-    gcTime: 300000,
+    gcTime: 1800000,
     refetchInterval: 60000,
     queryFn: async ({ signal }) => {
       const cached = client.getQueryData<MailPage>(key);
@@ -77,8 +82,30 @@ export function useMailbox(params: GetMailPageParams) {
         Date.parse(b.receivedAt) - Date.parse(a.receivedAt) || b.id - a.id,
     );
   }, [client, params.view]);
+  // Lists worth having before they are asked for: the other half of the inbox
+  // once this one is up, and any folder the reader is reaching for.
+  // A list already held is left alone: opening it fetches only what changed.
+  const warm = useCallback(
+    (next: GetMailPageParams) => {
+      if (client.getQueryData(getGetMailPageQueryKey(next))) return;
+      void client.prefetchQuery(
+        getGetMailPageQueryOptions(next, { query: { gcTime: 1800000 } }),
+      );
+    },
+    [client],
+  );
+  const ready = !!list.data;
+  useEffect(() => {
+    if (!ready || params.view !== "inbox" || !canPredict()) return;
+    const timer = window.setTimeout(() => {
+      for (const category of ["important", "other"] as const)
+        if (category !== params.category) warm({ view: "inbox", category });
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [ready, params.view, params.category, warm]);
   return {
     mail,
+    warm,
     data: list.data?.rows,
     summary: list.data?.summary,
     total: list.data?.total ?? 0,
@@ -199,7 +226,14 @@ export function useActivity(address: string, ids: number[]) {
   }, [context]);
   return useGetMailPage(
     { view: "all", context: settled },
-    { query: { gcTime: 60000, refetchInterval: 60000 } },
+    {
+      query: {
+        gcTime: 60000,
+        refetchInterval: 60000,
+        // Keep the panel filled while the next person's mail arrives.
+        placeholderData: keepPreviousData,
+      },
+    },
   );
 }
 export function useMailFrom(address: string) {

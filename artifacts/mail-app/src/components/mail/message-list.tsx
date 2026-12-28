@@ -1,7 +1,6 @@
 import { useRowWindow } from "@/hooks/use-row-window";
-import { useEffect, Fragment, memo, useCallback, useLayoutEffect } from "react";
+import { useEffect, Fragment, memo, useRef } from "react";
 import { format, isYesterday } from "date-fns";
-import { useRef } from "react";
 import { Check, Clock, Star, type LucideIcon } from "lucide-react";
 import type { Email } from "@workspace/api-client-react";
 import {
@@ -44,7 +43,9 @@ interface Props {
   onRetry: () => void;
 }
 
-export function MessageList({
+const received = (email: Email) => email.receivedAt;
+
+export const MessageList = memo(function MessageList({
   loadMore,
   anticipate,
   view,
@@ -68,22 +69,13 @@ export function MessageList({
     emails,
     index,
     !searching && view !== "snoozed",
+    received,
+    isReturned,
   );
   useEffect(() => {
     if (range.end === emails.length || index >= emails.length - 12)
       loadMore?.();
   }, [range.end, emails.length, index, loadMore]);
-  // Stable row callbacks allow React to skip every unaffected row.
-  const actions = useRef({ onOpen, onSelect, onAction });
-  useLayoutEffect(() => {
-    actions.current = { onOpen, onSelect, onAction };
-  });
-  const open = useCallback((e: Email) => actions.current.onOpen(e), []);
-  const select = useCallback((e: Email) => actions.current.onSelect(e), []);
-  const act = useCallback(
-    (a: ActionId, e: Email) => actions.current.onAction(a, e),
-    [],
-  );
   // Lines up with the header text, past the unread gutter.
   const message = "max-w-[56ch] pl-[52px] pr-6 pt-3 md:pl-[64px]";
 
@@ -109,7 +101,7 @@ export function MessageList({
           {[58, 74, 49, 66, 81, 55, 70, 46].map((w, i) => (
             <div
               key={i}
-              className="flex h-[68px] items-center md:h-9 pl-[52px] pr-7 md:pl-[64px]"
+              className="mail-wait flex h-[68px] items-center pl-[52px] pr-7 md:h-9 md:pl-[64px]"
             >
               <div className="w-[120px] shrink-0 md:w-[228px]">
                 <div className="h-2 bg-secondary" style={{ width: `${w}%` }} />
@@ -163,9 +155,9 @@ export function MessageList({
                   checked={selected.has(email.id)}
                   place={searching ? placeOf(email) : null}
                   anticipate={anticipate}
-                  onSelect={select}
-                  onOpen={open}
-                  onAction={act}
+                  onSelect={onSelect}
+                  onOpen={onOpen}
+                  onAction={onAction}
                 />
               </Fragment>
             );
@@ -180,7 +172,7 @@ export function MessageList({
       )}
     </div>
   );
-}
+});
 
 const Row = memo(function Row({
   height,

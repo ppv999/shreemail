@@ -64,6 +64,8 @@ import {
   type InlineKind,
   type View,
 } from "@/lib/mail";
+import { canPredict } from "@/lib/read-queue";
+import { useStable } from "@/lib/stable";
 import { cn } from "@/lib/utils";
 
 type Overlay =
@@ -283,6 +285,14 @@ export default function MailPage({
       setNotice({ id: ++noticeId.current, text, ...extra }),
     [],
   );
+
+  // G or the folder drawer means a folder is next. Have them all on the way.
+  const choosing = chord || overlay === "drawer";
+  const warm = list.warm;
+  useEffect(() => {
+    if (!choosing || !warm || !canPredict()) return;
+    for (const { id } of VIEWS) if (id !== "inbox") warm({ view: id });
+  }, [choosing, warm]);
 
   const personal = usePersonal(owner, say);
   const controls = useAssistants(
@@ -867,6 +877,45 @@ export default function MailPage({
 
   const readingAttributes = useReadingAttributes();
   const detailsVisible = openEmail ? readerPanel : panel;
+  const togglePanel = () => {
+    const next = !detailsVisible;
+    if (openEmail) setReaderPanel(next);
+    else setPanel(next);
+    try {
+      if (!openEmail && localStorage.getItem("swift.readerPanel") === null) {
+        localStorage.setItem(
+          "swift.readerPanel",
+          readerPanel ? "visible" : "hidden",
+        );
+      }
+      localStorage.setItem(
+        openEmail ? "swift.readerPanel" : "swift.panel",
+        next ? "visible" : "hidden",
+      );
+    } catch {
+      say("Layout preference not saved.");
+    }
+  };
+  // The bars, the list and the side panel are memoised. Handlers that keep
+  // their identity let them sit still while the cursor moves.
+  const on = {
+    inbox: useStable(() => goView("inbox")),
+    settings: useStable(() => setOverlay("settings")),
+    palette: useStable(() => setOverlay("palette")),
+    drawer: useStable(() => setOverlay("drawer")),
+    help: useStable(() => setOverlay("help")),
+    panel: useStable(togglePanel),
+    vip: useStable(goVip),
+    view: useStable(goView),
+    category: useStable(goCategory),
+    search: useStable(openSearch),
+    compose: useStable(compose),
+    select: useStable(toggleSelect),
+    open: useStable(openMessage),
+    openAnywhere: useStable(openAnywhere),
+    action: useStable((action: ActionId, email: Email) => act(action, [email])),
+    retry: useStable(() => void list.refetch()),
+  };
   const zero =
     view === "inbox" &&
     !searchOpen &&
@@ -911,33 +960,12 @@ export default function MailPage({
         >
           {!composing && !(inline && message) && (
             <Rail
-              onInbox={() => goView("inbox")}
-              onSettings={() => setOverlay("settings")}
+              onInbox={on.inbox}
+              onSettings={on.settings}
               showPanel={!composing}
               panel={detailsVisible}
-              togglePanel={() => {
-                const next = !detailsVisible;
-                if (openEmail) setReaderPanel(next);
-                else setPanel(next);
-                try {
-                  if (
-                    !openEmail &&
-                    localStorage.getItem("swift.readerPanel") === null
-                  ) {
-                    localStorage.setItem(
-                      "swift.readerPanel",
-                      readerPanel ? "visible" : "hidden",
-                    );
-                  }
-                  localStorage.setItem(
-                    openEmail ? "swift.readerPanel" : "swift.panel",
-                    next ? "visible" : "hidden",
-                  );
-                } catch {
-                  say("Layout preference not saved.");
-                }
-              }}
-              onPalette={() => setOverlay("palette")}
+              togglePanel={on.panel}
+              onPalette={on.palette}
             />
           )}
           <div className="flex min-h-0 flex-1">
@@ -978,15 +1006,15 @@ export default function MailPage({
                 ) : (
                   <ListHeader
                     vip={vip}
-                    onVip={goVip}
-                    onView={goView}
+                    onVip={on.vip}
+                    onView={on.view}
                     view={view}
                     category={category}
                     summary={summary}
-                    onSearch={openSearch}
-                    onCategory={goCategory}
-                    onMenu={() => setOverlay("drawer")}
-                    onCompose={compose}
+                    onSearch={on.search}
+                    onCategory={on.category}
+                    onMenu={on.drawer}
+                    onCompose={on.compose}
                   />
                 )}
                 {zero && vip ? (
@@ -1020,64 +1048,36 @@ export default function MailPage({
                     loading={!listReady && !list.isError}
                     error={list.isError}
                     activeQuery={term}
-                    onSelect={toggleSelect}
-                    onOpen={openMessage}
-                    onAction={(action, email) => act(action, [email])}
-                    onRetry={() => void list.refetch()}
+                    onSelect={on.select}
+                    onOpen={on.open}
+                    onAction={on.action}
+                    onRetry={on.retry}
                   />
                 )}
               </div>
-              {openEmail && !message && !composing && (
-                <section className="absolute inset-0 bg-background p-8">
-                  <button onClick={closeReader} className="btn-quiet">
-                    Back to list
-                  </button>
-                  <h1 className="display my-8 max-w-[800px] text-balance text-[30px] md:text-[clamp(32px,3.3vw,46px)]">
-                    {openEmail.subject}
-                  </h1>
-                  {ahead.error ? (
-                    <button
-                      role="alert"
-                      className="btn"
-                      onClick={() => void ahead.retry()}
-                    >
-                      Could not load message. Retry
-                    </button>
-                  ) : (
-                    <>
-                      <p className="prose-mail max-w-[62ch] whitespace-pre-wrap break-words">
-                        {openEmail.body}
-                      </p>
-                      <p
-                        className="mt-3 text-sm text-muted-foreground"
-                        role="status"
-                      >
-                        Loading full message…
-                      </p>
-                    </>
-                  )}
-                </section>
-              )}
-              {openEmail && message && (
+              {openEmail && (
                 <div
                   className={cn(
                     "absolute inset-0",
-                    (composing || inline) && "invisible",
+                    (composing || (inline && message)) && "invisible",
                   )}
                 >
                   <Reader
                     panel={readerPanel}
                     vip={contacts.includes(openEmail.fromEmail)}
                     onVip={() => toggleVip(openEmail.fromEmail)}
-                    email={message}
+                    email={message ?? openEmail}
+                    loading={!message}
+                    failed={!message && ahead.error}
+                    onRetry={() => void ahead.retry()}
                     position={index + 1}
                     total={
                       detached ? 1 : Math.max(list.total ?? 0, emails.length)
                     }
-                    onAction={(action, email) => act(action, [email])}
+                    onAction={on.action}
                     onMove={move}
                     onClose={closeReader}
-                    onOpenOther={openAnywhere}
+                    onOpenOther={on.openAnywhere}
                   />
                 </div>
               )}
@@ -1129,8 +1129,8 @@ export default function MailPage({
               <Activity
                 visits={visits}
                 anticipate={ahead.anticipate}
-                open={openAnywhere}
-                help={() => setOverlay("help")}
+                open={on.openAnywhere}
+                help={on.help}
                 current={current}
               />
             )}

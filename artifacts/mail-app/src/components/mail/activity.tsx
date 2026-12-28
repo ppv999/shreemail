@@ -1,7 +1,7 @@
 import { useActivity } from "@/hooks/use-mailbox";
-import { useEffect, useState, useMemo } from "react";
+import { memo, useEffect, useState, useMemo } from "react";
 import { Keyboard, Eye } from "lucide-react";
-import { formatDistanceToNowStrict } from "date-fns";
+import { formatDistanceStrict } from "date-fns";
 
 import { correspondent } from "@/lib/mail";
 import type { Email } from "@workspace/api-client-react";
@@ -37,7 +37,9 @@ export function useVisits(id?: number, owner = "") {
   }, [visits]);
   return visits;
 }
-export function Activity({
+const NONE: Email[] = [];
+
+export const Activity = memo(function Activity({
   visits,
   anticipate,
   open,
@@ -54,11 +56,87 @@ export function Activity({
     current?.fromEmail === "you@inklavane.example"
       ? current.toEmail
       : current?.fromEmail;
-  const { data, isError } = useActivity(
+  const { data, isError, dataUpdatedAt } = useActivity(
     address ?? "",
     visits.map((v) => v.id),
   );
-  const mail = data?.rows ?? [];
+  return (
+    <aside
+      aria-label="Mail details"
+      className="hidden w-[24vw] max-w-[340px] shrink-0 flex-col border-l px-4 lg:flex"
+    >
+      <div className="pane-scroll min-h-0 flex-1">
+        {current && (
+          <section className="px-2 pb-5">
+            <h2 className="label flex h-16 items-center">Contact</h2>
+            <div className="mb-3 flex items-center gap-3">
+              <span
+                aria-hidden
+                className="grid size-11 shrink-0 place-items-center rounded-full bg-accent text-[15px] font-bold text-foreground"
+              >
+                {correspondent(current)
+                  .replace(/^To /, "")
+                  .split(" ")
+                  .slice(0, 2)
+                  .map((n) => n[0])
+                  .join("")
+                  .toUpperCase()}
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-[15px] font-bold">
+                  {correspondent(current)}
+                </p>
+                <p className="select-text break-all text-[13px] text-muted-foreground">
+                  {address}
+                </p>
+              </div>
+            </div>
+          </section>
+        )}
+        <Recent
+          mail={data?.rows ?? NONE}
+          loading={!data && !isError}
+          failed={isError}
+          now={Math.max(dataUpdatedAt, visits[0]?.at ?? 0)}
+          visits={visits}
+          anticipate={anticipate}
+          open={open}
+        />
+      </div>
+      <footer className="flex items-center border-t py-2 pl-2 text-sm text-muted-foreground">
+        <button
+          className="flex h-9 w-full items-center justify-between pr-2 hover:text-foreground"
+          title="Shortcuts (?)"
+          data-testid="button-activity-help"
+          onClick={help}
+        >
+          Keyboard shortcuts
+          <Keyboard size={17} />
+        </button>
+      </footer>
+    </aside>
+  );
+});
+
+/** Independent of the cursor, so moving through mail leaves these lists alone. */
+const Recent = memo(function Recent({
+  mail,
+  loading,
+  failed,
+  now,
+  visits,
+  anticipate,
+  open,
+}: {
+  mail: Email[];
+  loading: boolean;
+  failed: boolean;
+  /** Changes with each refresh, which keeps "2 minutes ago" honest. */
+  now: number;
+  visits: Visit[];
+  anticipate: (email?: Email) => void;
+  open: (email: Email) => void;
+}) {
   const receipts = useMemo(
     () =>
       mail
@@ -104,9 +182,9 @@ export function Activity({
           <span className="truncate font-semibold">{correspondent(email)}</span>
           {at && (
             <span className="shrink-0 text-xs text-muted-foreground">
-              {Date.now() - at < 60000
+              {now - at < 60000
                 ? "Just now"
-                : formatDistanceToNowStrict(at, { addSuffix: true })}
+                : formatDistanceStrict(at, now, { addSuffix: true })}
             </span>
           )}
         </span>
@@ -117,79 +195,38 @@ export function Activity({
     );
   }
   return (
-    <aside
-      aria-label="Mail details"
-      className="hidden w-[24vw] max-w-[340px] shrink-0 flex-col border-l px-4 lg:flex"
-    >
-      <div className="pane-scroll min-h-0 flex-1">
-        {current && (
-          <section className="px-2 pb-5">
-            <h2 className="label flex h-16 items-center">Contact</h2>
-            <div className="mb-3 flex items-center gap-3">
-              <span
-                aria-hidden
-                className="grid size-11 shrink-0 place-items-center rounded-full bg-accent text-[15px] font-bold text-foreground"
-              >
-                {correspondent(current)
-                  .replace(/^To /, "")
-                  .split(" ")
-                  .slice(0, 2)
-                  .map((n) => n[0])
-                  .join("")
-                  .toUpperCase()}
-              </span>
-              <div className="min-w-0">
-                <p className="truncate text-[15px] font-bold">
-                  {correspondent(current)}
-                </p>
-                <p className="select-text break-all text-[13px] text-muted-foreground">
-                  {address}
-                </p>
-              </div>
-            </div>
-          </section>
-        )}
-        <section className="border-t py-4">
-          <h2 className="label mb-3 flex items-center gap-2 px-2">
-            <Eye size={16} /> Recent opens
-          </h2>
-          {isError ? (
-            <p>Could not load activity.</p>
-          ) : receipts.length ? (
-            receipts.map((e) => item(e, Date.parse(e.confirmedAt!)))
-          ) : (
+    <>
+      <section className="border-t py-4">
+        <h2 className="label mb-3 flex items-center gap-2 px-2">
+          <Eye size={16} /> Recent opens
+        </h2>
+        {failed ? (
+          <p>Could not load activity.</p>
+        ) : receipts.length ? (
+          receipts.map((e) => item(e, Date.parse(e.confirmedAt!)))
+        ) : (
+          !loading && (
             <p className="px-2 text-[13px] leading-relaxed text-muted-foreground">
               No open reports. Trial messages aren’t delivered.
             </p>
-          )}
-        </section>
-        <section className="border-t py-4">
-          <h3 className="label mb-2 px-2">Recent senders</h3>
-          {incoming.map((e) => item(e, Date.parse(e.receivedAt)))}
-          {!incoming.length && (
-            <p className="px-2 text-sm text-muted-foreground">
-              No incoming mail.
-            </p>
-          )}
-        </section>
-        {!!recent.length && (
-          <section className="border-t py-4">
-            <h3 className="label mb-2 px-2">Viewed by you</h3>
-            {recent.slice(0, 4).map(({ email, at }) => item(email, at))}
-          </section>
+          )
         )}
-      </div>
-      <footer className="flex items-center border-t py-2 pl-2 text-sm text-muted-foreground">
-        <button
-          className="flex h-9 w-full items-center justify-between pr-2 hover:text-foreground"
-          title="Shortcuts (?)"
-          data-testid="button-activity-help"
-          onClick={help}
-        >
-          Keyboard shortcuts
-          <Keyboard size={17} />
-        </button>
-      </footer>
-    </aside>
+      </section>
+      <section className="border-t py-4">
+        <h3 className="label mb-2 px-2">Recent senders</h3>
+        {incoming.map((e) => item(e, Date.parse(e.receivedAt)))}
+        {!incoming.length && !loading && (
+          <p className="px-2 text-sm text-muted-foreground">
+            No incoming mail.
+          </p>
+        )}
+      </section>
+      {!!recent.length && (
+        <section className="border-t py-4">
+          <h3 className="label mb-2 px-2">Viewed by you</h3>
+          {recent.slice(0, 4).map(({ email, at }) => item(email, at))}
+        </section>
+      )}
+    </>
   );
-}
+});

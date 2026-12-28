@@ -443,6 +443,9 @@
   .window { box-shadow: 0 0 0 1px hsl(var(--foreground) / 0.9), 0 24px 70px -12px hsl(0 0% 0% / 0.35); }
   .dark .window { box-shadow: 0 0 0 1px hsl(60 2% 34%), 0 24px 70px -12px hsl(0 0% 0% / 0.8); }
   .pop-in { animation: pop-in 90ms cubic-bezier(0.2, 0.9, 0.3, 1); }
+  /* A wait worth mentioning. Quick loads finish before the words appear. */
+  .late { animation: late 200ms 250ms backwards; }
+
   .rise-in { animation: rise-in 120ms cubic-bezier(0.2, 0.9, 0.3, 1); }
   .slide-in { animation: slide-in 120ms cubic-bezier(0.2, 0.9, 0.3, 1); }
 
@@ -462,6 +465,7 @@
 }
 
 @keyframes pop-in { from { opacity: 0; transform: translateY(-4px); } }
+@keyframes late { from { opacity: 0; } }
 @keyframes rise-in { from { opacity: 0; transform: translateY(8px); } }
 @keyframes slide-in { from { opacity: 0; transform: translateX(-16px); } }
 @keyframes glide { from { transform: translate3d(-14%, 9%, 0) scale(1.12); } }
@@ -497,9 +501,9 @@
 [data-spacing] [role=tab][aria-selected=true] {font-weight:720;box-shadow:inset 0 -2px hsl(var(--unread))}
 [data-spacing] [role=tablist] span, [data-spacing] [role=tablist] small { align-self:center; padding:0; font-size:.8125rem; font-weight:500; }
 [data-spacing] .mail-row {cursor:pointer}
-[data-spacing=Relaxed] .mail-row {font-size:15px; height:76px; row-gap:4px}
+[data-spacing=Relaxed] :is(.mail-row, .mail-wait) {font-size:15px; height:76px; row-gap:4px}
 @media(min-width:768px) {
-  [data-spacing=Relaxed] .mail-row {height:44px}
+  [data-spacing=Relaxed] :is(.mail-row, .mail-wait) {height:44px}
 }
 .mail-current {background-color:var(--cursor);box-shadow:inset 3px 0 hsl(var(--unread))}
 [data-previews=Hide] .mail-preview {display:none}

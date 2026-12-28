@@ -1,5 +1,5 @@
 import { Summary } from "./assist";
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import {
   ArrowLeft,
   Check,
@@ -35,6 +35,10 @@ interface ReaderProps {
   vip: boolean;
   onVip: () => void;
   email: Email;
+  /** Only the start of the text is here; the rest is on its way. */
+  loading: boolean;
+  failed: boolean;
+  onRetry: () => void;
   position: number;
   total: number;
   onAction: (action: ActionId, email: Email) => void;
@@ -48,6 +52,9 @@ export function Reader({
   vip,
   onVip,
   email,
+  loading,
+  failed,
+  onRetry,
   position,
   total,
   onAction,
@@ -56,7 +63,8 @@ export function Reader({
   onOpenOther,
 }: ReaderProps) {
   const scroller = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  // Before the paint, so the next message never flashes at the old position.
+  useLayoutEffect(() => {
     if (scroller.current) scroller.current.scrollTop = 0;
   }, [email.id]);
 
@@ -224,15 +232,31 @@ export function Reader({
                 Saved to Sent. Trial messages aren’t delivered.
               </p>
             )}
-            <Summary key={"summary" + email.id} email={email} />
+            <div inert={loading}>
+              <Summary key={"summary" + email.id} email={email} />
+            </div>
             <div
-              data-testid="text-body"
+              data-testid={loading ? undefined : "text-body"}
               className="prose-mail mt-8 max-w-[66ch] select-text whitespace-pre-wrap break-words md:text-[19px]"
             >
               {email.body}
             </div>
+            {failed ? (
+              <button role="alert" className="btn mt-6" onClick={onRetry}>
+                Could not load message. Retry
+              </button>
+            ) : (
+              loading && (
+                <p
+                  role="status"
+                  className="late mt-3 text-sm text-muted-foreground"
+                >
+                  Loading full message…
+                </p>
+              )
+            )}
 
-            <div className="mt-10 max-w-[680px]">
+            <div className={cn("mt-10 max-w-[680px]", loading && "invisible")}>
               <div className="flex gap-2">
                 {(
                   [

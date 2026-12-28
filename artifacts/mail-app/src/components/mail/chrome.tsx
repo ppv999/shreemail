@@ -2,7 +2,7 @@ import { modifier } from "@/lib/shortcut-key";
 import { publicClientId } from "@/gmail/authorization";
 import { ReadingSettings } from "./reading-settings";
 import { Link } from "wouter";
-import type { KeyboardEvent, ReactNode, RefObject } from "react";
+import { memo, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   ArrowLeft,
@@ -74,7 +74,7 @@ function IconButton({
   );
 }
 
-export function Rail({
+export const Rail = memo(function Rail({
   onInbox,
   onPalette,
   onSettings,
@@ -142,7 +142,7 @@ export function Rail({
       </Tip>
     </aside>
   );
-}
+});
 
 function Bar({ lead, children }: { lead: ReactNode; children: ReactNode }) {
   return (
@@ -155,7 +155,7 @@ function Bar({ lead, children }: { lead: ReactNode; children: ReactNode }) {
   );
 }
 
-export function ListHeader({
+export const ListHeader = memo(function ListHeader({
   vip,
   onVip,
   onView,
@@ -284,7 +284,7 @@ export function ListHeader({
       />
     </Bar>
   );
-}
+});
 
 export function SelectionHeader({
   emails,
