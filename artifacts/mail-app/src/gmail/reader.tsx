@@ -7,6 +7,7 @@ import {
   Star,
 } from "lucide-react";
 import type { Gmail, Message } from "./client";
+import { letGo } from "@/lib/focus";
 import { fullTime } from "@/lib/mail";
 import { written } from "./people";
 import type { Body } from "./readable";
@@ -47,7 +48,10 @@ export const GmailReader = memo(function GmailReader({
   const has = (label: string) => message.labels.includes(label);
   return (
     <>
-      <div className="flex flex-wrap items-center gap-1 border-b py-3">
+      <div
+        className="flex flex-wrap items-center gap-1 border-b py-3"
+        onClick={letGo}
+      >
         <button
           className="icon-button mr-auto"
           aria-label="Back"

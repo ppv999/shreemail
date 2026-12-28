@@ -21,6 +21,10 @@ Mail travels between the browser and Google only. It never passes through this s
 
 `GET /api/gmail` gives the browser its hour-long key. `renew` replaces a key Gmail refused, and `unlink` deletes the stored key and revokes it at Google. When Google has ended a link, the row keeps the address and loses the key.
 
+Google ends every link to an address when one of them is revoked. So if somebody else here has linked the same address, `unlink` only deletes the person's own key and answers `shared`.
+
+A page belongs to one address. When another tab links another one, the first page stops and says so.
+
 ## Setting up Google
 
 1. In [Google Cloud](https://console.cloud.google.com/), create a project and enable the **Gmail API**.
@@ -39,6 +43,10 @@ Keep `MAIL_VAULT_KEY`. With another key every link ends and people have to link 
 - Headers are fetched once. After that `history.list` says what changed, every 30 seconds and when the tab comes back.
 - Read marks, stars and archiving show at once and are undone if Gmail refuses.
 
+## Reading formatted mail
+
+Anybody can send any HTML. A browser's own parser needs minutes for 20 KB of the wrong kind, so `src/gmail/readable.ts` goes through a message once, takes its words and links, and stops after 200,000 letters or 50,000 steps. It never puts HTML on the page and requests nothing. A link whose words name another site shows the real one behind them.
+
 ## Checks
 
-`pnpm --filter @workspace/mail-app run test:navigation` runs the screens and `node --test tests/gmail.test.mjs` (in `artifacts/mail-app`) the client. Both talk to `tests/fake-gmail.mjs`, a small mailbox that answers like Gmail. `node tests/gmail.mjs` (in `artifacts/api-server`, with a development database) checks linking.
+`pnpm --filter @workspace/mail-app run test:navigation` runs the screens and the whole app, and `node --test tests/gmail.test.mjs` (in `artifacts/mail-app`) the client. Both talk to `tests/fake-gmail.mjs`, a small mailbox that answers like Gmail. `node tests/gmail.mjs` (in `artifacts/api-server`, with a development database) checks linking.

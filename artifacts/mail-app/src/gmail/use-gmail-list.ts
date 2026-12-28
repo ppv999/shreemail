@@ -21,21 +21,30 @@ export function belongs(folder: Folder, labels: string[]) {
   );
 }
 
-type Shown = { all: Message[]; next?: string };
+/** `of` is the folder or search these messages came from. */
+type Shown = { of?: string; all: Message[]; next?: string };
 const nothing: Shown = { all: [] };
+/** Adds what comes next. A message kept from before goes to its place in it. */
 function append(old: Shown, rows: Message[]): Shown {
-  const ids = new Set(old.all.map((m) => m.id));
-  const added = rows.filter((m) => !ids.has(m.id));
-  return added.length ? { ...old, all: old.all.concat(added) } : old;
+  const ids = new Set(rows.map((m) => m.id));
+  return { ...old, all: old.all.filter((m) => !ids.has(m.id)).concat(rows) };
 }
-/** Puts a fresh first page over the old one and keeps older pages below it. */
-function refreshed(old: Shown, rows: Message[], next?: string, open?: string) {
+/**
+ * Puts a fresh first page over the old one and keeps older pages below it,
+ * unless these are to be read anew as well.
+ */
+function refreshed(
+  old: Shown,
+  { rows, next }: { rows: Message[]; next?: string },
+  anew: boolean,
+  open?: string,
+): Shown {
   const ids = new Set(rows.map((m) => m.id));
   const end = rows.at(-1)?.date ?? 0;
   const gone = old.all.filter((m) => !ids.has(m.id));
   // Without a common message there may be a gap, so start again from here.
   const below =
-    next && gone.length < old.all.length
+    !anew && next && gone.length < old.all.length
       ? gone.filter((m) => m.date <= end)
       : [];
   const all = rows.concat(below);
@@ -45,7 +54,7 @@ function refreshed(old: Shown, rows: Message[], next?: string, open?: string) {
     const at = all.findIndex((m) => m.date < reading.date);
     all.splice(at < 0 ? all.length : at, 0, reading);
   }
-  return { all, next: below.length ? old.next : next };
+  return { of: old.of, all, next: below.length ? old.next : next };
 }
 const explain = (error: unknown) =>
   error instanceof Error ? error.message : "Gmail request failed.";
@@ -65,6 +74,8 @@ export function useGmailList(
   const generation = useRef(0);
   const reading = useRef(open);
   reading.current = open;
+  // Gmail no longer said what changed, so everything has to be read again.
+  const anew = useRef(false);
   const search = query || folders[folder];
 
   async function load(how: "list" | "older" | "refresh" | "quiet") {
@@ -80,14 +91,17 @@ export function useGmailList(
     if (how === "list") {
       const last = api.recall(search);
       empty = !last;
-      setShown(last ? { all: last.rows, next: last.next } : nothing);
+      setShown({ of: search, all: last?.rows ?? [], next: last?.next });
     }
     try {
       if (how === "refresh" || how === "quiet") {
         const changed = await api.sync();
+        // Noted even when another load has overtaken this one.
+        if (changed === "all") anew.current = true;
         if (!live()) return;
         if (changed) restamp();
-        else if (how === "quiet") return;
+        // A list that could not be read last time is asked for again.
+        else if (how === "quiet" && api.fresh(search)) return;
       }
       const result = await api.list(
         search,
@@ -98,11 +112,17 @@ export function useGmailList(
         live,
       );
       if (!live()) return;
-      setShown((old) =>
-        how === "older"
-          ? { ...append(old, result.rows), next: result.next }
-          : refreshed(old, result.rows, result.next, reading.current),
-      );
+      setError("");
+      if (how === "older")
+        setShown((old) => ({
+          ...append(old, result.rows),
+          next: result.next,
+        }));
+      else {
+        const all = anew.current;
+        anew.current = false;
+        setShown((old) => refreshed(old, result, all, reading.current));
+      }
     } catch (e) {
       // The next quiet check tries again by itself.
       if (live() && how !== "quiet") setError(explain(e));
@@ -161,6 +181,8 @@ export function useGmailList(
 
   return {
     rows,
+    /** The rows are those of this folder, not of the one before it. */
+    settled: shown.of === search,
     busy,
     error,
     more: !!shown.next,

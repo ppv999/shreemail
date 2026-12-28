@@ -15,6 +15,7 @@ import { Shell } from "@/components/shell";
 import { useTheme } from "@/hooks/use-theme";
 import { remember, remembered } from "@/lib/linked";
 import { useStable } from "@/lib/stable";
+import { isHeld } from "@/lib/unsent";
 
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, "");
 const choice = "swift.gmail.permission";
@@ -44,7 +45,7 @@ export default function GmailPage({
   }
   function begin(link: Promise<GmailState>, access: Access) {
     running.current?.close();
-    const next = gmailClient(linkKeys(link), access, () => {
+    const next = gmailClient(linkKeys(link, learn), access, () => {
       if (running.current === next) setEnded(true);
     });
     running.current = next;
@@ -52,18 +53,22 @@ export default function GmailPage({
     setApi(next);
   }
   /** Opens the mailbox, or the page for linking one. */
-  async function settle(link: Promise<GmailState>) {
-    const found = await link;
+  function learn(found: GmailState) {
     if (!alive.current) return;
     remember(owner, found);
     setState(found);
-    if (!found.linked) stop();
-    else if (running.current?.access !== found.access)
-      begin(link, found.access ?? "readonly");
+    const access = found.access ?? "readonly";
+    if (found.linked) {
+      if (running.current?.access !== access)
+        begin(Promise.resolve(found), access);
+    }
+    // Whatever is written stays on screen, to be copied.
+    else if (isHeld()) setEnded(true);
+    else stop();
   }
   async function check() {
     try {
-      await settle(getGmail());
+      learn(await getGmail());
     } catch (error) {
       if (alive.current) setNotice(explain(error));
     }
@@ -73,10 +78,12 @@ export default function GmailPage({
     const result = new URLSearchParams(location.search).get("link");
     if (result) history.replaceState(null, "", basePath + "/gmail");
     if (result === "finish")
-      settle(changeGmail({ action: "finish" })).catch((error) => {
-        setNotice(explain(error));
-        void check();
-      });
+      changeGmail({ action: "finish" })
+        .then(learn)
+        .catch((error) => {
+          setNotice(explain(error));
+          void check();
+        });
     else {
       if (result === "expired")
         setNotice("That took longer than ten minutes. Start again.");
@@ -84,13 +91,9 @@ export default function GmailPage({
         setNotice("Google did not share a mailbox. Nothing was linked.");
       const last = remembered(owner);
       if (!last || last === "none" || result) void check();
-      else {
-        // Linked last time: open the mailbox now and hear the details later.
-        const link = getGmail();
-        begin(link, last);
-        // The list explains a server that does not answer.
-        settle(link).catch(() => {});
-      }
+      // Linked last time: open the mailbox now and hear the details later.
+      // The list explains a server that does not answer.
+      else begin(getGmail(), last);
     }
     // Google's page keeps this one waiting in memory. Coming back frees it.
     const back = (e: PageTransitionEvent) => {
@@ -116,9 +119,11 @@ export default function GmailPage({
     stop();
     setState(left);
     setNotice(
-      left.revoked === false
-        ? "Disconnected here. Google did not confirm, so remove Swift Mail in your Google Account connections too."
-        : "Google access revoked.",
+      left.shared
+        ? "Disconnected here. Someone else on Swift Mail linked this address too, and that link stays. To end all access, remove Swift Mail in your Google Account connections."
+        : left.revoked === false
+          ? "Disconnected here. Google did not confirm, so remove Swift Mail in your Google Account connections too."
+          : "Google access revoked.",
     );
   });
 

@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from "react";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
 import { PenLine, RefreshCw } from "lucide-react";
 import { Mark } from "@/components/mail/bits";
 import { SendBar, useOutbox } from "@/components/mail/outbox";
@@ -7,9 +7,11 @@ import { Window } from "@/components/mail/overlays";
 import { GmailReadingMenu } from "@/components/mail/reading-settings";
 import { useReadingAttributes } from "@/hooks/use-reading";
 import { useTheme } from "@/hooks/use-theme";
+import { letGo } from "@/lib/focus";
 import { canPredict } from "@/lib/read-queue";
 import { modifier } from "@/lib/shortcut-key";
 import { useStable } from "@/lib/stable";
+import { hold } from "@/lib/unsent";
 import { GmailActivity } from "./activity";
 import type { Gmail, Message } from "./client";
 import { GmailCompose, type Draft } from "./compose";
@@ -20,6 +22,9 @@ import { useGmailAhead } from "./use-gmail-ahead";
 import { belongs, folders, useGmailList, type Folder } from "./use-gmail-list";
 
 const control = "btn-quiet";
+/** Whether something would be lost with this draft. */
+const written = ({ reply, to, subject, text }: Draft) =>
+  !!(text.trim() || (!reply && (to || subject)));
 
 export default function GmailInbox({
   api,
@@ -40,6 +45,7 @@ export default function GmailInbox({
   disconnect: () => Promise<void>;
 }) {
   const readingAttributes = useReadingAttributes();
+  const [, go] = useLocation();
   const write = api.access === "modify";
   const [folder, setFolder] = useState<Folder>("Inbox");
   const [query, setQuery] = useState("");
@@ -63,6 +69,12 @@ export default function GmailInbox({
   const index =
     found < 0 ? Math.max(0, Math.min(chosen.at, rows.length - 1)) : found;
   const current = rows[index] as Message | undefined;
+  // Once shown, the highlight belongs to a message and not to a place in the
+  // list. New mail then never slips under the next key.
+  const here = list.settled ? current?.id : undefined;
+  useEffect(() => {
+    if (here && here !== chosen.id) choose({ id: here, at: index });
+  }, [here, chosen.id]);
 
   const { direction, point } = useGmailAhead(
     api,
@@ -102,15 +114,7 @@ export default function GmailInbox({
       window.removeEventListener("offline", sync);
     };
   }, []);
-  useEffect(() => {
-    if (!draft) return;
-    const warn = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = true;
-    };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [draft]);
+  useEffect(() => () => hold(writing, false), []);
   useEffect(() => {
     if (!notice) return;
     const timer = window.setTimeout(() => setNotice(""), 6000);
@@ -135,6 +139,7 @@ export default function GmailInbox({
   function move(delta: 1 | -1) {
     const next = rows[index + delta];
     if (!next) return;
+    used.current = true;
     const now = Date.now();
     moved.current = { at: now, hurry: now - moved.current.at < 150 };
     direction.current = delta;
@@ -144,7 +149,7 @@ export default function GmailInbox({
   function change(message: Message, add: string[], remove: string[]) {
     if (!write || !online) return;
     setError("");
-    const job = api.labels(message.id, add, remove);
+    const job = api.labels(message.id, add, remove, message);
     const leaves =
       !query &&
       belongs(folder, message.labels) &&
@@ -168,8 +173,12 @@ export default function GmailInbox({
     if (current.labels.includes("INBOX")) change(current, [], ["INBOX"]);
     else change(current, ["INBOX"], []);
   }
-  function edit(message: Draft) {
+  function keep(message: Draft) {
     writing.current = message;
+    hold(writing, written(message));
+  }
+  function edit(message: Draft) {
+    keep(message);
     setDraft(message);
     setCommands(false);
     setError("");
@@ -190,7 +199,19 @@ export default function GmailInbox({
   }
   function done() {
     writing.current = undefined;
+    hold(writing, false);
     setDraft(undefined);
+  }
+  function send(message: Draft) {
+    const taken = outbox.queue(message);
+    if (taken) done();
+    else
+      setError(
+        write
+          ? "Not sent. Check your connection and try again."
+          : "Not sent. Gmail is now linked as read only.",
+      );
+    return taken;
   }
 
   const key = useStable((e: KeyboardEvent) => {
@@ -264,9 +285,16 @@ export default function GmailInbox({
   const newMessage = useStable(() => compose());
   const changeList = useStable(show);
   const nearEnd = useStable(() => {
-    if (used.current && !list.busy && !list.error && canPredict() && api.room())
-      list.older();
+    if (!used.current || list.busy || list.error) return;
+    // Three before the end this is no guess any more, and there is still time.
+    if (index >= rows.length - 4 || (canPredict() && api.room())) list.older();
   });
+  // The list asks for itself. With a message open, going on from one to the
+  // next must not end where the list was read to.
+  const ending = reading && index >= rows.length - 12;
+  useEffect(() => {
+    if (ending) nearEnd();
+  }, [ending, index, rows.length, list.busy]);
   const scrolled = useStable(() => {
     used.current = true;
   });
@@ -274,7 +302,25 @@ export default function GmailInbox({
     how().catch(problem);
   });
 
-  if (!active) return null;
+  const label = ({ to, subject }: Draft) =>
+    [to, subject].filter(Boolean).join(" · ");
+  if (!active)
+    // On another screen, what is on its way can still be seen and stopped.
+    return pending ? (
+      <div className="fixed inset-x-0 bottom-0 z-40">
+        <SendBar
+          outbox={{
+            ...outbox,
+            undo(item) {
+              outbox.undo(item);
+              go("/gmail");
+            },
+          }}
+          editing={!!draft}
+          label={label}
+        />
+      </div>
+    ) : null;
   if (expired) {
     const unsent = [
       ...(writing.current ? [writing.current] : []),
@@ -390,11 +436,8 @@ export default function GmailInbox({
         <GmailCompose
           draft={writing.current ?? draft}
           online={online}
-          onChange={(now) => (writing.current = now)}
-          onSend={(message) => {
-            outbox.queue(message);
-            done();
-          }}
+          onChange={keep}
+          onSend={send}
           onDiscard={done}
         />
       ) : reading && current ? (
@@ -450,11 +493,7 @@ export default function GmailInbox({
           </div>
         </>
       )}
-      <SendBar
-        outbox={outbox}
-        editing={!!draft}
-        label={(item) => [item.to, item.subject].filter(Boolean).join(" · ")}
-      />
+      <SendBar outbox={outbox} editing={!!draft} label={label} />
     </main>
   );
 }
@@ -535,7 +574,10 @@ const Bar = memo(function Bar({
 }) {
   const [input, setInput] = useState(query);
   return (
-    <div className="flex h-14 shrink-0 items-center gap-3 border-b">
+    <div
+      className="flex h-14 shrink-0 items-center gap-3 border-b"
+      onClick={letGo}
+    >
       <select
         aria-label="Folder"
         className="display h-10 bg-background text-[22px]"

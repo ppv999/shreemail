@@ -23,7 +23,8 @@ export function GmailCompose({
   online: boolean;
   /** Hears every keystroke. The fields keep the text, so nothing draws again. */
   onChange: (draft: Draft) => void;
-  onSend: (draft: Draft) => void;
+  /** Says whether the message was taken. If not, it stays open here. */
+  onSend: (draft: Draft) => boolean;
   onDiscard: () => void;
 }) {
   const form = useRef<HTMLFormElement>(null);
@@ -54,8 +55,7 @@ export function GmailCompose({
       onSubmit={(e) => {
         e.preventDefault();
         if (!online || sent.current) return;
-        sent.current = true;
-        onSend(values.current);
+        sent.current = onSend(values.current);
       }}
     >
       <h1 className="display mb-3 text-[28px]">

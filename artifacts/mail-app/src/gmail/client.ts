@@ -42,9 +42,10 @@ function preview(m: Item) {
     from: header("from"),
     to: header("to"),
     reply: header("reply-to") || header("from"),
+    // A sender can make a header as long as they like. These words come early.
     report:
       /multipart\/report\b.*report-type\s*=\s*"?disposition-notification\b/i.test(
-        header("content-type"),
+        header("content-type").slice(0, 500),
       ),
     reference: header("message-id"),
     subject: header("subject"),
@@ -241,7 +242,7 @@ export function gmailClient(
   const writes = new Map<string, Promise<unknown>>();
   const spent: { at: number; units: number }[] = [];
   let history = "";
-  let catching: Promise<boolean> | undefined;
+  let catching: Promise<boolean | "all"> | undefined;
   // Changed here since Gmail was last asked what changed. Its answer may be
   // older than these, so it doesn't get to undo them.
   let edited = new Set<string>();
@@ -442,8 +443,9 @@ export function gmailClient(
     // Away too long to catch up change by change: read everything again.
     history = "";
     known.clear();
+    pages.clear();
     invalidateLists();
-    return true;
+    return "all";
   }
 
   return {
@@ -463,7 +465,12 @@ export function gmailClient(
       const page = pages.get(q);
       return page && { rows: page.rows.map(current), next: page.next };
     },
-    /** Learns what changed in Gmail, and says whether anything did. */
+    /** Whether a folder was read since anything last changed. */
+    fresh: (q: string) => !!pages.get(q)?.at,
+    /**
+     * Learns what changed in Gmail, and says whether anything did. "all" means
+     * that nothing read before counts any more.
+     */
     sync() {
       return (catching ??= catchUp().finally(() => (catching = undefined)));
     },
@@ -590,10 +597,19 @@ export function gmailClient(
       }
       return reading.request;
     },
-    /** Shown at once and undone if Gmail refuses. */
-    labels(id: string, addLabelIds: string[], removeLabelIds: string[]) {
+    /**
+     * Shown at once and undone if Gmail refuses. `row` is the message as it is
+     * on screen, which may be older than what is kept here.
+     */
+    labels(
+      id: string,
+      addLabelIds: string[],
+      removeLabelIds: string[],
+      row?: Message,
+    ) {
       if (access !== "modify")
         return Promise.reject(Error("Read-only connection."));
+      if (row && !known.has(id)) keep(row);
       const undo = relabel(id, addLabelIds, removeLabelIds);
       edited.add(id);
       invalidateLists();

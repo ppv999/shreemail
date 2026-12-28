@@ -135,7 +135,7 @@ export function fakeGmail({ address = "me@example.invalid" } = {}) {
         "Content-Type",
         m.opened
           ? "multipart/report; report-type=disposition-notification"
-          : "multipart/alternative",
+          : (m.type ?? "multipart/alternative"),
       ],
     ].map(([name, value]) => ({ name, value }));
     const part = (mimeType, text) => ({

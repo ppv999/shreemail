@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Undo2 } from "lucide-react";
+import { useHold } from "@/lib/unsent";
 
 const delay = 10_000;
 type Entry<T> = {
@@ -45,17 +46,10 @@ export function useOutbox<T>({
       active.clear();
     };
   }, [blocked]);
-  useEffect(() => {
-    if (!entries.length) return;
-    const warn = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = true;
-    };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [entries.length]);
+  useHold(entries.length > 0);
+  /** Says whether the message was taken. */
   function queue(value: T) {
-    if (blocked) return;
+    if (blocked) return false;
     const id = ++next.current;
     const item: Entry<T> = {
       id,
@@ -75,6 +69,7 @@ export function useOutbox<T>({
       }
     }, delay);
     timers.current.set(id, timer);
+    return true;
   }
   function undo(item: Entry<T>) {
     if (item.state === "sending") return;

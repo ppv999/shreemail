@@ -1,0 +1,33 @@
+import { useEffect, useRef, useSyncExternalStore } from "react";
+
+// Whoever holds something written but not sent. Until it is let go, the
+// browser asks before the page closes and nobody can sign out.
+const holders = new Set<object>();
+const listeners = new Set<() => void>();
+function warn(e: BeforeUnloadEvent) {
+  e.preventDefault();
+  e.returnValue = true;
+}
+
+export function hold(who: object, on: boolean) {
+  if (holders.has(who) === on) return;
+  if (on) holders.add(who);
+  else holders.delete(who);
+  if (holders.size) window.addEventListener("beforeunload", warn);
+  else window.removeEventListener("beforeunload", warn);
+  listeners.forEach((tell) => tell());
+}
+export function useHold(on: boolean) {
+  const me = useRef({}).current;
+  useEffect(() => {
+    hold(me, on);
+    return () => hold(me, false);
+  }, [me, on]);
+}
+
+export const isHeld = () => holders.size > 0;
+function listen(tell: () => void) {
+  listeners.add(tell);
+  return () => void listeners.delete(tell);
+}
+export const useHeld = () => useSyncExternalStore(listen, isHeld);

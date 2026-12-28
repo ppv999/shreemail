@@ -177,6 +177,57 @@ test.each([true, false])(
   },
 );
 
+test("scrolling never shows a gap, and small steps are drawn between frames", async () => {
+  mount(5000);
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", false);
+  const list = document.querySelector('[role="listbox"]');
+  const pane = list.parentElement;
+  const drawn = () => {
+    const from = parseFloat(list.firstElementChild.style.height);
+    const rows = [...list.children].slice(1, -1);
+    const height = (el) => (el.hasAttribute("data-row") ? 44 : 40);
+    return [from, rows.reduce((sum, el) => sum + height(el), from)];
+  };
+  const scroll = (top) => {
+    const before = String(drawn());
+    pane.scrollTop = top;
+    pane.dispatchEvent(new Event("scroll"));
+    // This is what the browser would paint for this frame.
+    const [from, to] = drawn();
+    expect(from).toBeLessThanOrEqual(top);
+    expect(to).toBeGreaterThanOrEqual(top + 360);
+    return String([from, to]) !== before;
+  };
+  expect(scroll(300)).toBe(false);
+  for (let i = 0; i < 5; i++) await new Promise(setImmediate);
+  expect(drawn()[1]).toBeGreaterThan(300 + 360 + 8 * 44);
+  for (const top of [20000, 19000, 150000, 0]) expect(scroll(top)).toBe(true);
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+});
+
+test("only the row pointed at or being read carries buttons", async () => {
+  mount(40);
+  const buttons = () =>
+    [...document.querySelectorAll('[data-testid^="button-row-star-"]')].map(
+      (button) => Number(button.dataset.testid.slice(16)),
+    );
+  const point = (type) =>
+    act(() => {
+      document
+        .getElementById("message-4")
+        .dispatchEvent(new MouseEvent(type, { bubbles: true }));
+    });
+  expect(buttons()).toEqual([1]);
+  point("pointerover");
+  expect(buttons()).toEqual([1, 4]);
+  await act(async () =>
+    document.querySelector('[data-testid="button-row-star-4"]').click(),
+  );
+  expect(fixture.writes).toEqual([[4, { starred: true }]]);
+  point("pointerout");
+  expect(buttons()).toEqual([1]);
+});
+
 test("prefetch is capped during fast navigation and pointer dwell; reversal predicts earlier rows", async () => {
   mount(40);
   await tick(11);

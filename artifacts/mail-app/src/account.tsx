@@ -3,6 +3,7 @@ import { ClerkProvider, SignIn, SignUp, useClerk, useUser } from "@clerk/react";
 import { useLocation, Link } from "wouter";
 import { useEffect, useState, type ReactNode } from "react";
 import { resetTrial } from "@workspace/api-client-react";
+import { useHeld } from "@/lib/unsent";
 import {
   clerkKey,
   clerkProxy,
@@ -165,6 +166,7 @@ export function Login({ register = false }: { register?: boolean }) {
 export function AccountControls() {
   const { signOut } = useClerk();
   const { user } = useUser();
+  const held = useHeld();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function reset() {
@@ -203,7 +205,7 @@ export function AccountControls() {
       <div className="flex items-center justify-between">
         <button
           type="button"
-          disabled={busy}
+          disabled={busy || held}
           onClick={reset}
           className="btn-quiet !px-0"
         >
@@ -212,7 +214,7 @@ export function AccountControls() {
         <button
           type="button"
           className="btn-line"
-          disabled={busy}
+          disabled={busy || held}
           onClick={async () => {
             setBusy(true);
             try {
@@ -226,6 +228,11 @@ export function AccountControls() {
           Sign out
         </button>
       </div>
+      {held && (
+        <p className="text-muted-foreground">
+          A message is still unsent. Send or discard it before you sign out.
+        </p>
+      )}
       {error && <p role="alert">{error}</p>}
     </section>
   );

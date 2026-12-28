@@ -11,8 +11,7 @@ import { answerTo, who } from "../src/gmail/people.ts";
 import { linked, readable } from "../src/gmail/readable.ts";
 import { fakeGmail } from "./fake-gmail.mjs";
 
-const { DOMParser, Node, Element } = new JSDOM().window;
-Object.assign(globalThis, { DOMParser, Node, Element });
+globalThis.document = new JSDOM().window.document;
 
 function mailbox(t, { mode = "modify", count = 1, keys = "good" } = {}) {
   const gmail = fakeGmail();
@@ -339,11 +338,30 @@ test("long and forgotten histories are followed or started again", async (t) => 
   gmail.relabel("m1", [], ["UNREAD"]);
   gmail.forget();
   gmail.add({ id: "later", date: 1 });
-  assert.equal(await api.sync(), true);
+  assert.equal(await api.sync(), "all");
   const again = await api.list("in:inbox");
   assert.deepEqual(ids(again.rows), ["m0", "m1", "later"]);
   assert.deepEqual(again.rows[1].labels, ["INBOX"]);
   assert.equal(await api.sync(), false);
+});
+
+test("after a forgotten history no old folder shows, and rows still on screen react", async (t) => {
+  const { gmail, api } = mailbox(t, { count: 40 });
+  const first = await api.list("in:inbox");
+  const older = await api.list("in:inbox", first.next);
+  assert.ok(api.fresh("in:inbox"));
+  gmail.forget();
+  gmail.relabel("m0", ["STARRED"], []);
+  gmail.forget();
+  assert.equal(await api.sync(), "all");
+  assert.equal(api.recall("in:inbox"), undefined);
+  assert.ok(!api.fresh("in:inbox"));
+  // On screen since before, and no longer kept here.
+  const row = older.rows[5];
+  const starred = api.labels(row.id, ["STARRED"], [], row);
+  assert.ok(api.current(row).labels.includes("STARRED"));
+  await starred;
+  assert.ok(gmail.box.get(row.id).labels.includes("STARRED"));
 });
 
 test("a change shows at once and is undone when Gmail refuses", async (t) => {
@@ -457,6 +475,123 @@ test("formatted mail is read as words and links, with nothing hidden or loaded",
     ").",
   ]);
   assert.equal(linked("No address here"), "No address here");
+});
+
+const flat = (body) =>
+  typeof body === "string"
+    ? body
+    : body
+        .map((p) => (typeof p === "string" ? p : `[${p.text}](${p.href})`))
+        .join("");
+
+test("badly made mail reads as it would in a browser", () => {
+  const cases = {
+    // Closing tags are often left out. What was hidden ends all the same.
+    '<p style="display:none">Preview<p>Hello<p>there': "Hello\n\nthere",
+    '<table><tr><td style="display:none">a<td>b<td>c<tr><td>d</table>e':
+      "b c\n\nd\n\ne",
+    "<ul><li>One<li>Two<ul><li>Three</ul><li>Four</ul>":
+      "• One\n\n• Two\n\n• Three\n\n• Four",
+    "<ul><li><p>One</p></li><li></li></ul>Two": "• One\n\nTwo",
+    // Bold words end inside a paragraph, and the paragraph goes on.
+    "<b><p>One</b> two</p>": "One two",
+    "<table><tr><td><font>a</td></font><td>b</td></tr></table>": "a b",
+    // A link goes on past the paragraph it began in, until it is closed.
+    '<p><a href="https://a.example/">One<p>two</a> three':
+      "[One\n\ntwo](https://a.example/) three",
+    '<a href="https://a.example/"><div>One</a> two</div>':
+      "[One](https://a.example/) two",
+    '<a href="https://a.example/">One <a href="https://b.example/">two':
+      "[One](https://a.example/) [two](https://b.example/)",
+    // Hidden from everybody, or only from some programs.
+    "a<!-- <p>b --> --><!--[if mso]>c<![endif]--><!--[if !mso]><!-->d<!--<![endif]-->":
+      "a -->d",
+    "<style>a{content:'</p>'}</style>x<script>if (a</b/) y()</script>z": "xz",
+    "<title>No</title><noscript>no</noscript><template>no</template>yes": "yes",
+    "a<img alt='two words'><img alt='' src=x>b": "atwo wordsb",
+    "1 < 2 &amp;&amp; 3 > 2 &lt;b&gt; &#8377;5&nbsp;&nbsp;only":
+      "1 < 2 && 3 > 2 <b> ₹5 only",
+    "a \u200c \u200c \u200c\u200c\u200c b\u200dc": "a b\u200dc",
+    "<pre>one\n  two\n\nthree</pre>": "one\ntwo\n\nthree",
+    "<div style='white-space:pre-wrap'>one\ntwo<p style='white-space: normal'>three\nfour</p></div>":
+      "one\ntwo\n\nthree four",
+    "<a title='>' href=https://a.example/?a=1&copy=2&amp;b=3>x</a>":
+      "[x](https://a.example/?a=1&copy=2&b=3)",
+    "<a href=' https://a.example/\n'>x</a><a href='//b.example'>y</a>":
+      "[x]( https://a.example/\n)y",
+    "<p": "",
+    "a<b": "a",
+    "": "",
+  };
+  for (const [html, text] of Object.entries(cases))
+    assert.equal(flat(readable(html)), text, html);
+});
+
+test("a link that names another site shows where it really leads", () => {
+  const read = (text, href) =>
+    flat(readable(`<a href="${href}">${text}</a>`)).match(/^\[(.*)\]/)[1];
+  const real = "https://login.evil.example/a";
+  assert.equal(read("bank.example", real), "bank.example (login.evil.example)");
+  assert.equal(
+    read("https://www.bank.example/pay", real),
+    "https://www.bank.example/pay (login.evil.example)",
+  );
+  assert.equal(read("Your bank", real), "Your bank");
+  assert.equal(read("evil.example", real), "evil.example");
+  assert.equal(read("www.evil.example/a", real), "www.evil.example/a");
+  assert.equal(
+    read("me@bank.example", "mailto:me@bank.example"),
+    "me@bank.example",
+  );
+  assert.equal(
+    flat(linked("Pay at https://bank.example@evil.example/")),
+    "Pay at [https://bank.example@evil.example/ (evil.example)](https://bank.example@evil.example/)",
+  );
+});
+
+test("a message made to keep the browser busy opens like any other", async (t) => {
+  const many = 200_000;
+  const nasty = {
+    nested: "<div>a".repeat(many),
+    fonts: "<p>" + "<font size=1>".repeat(5000) + "<p>x".repeat(5000),
+    bold: "<b><p>x".repeat(many) + "</b>".repeat(many),
+    stray: "<i>".repeat(many) + "</u>".repeat(many),
+    tables: "<table><tr><td><a href=https://a.example>".repeat(many),
+    quotes: "<a b='".repeat(many) + '<a b="'.repeat(many),
+    attributes: "<a" + " b=c".repeat(many),
+    spaces: "<a" + " ".repeat(5 * many) + "= " + " ".repeat(5 * many),
+    comments: "<!--".repeat(many),
+    styles: "<style></style<".repeat(many),
+    less: "<".repeat(5 * many),
+    blanks: "x" + " ".repeat(5 * many) + "x\u200c ".repeat(many),
+    style: "<p style='" + "display ".repeat(many) + "'>x",
+    codes: `<a href='https://a.example/?${"&amp;x".repeat(many)}'>x</a>`,
+    names: `<a href=https://a.example>${"a.".repeat(many)}</a>`,
+  };
+  for (const [name, html] of Object.entries(nasty)) {
+    const from = performance.now();
+    readable(html);
+    const took = performance.now() - from;
+    assert(took < 500, `${name} took ${Math.round(took)} ms`);
+  }
+  const from = performance.now();
+  linked("https://a.example" + ".".repeat(5 * many) + "x");
+  const { gmail, api } = mailbox(t, { count: 0 });
+  gmail.add({ id: "long", type: "multipart/report ".repeat(many) });
+  assert.equal((await api.list("in:inbox")).rows[0].report, false);
+  assert(performance.now() - from < 500);
+});
+
+test("a message as long as a book shows its beginning and says so", () => {
+  const book = "word ".repeat(100_000);
+  for (const body of [linked(book), readable("<p>" + book), readable(book)]) {
+    assert.ok(body.length < 201_000);
+    assert.match(
+      body,
+      /^word word [^]*\n\nThe rest of this long message is in Gmail\.$/,
+    );
+  }
+  assert.doesNotMatch(linked("word ".repeat(30_000)), /The rest/);
 });
 
 test("rows name people, and answers go to an address", () => {

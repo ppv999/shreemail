@@ -12,16 +12,28 @@ export const explain = (error: unknown) =>
 
 /**
  * Hour-long keys from the link kept on the server. Asks for the next one a
- * minute early, so no request meets a key that has just ended.
+ * minute early, so no request meets a key that has just ended. `heard` gets
+ * what the server says about the link, except that it has ended while mail is
+ * open: then the client says so, and what is on screen can still be copied.
  */
-export function linkKeys(first: Promise<GmailState>): Keys {
+export function linkKeys(
+  first: Promise<GmailState>,
+  heard: (state: GmailState) => void,
+): Keys {
   let key = "",
     until = 0,
+    owner: string | undefined,
     asking: Promise<string> | undefined;
-  function take(state: Promise<GmailState>) {
-    asking = state
+  function take(answer: Promise<GmailState>) {
+    asking = answer
       .then(
-        ({ token, seconds = 0 }) => {
+        (state) => {
+          const { linked, address, token, seconds = 0 } = state;
+          // Another tab may have linked another address. Its mail must not
+          // mix with this one's, or be answered in its place.
+          if (linked && address !== (owner ??= address))
+            throw new LinkEnded("Another Gmail address is linked now.");
+          if (token || !until) heard(state);
           if (!token) throw new LinkEnded("Gmail is no longer linked.");
           until = Date.now() + (seconds - 60) * 1000;
           return (key = token);

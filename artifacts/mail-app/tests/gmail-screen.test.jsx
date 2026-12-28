@@ -16,7 +16,7 @@ vi.mock("@workspace/api-client-react", async (original) => ({
   changeGmail: vi.fn(),
 }));
 
-let root, gmail, draws;
+let root, gmail, draws, height, resized;
 const $ = (selector) => document.querySelector(selector);
 const button = (text) =>
   [...document.querySelectorAll("button")].find((b) => b.textContent === text);
@@ -49,6 +49,28 @@ function key(key) {
   });
 }
 const click = (element) => act(async () => element.click());
+/** As a mouse does it: the button has the keyboard, and the click is counted. */
+function point(element) {
+  element.focus();
+  act(() => {
+    element.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }),
+    );
+  });
+}
+async function write(to, subject, words) {
+  key("c");
+  type('[aria-label="To"]', to);
+  type('[aria-label="Subject"]', subject);
+  type('textarea[aria-label="Message"]', words);
+}
+const send = () => act(async () => $("form textarea").form.requestSubmit());
+const sent = () => [...gmail.box.values()].filter((m) => m.raw);
+const held = () => {
+  const leaving = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(leaving);
+  return leaving.defaultPrevented;
+};
 function type(selector, value) {
   const field = $(selector);
   act(() => {
@@ -117,13 +139,16 @@ beforeEach(() => {
         this.cb = cb;
       }
       observe() {
-        this.cb();
+        (resized = this.cb)();
       }
       unobserve() {}
       disconnect() {}
     },
   );
-  vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(360);
+  height = 360;
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(
+    () => height,
+  );
   localStorage.clear();
   localStorage.setItem("swift.panel", "hidden");
   history.replaceState(null, "", "/gmail");
@@ -249,6 +274,23 @@ test("older mail is there before the person reaches the end", async () => {
   expect(chosen()).toBe("m50");
   await tick(100);
   expect(lists()).toHaveLength(2);
+});
+
+test("reading on with J goes past every page, however fast, without a stop", async () => {
+  await open({ count: 160 });
+  key("Enter");
+  await tick(200);
+  // Faster than what Gmail allows for guesses, so the end is reached first.
+  for (let i = 1; i < 160; i++) {
+    key("j");
+    await tick(160);
+    expect(subject()).toBe("Subject m" + i);
+  }
+  // Nothing is left to ask for.
+  const before = lists().length;
+  key("j");
+  await tick(1000);
+  expect(lists()).toHaveLength(before);
 });
 
 test("new mail arrives by itself and the chosen message stays chosen", async () => {
@@ -380,6 +422,153 @@ test("a link ended at Google leads back to linking, with the address", async () 
   expect(localStorage.getItem("swift.gmail")).toBe("user_1 none");
 });
 
+test("another address linked in another tab never shows under this one", async () => {
+  await open({ count: 2 });
+  const other = { ...link, address: "other@example.invalid", token: "other" };
+  gmail.keys = new Set(["other"]);
+  changeGmail.mockResolvedValue(other);
+  getGmail.mockResolvedValue(other);
+  const before = gmail.asked.length;
+  await click($('[aria-label="Refresh"]'));
+  await tick();
+  expect($("h1").textContent).toBe("Gmail session ended");
+  // The other mailbox was not asked anything in this one's name.
+  expect(gmail.asked).toHaveLength(before);
+  await click(button("Back to Gmail setup"));
+  await tick();
+  expect($("header").textContent).toContain("other@example.invalid");
+});
+
+test("the address appears even when the first answer never came", async () => {
+  gmail.add({ id: "m0" });
+  localStorage.setItem("swift.gmail", "user_1 modify");
+  getGmail.mockRejectedValueOnce(Error("offline")).mockResolvedValue(link);
+  await draw();
+  await tick();
+  expect(alert()).toContain("did not answer");
+  await click(button("Refresh inbox"));
+  await tick();
+  expect(rows()).toEqual(["m0"]);
+  expect($("header").textContent).toContain("me@example.invalid · Gmail");
+});
+
+test("disconnecting an address somebody else linked too says that their link stays", async () => {
+  await open({ count: 1 });
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  changeGmail.mockResolvedValue({
+    available: true,
+    linked: false,
+    revoked: false,
+    shared: true,
+  });
+  await click(button("Disconnect"));
+  await tick();
+  expect($("main").textContent).toContain("Someone else on Swift Mail");
+  expect($("main").textContent).not.toContain("did not confirm");
+});
+
+test("new mail that one check could not fetch arrives with the next", async () => {
+  await open({ count: 2 });
+  gmail.add({ id: "new", date: Date.now() + 1 });
+  // Gmail says that something changed, but not what the folder holds now.
+  gmail.refuse = ({ path }) => (path === "messages" ? 400 : undefined);
+  await tick(30_000);
+  expect(rows()).toEqual(["m0", "m1"]);
+  expect(alert()).toBeUndefined();
+  gmail.refuse = () => undefined;
+  await tick(30_000);
+  expect(rows()).toEqual(["new", "m0", "m1"]);
+});
+
+test("a problem that has passed is no longer shown", async () => {
+  await open({ count: 1 });
+  gmail.refuse = () => 400;
+  await click($('[aria-label="Refresh"]'));
+  await tick();
+  expect(alert()).toContain("could not complete");
+  gmail.refuse = () => undefined;
+  await tick(30_000);
+  expect(alert()).toBeUndefined();
+});
+
+test("after a long absence older mail is read again, and every row still reacts", async () => {
+  await open({ count: 90 });
+  for (let i = 0; i < 25; i++) key("j");
+  await tick(100);
+  for (let i = 0; i < 35; i++) key("j");
+  expect(chosen()).toBe("m60");
+  key("Enter");
+  await tick(200);
+  // Changes nobody can list any more, one of them far down.
+  gmail.relabel("m55", [], ["INBOX"]);
+  gmail.forget();
+  gmail.relabel("m0", ["STARRED"], []);
+  gmail.forget();
+  await tick(30_000);
+  // What is being read stays, and reacts although it is not in the new list.
+  expect(subject()).toBe("Subject m60");
+  key("s");
+  expect($('[aria-label="Star"]').getAttribute("class")).toContain(
+    "fill-primary",
+  );
+  await tick();
+  expect(gmail.box.get("m60").labels).toContain("STARRED");
+  key("Escape");
+  await tick(100);
+  await click(button("Load older messages") ?? document.body);
+  await tick(100);
+  for (let i = 0; i < 90; i++) key("k");
+  expect($("#gmail-m0 [aria-label='Starred']")).not.toBeNull();
+  const seen = [chosen()];
+  for (let i = 0; i < 88; i++) {
+    key("j");
+    seen.push(chosen());
+  }
+  expect(seen).toEqual(
+    Array.from({ length: 90 }, (_, i) => "m" + i).filter((id) => id !== "m55"),
+  );
+});
+
+test("the highlight stays with its message, so E never takes one that slipped under it", async () => {
+  await open({ count: 3 });
+  expect(chosen()).toBe("m0");
+  gmail.add({ id: "new", date: Date.now() + 1 });
+  await tick(30_000);
+  expect(rows()).toEqual(["new", "m0", "m1", "m2"]);
+  expect(chosen()).toBe("m0");
+  key("e");
+  await tick();
+  expect(gmail.box.get("new").labels).toContain("INBOX");
+  expect(gmail.box.get("m0").labels).not.toContain("INBOX");
+});
+
+test("after a click the keyboard is the mail's again, after Tab it is not taken away", async () => {
+  await open({ count: 4 });
+  key("Enter");
+  await tick();
+  point(button("Archive"));
+  expect(subject()).toBe("Subject m1");
+  // Space would press the button again, for a message nobody has read.
+  expect(document.activeElement).toBe(document.body);
+  button("Archive").focus();
+  await click(button("Archive"));
+  expect(subject()).toBe("Subject m2");
+  expect(document.activeElement).toBe(button("Archive"));
+});
+
+test("a phone's changing height never scrolls the list back", async () => {
+  await open({ count: 40 });
+  const pane = $("#gmail-m0").parentElement;
+  pane.scrollTop = 600;
+  act(() => pane.dispatchEvent(new Event("scroll")));
+  height = 420;
+  act(() => resized());
+  expect(pane.scrollTop).toBe(600);
+  // The next key still brings the chosen message into view.
+  key("j");
+  expect(pane.scrollTop).toBeLessThan(100);
+});
+
 test("linking asks for the chosen access and goes to Google", async () => {
   getGmail.mockResolvedValue({ available: true, linked: false });
   await draw();
@@ -473,11 +662,8 @@ test("disconnecting asks first, ends the link and forgets it here", async () => 
 
 test("a waiting message is still sent after going to another screen", async () => {
   await open({ count: 1 });
-  key("c");
-  type('[aria-label="To"]', "alex@example.invalid");
-  type('[aria-label="Subject"]', "Plan");
-  type('textarea[aria-label="Message"]', "Tomorrow at ten.");
-  await act(async () => $("form textarea").form.requestSubmit());
+  await write("alex@example.invalid", "Plan", "Tomorrow at ten.");
+  await send();
   // Leaving the account while it waits would lose it.
   expect(button("Sign out").disabled).toBe(true);
   await draw(false);
@@ -485,30 +671,83 @@ test("a waiting message is still sent after going to another screen", async () =
   // Its shortcuts must not reach a screen that is not there.
   key("c");
   await tick(10_000);
-  const sent = [...gmail.box.values()].filter((m) => m.raw);
-  expect(sent).toHaveLength(1);
-  expect(sent[0].raw).toMatch(/^To: alex@example.invalid/);
+  expect(sent()).toHaveLength(1);
+  expect(sent()[0].raw).toMatch(/^To: alex@example.invalid/);
+  expect(held()).toBe(false);
   await draw(true);
   expect(rows()).toEqual(["m0"]);
+});
+
+test("a waiting message can be seen and stopped from another screen", async () => {
+  await open({ count: 1 });
+  await write("alex@example.invalid", "Plan", "Tomorrow at ten.");
+  await send();
+  act(() => history.replaceState(null, "", "/inbox"));
+  await draw(false);
+  expect($('[aria-label="Outbox"]').textContent).toContain(
+    "alex@example.invalid · Plan",
+  );
+  await click(button("Undo"));
+  // Back where it can be changed.
+  expect(location.pathname).toBe("/gmail");
+  await draw(true);
+  expect($('textarea[aria-label="Message"]').value).toBe("Tomorrow at ten.");
+  expect(held()).toBe(true);
+  await tick(20_000);
+  expect(sent()).toHaveLength(0);
+});
+
+test("a message written while the link became read only stays on screen", async () => {
+  await open({ count: 1 });
+  await write("alex@example.invalid", "Plan", "Tomorrow at ten.");
+  // Linked again in another tab, this time to read only.
+  gmail.keys = new Set(["second"]);
+  changeGmail.mockResolvedValue({
+    ...link,
+    access: "readonly",
+    token: "second",
+  });
+  await tick(30_000);
+  await send();
+  expect($('textarea[aria-label="Message"]').value).toBe("Tomorrow at ten.");
+  expect(alert()).toContain("linked as read only");
+  // Trying again is possible, and still nothing is lost.
+  await send();
+  expect($('textarea[aria-label="Message"]').value).toBe("Tomorrow at ten.");
+  expect(held()).toBe(true);
+  await tick(10_000);
+  expect(sent()).toHaveLength(0);
+});
+
+test("what is written when the link ends can still be copied", async () => {
+  await open({ count: 1 });
+  await write("alex@example.invalid", "Plan", "Tomorrow at ten.");
+  gmail.keys.clear();
+  changeGmail.mockResolvedValue({ available: true, linked: false });
+  await tick(30_000);
+  expect($("h1").textContent).toBe("Gmail session ended");
+  expect($("textarea").value).toContain("Tomorrow at ten.");
+  expect(held()).toBe(true);
 });
 
 test("typing a message does not draw the page again, and nothing typed is lost", async () => {
   await open({ count: 1 });
   key("r");
+  // An answer nobody has started holds nobody up.
+  expect(held()).toBe(false);
   expect($("form h1").textContent).toBe("Reply");
   expect($('[aria-label="To"]').value).toBe("sender@example.invalid");
   expect($('[aria-label="Subject"]').value).toBe("Re: Subject m0");
   draws = 0;
   type('textarea[aria-label="Message"]', "Thank you.");
   expect(draws).toBe(0);
-  const leaving = new Event("beforeunload", { cancelable: true });
-  window.dispatchEvent(leaving);
-  expect(leaving.defaultPrevented).toBe(true);
+  expect(held()).toBe(true);
   gmail.add({ id: "new", date: Date.now() + 1 });
   await tick(30_000);
   expect($('textarea[aria-label="Message"]').value).toBe("Thank you.");
   vi.spyOn(window, "confirm").mockReturnValue(true);
   await click(button("Discard"));
+  expect(held()).toBe(false);
   expect($("form textarea")).toBeNull();
   expect(rows()).toEqual(["new", "m0"]);
 });

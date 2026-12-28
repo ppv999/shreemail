@@ -1,5 +1,5 @@
 import { useRowWindow } from "@/hooks/use-row-window";
-import { useEffect, Fragment, memo, useRef } from "react";
+import { useEffect, Fragment, memo, useRef, useState } from "react";
 import { format, isYesterday } from "date-fns";
 import { Check, Clock, Star, type LucideIcon } from "lucide-react";
 import type { Email } from "@workspace/api-client-react";
@@ -195,6 +195,9 @@ const Row = memo(function Row({
   onOpen: (email: Email) => void;
   onAction: (action: ActionId, email: Email) => void;
 }) {
+  // The buttons are only there for the row being pointed at or read. Building
+  // them for every row was most of the work of scrolling.
+  const [pointed, setPointed] = useState(false);
   const quick = (
     action: ActionId,
     Icon: LucideIcon,
@@ -229,8 +232,14 @@ const Row = memo(function Row({
       role="option"
       aria-selected={checked}
       data-current={current}
-      onPointerEnter={() => anticipate(email)}
-      onPointerLeave={() => anticipate()}
+      onPointerEnter={() => {
+        setPointed(true);
+        anticipate(email);
+      }}
+      onPointerLeave={() => {
+        setPointed(false);
+        anticipate();
+      }}
       data-row
       style={{ height }}
       data-testid={`row-email-${email.id}`}
@@ -254,33 +263,35 @@ const Row = memo(function Row({
           </span>
         </span>
       )}
-      <button
-        title={checked ? "Deselect (X)" : "Select (X)"}
-        type="button"
-        tabIndex={-1}
-        aria-label={checked ? "Deselect" : "Select"}
-        aria-pressed={checked}
-        data-testid={`button-row-select-${email.id}`}
-        onClick={(e) => {
-          e.stopPropagation();
-          onSelect(email);
-        }}
-        className={cn(
-          "absolute left-[18px] top-2 size-8 md:left-[30px] place-items-center md:top-1/2 md:-translate-y-1/2",
-          checked ? "grid" : "hidden md:group-hover:grid",
-        )}
-      >
-        <span
+      {(checked || pointed) && (
+        <button
+          title={checked ? "Deselect (X)" : "Select (X)"}
+          type="button"
+          tabIndex={-1}
+          aria-label={checked ? "Deselect" : "Select"}
+          aria-pressed={checked}
+          data-testid={`button-row-select-${email.id}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            onSelect(email);
+          }}
           className={cn(
-            "grid size-4 place-items-center rounded-[2px] border",
-            checked
-              ? "border-primary bg-primary text-primary-foreground"
-              : "border-input",
+            "absolute left-[18px] top-2 size-8 md:left-[30px] place-items-center md:top-1/2 md:-translate-y-1/2",
+            checked ? "grid" : "hidden md:group-hover:grid",
           )}
         >
-          {checked && <Check className="size-3" strokeWidth={3} />}
-        </span>
-      </button>
+          <span
+            className={cn(
+              "grid size-4 place-items-center rounded-[2px] border",
+              checked
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-input",
+            )}
+          >
+            {checked && <Check className="size-3" strokeWidth={3} />}
+          </span>
+        </button>
+      )}
 
       <span
         className={cn("truncate", email.read ? "font-medium" : "font-bold")}
@@ -314,11 +325,13 @@ const Row = memo(function Row({
               : listTime(email.receivedAt)}
           </span>
         </div>
-        <div className="row-actions -mr-2 hidden md:group-hover:flex md:group-focus-within:flex">
-          {can("done", email) && quick("done", Check, "Done", "E")}
-          {can("snooze", email) && quick("snooze", Clock, "Remind me", "H")}
-          {quick("star", Star, email.starred ? "Remove star" : "Star", "S")}
-        </div>
+        {(current || pointed) && (
+          <div className="row-actions -mr-2 hidden md:group-hover:flex md:group-focus-within:flex">
+            {can("done", email) && quick("done", Check, "Done", "E")}
+            {can("snooze", email) && quick("snooze", Clock, "Remind me", "H")}
+            {quick("star", Star, email.starred ? "Remove star" : "Star", "S")}
+          </div>
+        )}
       </div>
     </div>
   );

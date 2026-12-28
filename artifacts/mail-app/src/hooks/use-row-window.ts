@@ -12,7 +12,7 @@ import { flushSync } from "react-dom";
 // Rows kept ready above and below the screen, so the next J/K target and the
 // first rows of a scroll are already there. The window moves STEP rows at a
 // time, so most keystrokes and scroll frames leave the mounted rows alone.
-const MARGIN = 6;
+const MARGIN = 8;
 const STEP = 4;
 
 type Dated = { date: Date; day: number };
@@ -48,6 +48,8 @@ export function useRowWindow<T extends { id: string | number }>(
     desktop: matchMedia("(min-width:768px)").matches,
   }));
   const [, redraw] = useReducer((n: number) => n + 1, 0);
+  // The height as it is now. The one above only decides which rows to draw.
+  const view = useRef(0);
   const own = useRef(0);
   const top = place ?? own;
   const compact = useReading().density === "Compact";
@@ -88,8 +90,15 @@ export function useRowWindow<T extends { id: string | number }>(
     ),
   });
   const { start, end } = span(top.current);
-  const shown = useRef({ span, start, end });
-  shown.current = { span, start, end };
+  const before = layout.positions[start]?.top ?? 0;
+  const shown = useRef({ span, start, end, from: 0, to: 0 });
+  shown.current = {
+    span,
+    start,
+    end,
+    from: before,
+    to: (layout.positions[end]?.top ?? Infinity) - pane.height,
+  };
   const moved = () => {
     const now = shown.current;
     const next = now.span(top.current);
@@ -101,11 +110,15 @@ export function useRowWindow<T extends { id: string | number }>(
     if (!el) return;
     const scrolled = () => {
       top.current = el.scrollTop;
-      // Draw the new rows in the same frame as the scroll that needs them.
-      if (moved()) flushSync(redraw);
+      if (!moved()) return;
+      // Rows are drawn between frames, ahead of the scroll. Only when it has
+      // overtaken them are they drawn within this one, so no gap ever shows.
+      const { from, to } = shown.current;
+      if (top.current < from || top.current > to) flushSync(redraw);
+      else redraw();
     };
     const measure = () => {
-      const height = el.clientHeight,
+      const height = (view.current = el.clientHeight),
         desktop = matchMedia("(min-width:768px)").matches;
       top.current = el.scrollTop;
       setPane((old) =>
@@ -116,6 +129,7 @@ export function useRowWindow<T extends { id: string | number }>(
       if (moved()) redraw();
     };
     if (top.current) el.scrollTop = top.current;
+    measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     el.addEventListener("scroll", scrolled, { passive: true });
@@ -145,23 +159,25 @@ export function useRowWindow<T extends { id: string | number }>(
   const current = layout.positions[index];
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!el || !current) return;
+    if (!el || !current || !view.current) return;
     const bottom = current.top + (current.heading ? 40 : 0) + height;
     // Asking the browser where it is would lay the page out on every key.
     if (current.top < top.current) el.scrollTop = current.top;
-    else if (bottom > top.current + pane.height)
-      el.scrollTop = bottom - pane.height;
+    else if (bottom > top.current + view.current)
+      el.scrollTop = bottom - view.current;
     else return;
     top.current = el.scrollTop;
     if (moved()) redraw();
-  }, [rows[index]?.id, place ? 0 : current?.top, pane.height, height]);
+    // Not when the height changes: a phone does that while someone scrolls,
+    // and the list would jump back to this row. Coming back into view counts.
+  }, [rows[index]?.id, place ? 0 : current?.top, !!pane.height, height]);
 
   return {
     start,
     end,
     positions: layout.positions,
     height,
-    before: layout.positions[start]?.top ?? 0,
+    before,
     after: layout.total - (layout.positions[end]?.top ?? layout.total),
   };
 }
