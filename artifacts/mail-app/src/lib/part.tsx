@@ -1,5 +1,5 @@
 import { lazy, type ComponentType } from "react";
-import { isHeld } from "./unsent";
+import { isHeld, restart } from "./unsent";
 
 const mark = "swift.reloaded";
 /** Whether to start the page again by itself: at most once a minute. */
@@ -41,10 +41,7 @@ function Missing({ active = true }: { active?: boolean }) {
       className="grid h-dvh place-content-center justify-items-center p-5 text-center"
     >
       <p>This part of Swift Mail did not load.</p>
-      <button
-        className="btn-line mt-4"
-        onClick={() => window.location.reload()}
-      >
+      <button className="btn-line mt-4" onClick={restart}>
         Try again
       </button>
     </main>

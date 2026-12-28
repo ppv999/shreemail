@@ -4,6 +4,7 @@ import { Writer } from "./assist";
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { ArrowLeft, Ellipsis } from "lucide-react";
 import type { Draft } from "@/lib/mail";
+import { hold } from "@/lib/unsent";
 import { cn } from "@/lib/utils";
 import { Tip } from "./bits";
 
@@ -89,9 +90,13 @@ export function Composer({
   const tried = useRef(false);
   const [errors, setErrors] = useState<Problems>({});
 
+  // Held until this closes, or a reload would take it along unasked.
+  useEffect(() => () => hold(values, false), []);
+
   const setFocus = (name: Field) => inputs.current[name]?.focus();
   function changed(name: Field, value: string, validate = tried.current) {
     values.current = { ...values.current, [name]: value };
+    hold(values, true);
     if (name === "body" && height.current)
       height.current.textContent = `${value}\n`;
     if (validate) {

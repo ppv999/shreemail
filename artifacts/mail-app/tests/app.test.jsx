@@ -24,17 +24,20 @@ vi.mock("@clerk/react", async () => {
     ClerkProvider: ({ children }) => children,
     SignIn: () => "Sign-in form",
     SignUp: () => null,
-    UserProfile: () => null,
+    UserProfile: () => "Account form",
     useAuth: () => ({ isLoaded: use().known, userId: use().userId }),
     useClerk: () => ({ loaded: use().loaded, signOut: async () => {} }),
     useUser: () => ({ user: { id: use().userId } }),
   };
 });
+const forms = vi.hoisted(() => ({ loaded: true }));
 vi.mock("@/lib/session", () => ({
   clerkKey: "pk_test",
   clerkProxy: undefined,
   initialState: undefined,
-  formsLoaded: true,
+  get formsLoaded() {
+    return forms.loaded;
+  },
   sessionReady() {},
 }));
 vi.mock("@workspace/api-client-react", async (original) => ({
@@ -50,6 +53,17 @@ const status = () =>
   [...document.querySelectorAll('[role="status"]')].map((e) => e.textContent);
 const sent = () => [...gmail.box.values()].filter((m) => m.raw);
 const written = () => $('textarea[aria-label="Message"]')?.value;
+/** Called when the page starts again. jsdom cannot, and says so instead. */
+const restarts = vi.fn();
+jsdom.virtualConsole.on("jsdomError", ({ message }) => {
+  if (message.includes("navigation")) restarts();
+});
+/** Whether the browser would ask before it closes the page. */
+const asks = () => {
+  const leaving = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(leaving);
+  return leaving.defaultPrevented;
+};
 async function tick(ms = 0) {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(ms);
@@ -118,6 +132,8 @@ beforeEach(() => {
     },
   );
   hear({ known: true, loaded: true, userId: "user_1" });
+  forms.loaded = true;
+  restarts.mockClear();
   sessionStorage.clear();
   localStorage.clear();
   localStorage.setItem("swift.panel", "hidden");
@@ -181,6 +197,43 @@ test("a sign-in service that is late never takes the page away", async () => {
   expect(written()).toBe("Tomorrow at");
 });
 
+test("starting the page again asks first when something is unsent", async () => {
+  hear({ loaded: false });
+  await open("/gmail");
+  await write("Tomorrow at");
+  await tick(10_000);
+  const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
+  await act(async () => button("Try again").click());
+  expect(ask).toHaveBeenCalledOnce();
+  expect(restarts).not.toHaveBeenCalled();
+  expect(written()).toBe("Tomorrow at");
+  expect(asks()).toBe(true);
+  ask.mockReturnValue(true);
+  await act(async () => button("Try again").click());
+  expect(restarts).toHaveBeenCalledOnce();
+  // One question is enough.
+  expect(asks()).toBe(false);
+});
+
+test("the account page waits for what is unsent", async () => {
+  // Mail opened first, so Clerk's forms were left out.
+  forms.loaded = false;
+  await open("/gmail");
+  await write("Tomorrow at ten.");
+  await go("/account");
+  expect(status().join()).toContain("unsent Gmail message");
+  await act(async () => $('[role="status"] a').click());
+  await tick();
+  expect(written()).toBe("Tomorrow at ten.");
+  await act(async () => $("form textarea").form.requestSubmit());
+  await go("/account");
+  expect(restarts).not.toHaveBeenCalled();
+  // Sent, so nothing can be lost any more.
+  await tick(10_000);
+  expect(sent()).toHaveLength(1);
+  expect(restarts).toHaveBeenCalledOnce();
+});
+
 test("without a known person the same problem fills the page", async () => {
   hear({ known: false, loaded: false, userId: undefined });
   await open("/gmail");
@@ -230,8 +283,9 @@ test("a screen a release took away starts the page again once, never over someth
   expect(mark()).toBeNull();
   expect($('[role="alert"]').textContent).toContain("did not load");
   act(() => hold(who, false));
-  // jsdom cannot really start again. The note it leaves shows that it tried.
+  expect(restarts).not.toHaveBeenCalled();
   await show();
+  expect(restarts).toHaveBeenCalledOnce();
   expect(mark()).toBe(String(Date.now()));
   expect($("#root").textContent).toBe("Opening…");
   // Straight after that, trying again is up to the person.

@@ -8,6 +8,7 @@ import { Provider as TooltipProvider } from "@radix-ui/react-tooltip";
 import { inboxPrefetch } from "@/hooks/use-mailbox";
 import { remember, remembered } from "@/lib/linked";
 import { part } from "@/lib/part";
+import { restart } from "@/lib/unsent";
 import { Shell } from "@/components/shell";
 const Connect = part(() => import("./pages/connect"));
 const MailPage = part(() => import("./pages/mail"));
@@ -124,13 +125,14 @@ function Routes() {
   const retry = (
     <>
       <p>Could not load sign-in.</p>
-      <button className="btn-line" onClick={() => window.location.reload()}>
+      <button className="btn-line" onClick={restart}>
         Try again
       </button>
     </>
   );
   return (
-    <>
+    // The page takes what the bars below it leave, so they never cover it.
+    <div className="flex h-dvh flex-col">
       {userId && <GmailBehind key={userId} owner={userId} />}
       <ErrorBoundary resetKey={location}>
         <Suspense fallback={<div className="h-dvh bg-background" />}>
@@ -177,12 +179,12 @@ function Routes() {
         // Below the page, not in its place: something may be half written.
         <div
           role="status"
-          className="fixed inset-x-0 bottom-0 z-50 flex items-center justify-center gap-4 border-t bg-popover p-3 text-sm text-popover-foreground"
+          className="order-last flex shrink-0 items-center justify-center gap-4 border-t bg-popover p-3 text-sm text-popover-foreground"
         >
           {retry}
         </div>
       )}
-    </>
+    </div>
   );
 }
 export default function App() {

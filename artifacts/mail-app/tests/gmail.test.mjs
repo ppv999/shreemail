@@ -8,7 +8,7 @@ import {
   reportedOpen,
 } from "../src/gmail/client.ts";
 import { answerTo, who } from "../src/gmail/people.ts";
-import { linked, readable } from "../src/gmail/readable.ts";
+import { blocks, linked, readable, size } from "../src/gmail/readable.ts";
 import { fakeGmail } from "./fake-gmail.mjs";
 
 globalThis.document = new JSDOM().window.document;
@@ -544,6 +544,30 @@ test("badly made mail reads as it would in a browser", () => {
       "[x](https://a.example/?a=1&copy=2&b=3)",
     "<a href=' https://a.example/\n'>x</a><a href='//b.example'>y</a>":
       "[x]( https://a.example/\n)y",
+    '<a href="https://a.example/?a=1&#38;b=2&#38c">x</a>':
+      "[x](https://a.example/?a=1&b=2&c)",
+    // What was hidden ends with its own tag. Without one it is shown, or the
+    // rest of the message would be gone.
+    "<div hidden><p>No</p></div>Yes": "Yes",
+    '<div style="display:none"><div>One</div><p>Two': "One\n\nTwo",
+    '<div>a<span style="display:none">b</div>c': "ab\nc",
+    '<table style="display:none"><tr><td>No</table>Yes': "Yes",
+    '<table style="display:none"><tr><td>No</td></tr><table><tr><td>Yes</table>':
+      "Yes",
+    '<p style="display:none">No<main>Yes</main>': "Yes",
+    "<xml>One <b>two</b>": "One two",
+    // Only what the sender hid is hidden.
+    '<div style="backface-visibility:hidden">Yes</div>': "Yes",
+    '<div style="display:none;display:block">Yes</div>': "Yes",
+    '<div style="color:red; DISPLAY : None !important">No</div>Yes': "Yes",
+    "<svg><title/><path/></svg>Yes": "Yes",
+    "<title>One<p>two": "One\n\ntwo",
+    // Words stay apart, and stay whole.
+    "Total:<b> 500</b>": "Total: 500",
+    "Total:<b>\u200b 500</b>": "Total: 500",
+    "<b>Total: \u200b</b>500": "Total: 500",
+    "pass\uFEFFword": "password",
+    "<pre>one\r\ntwo\rthree</pre>": "one\ntwo\nthree",
     "<p": "",
     "a<b": "a",
     "": "",
@@ -634,17 +658,60 @@ test("a message made to keep the browser busy opens like any other", async (t) =
 
 test("a message as long as a book shows its beginning and says so", () => {
   const book = "word ".repeat(100_000);
-  for (const body of [linked(book), readable("<p>" + book), readable(book)]) {
+  const log = `<pre>${"word word\n".repeat(50_000)}</pre>`;
+  for (const body of [
+    linked(book),
+    readable("<p>" + book),
+    readable(book),
+    readable(log),
+  ]) {
     assert.ok(body.length < 201_000);
     assert.match(
       body,
-      /^word word [^]*\n\nThe rest of this long message is in Gmail\.$/,
+      /^word word\s[^]*\w\s?\n\n…\n\nThe rest of this long message is in Gmail\.$/,
     );
   }
   assert.doesNotMatch(linked("word ".repeat(30_000)), /The rest/);
 });
 
-test("rows name people, and answers go to an address", () => {
+test("a long message is drawn in blocks that nobody sees", () => {
+  const link = { text: "a link of some words", href: "https://a.example/" };
+  const lines = ("word ".repeat(19).trim() + "\n").repeat(500);
+  const read = (block) => size(block);
+  const whole = (body) =>
+    blocks(body)
+      .flat()
+      .map((piece) => (typeof piece === "string" ? piece : piece.text))
+      .join("");
+  for (const body of [
+    "",
+    "Short.",
+    lines,
+    [lines, link, lines, link],
+    Array(2000).fill(link),
+    "word ".repeat(10_000),
+    [{ ...link, text: "x".repeat(20_000) }, "\n", "😀".repeat(10_000)],
+  ]) {
+    assert.equal(whole(body), whole([body].flat()));
+    for (const block of blocks(body)) {
+      assert.ok(read(block) <= 8000);
+      assert.ok(whole(block).isWellFormed());
+    }
+  }
+  // They end where a line does, or else between two words.
+  for (const [body, end] of [
+    [lines, "\n"],
+    [Array(1000).fill(["See ", link, " now.\n"]).flat(), "\n"],
+    ["word ".repeat(10_000), " "],
+  ]) {
+    const all = blocks(body).map((block) => block.at(-1));
+    assert.ok(all.length > 3);
+    assert.ok(all.every((last) => last.endsWith(end)));
+  }
+  assert.equal(blocks("x\n".repeat(2000)).length, 1);
+});
+
+test("rows name people, and answers go to an address", async (t) => {
   const got = (from, reply = from) => ({ labels: ["INBOX"], from, reply });
   const names = [
     ["Asha Rao <asha@example.invalid>", "Asha Rao"],
@@ -677,14 +744,29 @@ test("rows name people, and answers go to an address", () => {
   assert.equal(who(note), "Me");
   assert.equal(answerTo(note), "me@example.invalid");
 
-  // Whatever a sender puts in a header, it is read at once.
-  const from = performance.now();
-  for (const nasty of [
+  // Whatever a sender puts in a header, it is read at once and stays short.
+  const { gmail, api } = mailbox(t, { count: 0 });
+  [
     '"'.repeat(1e5),
     '"' + '\\"'.repeat(1e5),
     " ".repeat(1e5),
     ",".repeat(1e5),
-  ])
-    who({ ...sent, from: nasty, to: nasty });
+    "\u05d0a ".repeat(1e5),
+  ].forEach((nasty, i) =>
+    gmail.add({
+      id: "n" + i,
+      labels: ["INBOX", "SENT"],
+      from: nasty,
+      to: nasty,
+      subject: nasty,
+    }),
+  );
+  const { rows } = await api.list("in:inbox");
+  assert.equal(rows.length, 5);
+  const from = performance.now();
+  for (const row of rows)
+    for (const labels of [["INBOX"], ["SENT"]])
+      assert.ok(who({ ...row, labels }).length < 5000);
   assert(performance.now() - from < 200);
+  assert.ok(rows.every((row) => row.subject.length === 2001));
 });

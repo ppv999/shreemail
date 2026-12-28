@@ -99,12 +99,24 @@ function Session() {
   }, [clerk, loaded]);
   return null;
 }
-/** Clerk's forms load with the page, so reload when they were skipped. */
+/**
+ * Clerk's forms load with the page, so reload when they were skipped, but
+ * never over something unsent.
+ */
 export function Forms({ children }: { children: ReactNode }) {
+  const held = useHeld();
   useEffect(() => {
-    if (!formsLoaded) window.location.reload();
-  }, []);
-  return formsLoaded ? children : null;
+    if (!formsLoaded && !held) window.location.reload();
+  }, [held]);
+  if (formsLoaded) return children;
+  return held ? (
+    <p role="status">
+      This page opens as soon as your unsent Gmail message is sent or discarded.{" "}
+      <Link className="text-link" href="/gmail">
+        Show it
+      </Link>
+    </p>
+  ) : null;
 }
 export function Login({ register = false }: { register?: boolean }) {
   useEffect(() => {

@@ -46,7 +46,7 @@ export const GmailList = memo(function GmailList({
   const near = range.end === rows.length || index >= rows.length - 12;
   useEffect(() => {
     if (near) onNearEnd();
-  }, [near, rows.length, index, busy, onNearEnd]);
+  }, [near, rows.length, index, busy, failed, onNearEnd]);
   return (
     <section
       ref={scroller}

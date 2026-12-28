@@ -10,7 +10,7 @@ import type { Gmail, Message } from "./client";
 import { letGo } from "@/lib/focus";
 import { fullTime } from "@/lib/mail";
 import { written } from "./people";
-import type { Body } from "./readable";
+import { blocks, type Body } from "./readable";
 
 const control = "btn-quiet";
 
@@ -152,7 +152,8 @@ function Article({
     return () => {
       live = false;
     };
-  }, [api, id, attempt, passing]);
+    // Back online, a message that did not come is asked for again.
+  }, [api, id, attempt, passing, online]);
   const shown = body !== undefined && !passing;
   useEffect(() => {
     if (shown && online) onSeen(message);
@@ -205,21 +206,24 @@ function Article({
 const Text = memo(function Text({ body }: { body: Body }) {
   if (!body.length)
     return "No text in this message. Open it in Gmail for pictures or attachments.";
-  if (typeof body === "string") return body;
-  return body.map((piece, i) =>
-    typeof piece === "string" ? (
-      piece
-    ) : (
-      <a
-        key={i}
-        className="text-link"
-        href={piece.href}
-        title={piece.href}
-        target="_blank"
-        rel="noreferrer"
-      >
-        {piece.text}
-      </a>
-    ),
-  );
+  return blocks(body).map((block, i) => (
+    <div key={i}>
+      {block.map((piece, i) =>
+        typeof piece === "string" ? (
+          piece
+        ) : (
+          <a
+            key={i}
+            className="text-link"
+            href={piece.href}
+            title={piece.href}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {piece.text}
+          </a>
+        ),
+      )}
+    </div>
+  ));
 });

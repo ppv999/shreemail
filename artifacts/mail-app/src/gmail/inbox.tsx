@@ -294,7 +294,7 @@ export default function GmailInbox({
   const ending = reading && index >= rows.length - 12;
   useEffect(() => {
     if (ending) nearEnd();
-  }, [ending, index, rows.length, list.busy]);
+  }, [ending, index, rows.length, list.busy, list.error]);
   const scrolled = useStable(() => {
     used.current = true;
   });
@@ -307,7 +307,7 @@ export default function GmailInbox({
   if (!active)
     // On another screen, what is on its way can still be seen and stopped.
     return pending ? (
-      <div className="fixed inset-x-0 bottom-0 z-40">
+      <div className="order-last shrink-0">
         <SendBar
           outbox={{
             ...outbox,
@@ -327,7 +327,7 @@ export default function GmailInbox({
       ...outbox.entries.map((item) => item.value),
     ];
     return (
-      <main className="pane-scroll mx-auto h-dvh max-w-xl p-8">
+      <main className="pane-scroll mx-auto h-dvh w-full max-w-xl p-8">
         <h1 className="display text-[34px]">Gmail session ended</h1>
         <p className="my-4">
           Reconnect to continue.
@@ -364,7 +364,10 @@ export default function GmailInbox({
   }
   const trouble = error || list.error;
   return (
-    <main {...readingAttributes} className="flex h-dvh flex-col px-4 md:px-8">
+    <main
+      {...readingAttributes}
+      className="flex h-dvh min-h-0 flex-col px-4 md:px-8"
+    >
       {commands && (
         <Window
           title="Gmail shortcuts"

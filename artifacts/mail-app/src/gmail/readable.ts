@@ -37,14 +37,53 @@ export const linked = (text: string) =>
       text.length > most.letters ? text.slice(0, most.letters) + rest : text,
     ),
   );
+const each = (body: Body) => (typeof body === "string" ? [body] : body);
+const wordsOf = (piece: Piece) =>
+  typeof piece === "string" ? piece : piece.text;
 export const size = (body: Body) =>
-  typeof body === "string"
-    ? body.length
-    : body.reduce(
-        (sum, piece) =>
-          sum + (typeof piece === "string" ? piece : piece.text).length,
-        0,
-      );
+  each(body).reduce((sum, piece) => sum + wordsOf(piece).length, 0);
+
+const block = { good: 4000, most: 8000 };
+/** How much of a text goes into a block that has this much room left. */
+function seam(text: string, room: number) {
+  const good = Math.max(0, room - block.most + block.good);
+  if (text.length <= good) return text.length;
+  // Where a line ends, nobody sees that a new block begins.
+  const line =
+    text.slice(0, good).lastIndexOf("\n") + 1 || text.indexOf("\n", good) + 1;
+  if (line && line <= room) return line;
+  if (text.length <= room) return text.length;
+  // Some letters take two places. They stay whole.
+  const whole = /[\uD800-\uDBFF]/.test(text.charAt(room - 1)) ? room - 1 : room;
+  return text.slice(0, room).lastIndexOf(" ") + 1 || whole;
+}
+/**
+ * The body in blocks of a page or two. In one long block, words in both
+ * directions would keep a browser busy for many seconds.
+ */
+export function blocks(body: Body): Piece[][] {
+  const all: Piece[][] = [];
+  let room = 0;
+  for (const piece of each(body))
+    for (let text = wordsOf(piece); text;) {
+      if (!room) {
+        all.push([]);
+        room = block.most;
+      }
+      const end = seam(text, room);
+      const part = text.slice(0, end);
+      if (part)
+        all
+          .at(-1)!
+          .push(typeof piece === "string" ? part : { ...piece, text: part });
+      text = text.slice(end);
+      room -= end;
+      // What is left did not fit, or the block is long enough and a line ends.
+      if (text || (room <= block.most - block.good && part.endsWith("\n")))
+        room = 0;
+    }
+  return all;
+}
 
 /** The site or the person a link leads to, if it may be opened from here. */
 function goal(href: string) {
@@ -90,7 +129,9 @@ const paragraphs = new Set(
   "p h1 h2 h3 h4 h5 h6 ul ol blockquote pre hr".split(" "),
 );
 const lines = new Set(
-  "div tr li table center section article header footer dt dd".split(" "),
+  "div tr li table center section article header footer dt dd address aside details dialog dir dl fieldset figcaption figure form main menu nav summary".split(
+    " ",
+  ),
 );
 const gap = (tag: string) => (paragraphs.has(tag) ? 2 : lines.has(tag) ? 1 : 0);
 /** What these hold is no markup and nothing to read. Each ends at its own tag. */
@@ -107,6 +148,8 @@ const siblings = new Map(
 );
 const inTable = new Set("table caption thead tbody tfoot tr td th".split(" "));
 const unseen = new Set("noscript template xml".split(" "));
+const declaration =
+  /(?:^|;)\s*(display|visibility|white-space)\s*:\s*([\w-]+)/gi;
 const single = new Set(
   "area base br col embed hr img input link meta param source track wbr".split(
     " ",
@@ -119,9 +162,9 @@ const tagEnd = />/g;
 const commentEnd = /--!?>/g;
 
 // Some senders pad the preview line of a message with characters nobody sees.
-const unusual = /[\u00AD\u034F\u200B-\u200F\u2060]/;
-const padding = /[\u00AD\u034F\u200B-\u200F\u2060\uFEFF]{3,}/g;
-const invisible = /(^|\s)[\u00AD\u034F\u200B-\u200F\u2060\uFEFF]+(?=\s|$)/g;
+const unusual = /[\u00AD\u034F\u200B-\u200F\u2060\uFEFF]/;
+const padding = /\uFEFF|[\u00AD\u034F\u200B-\u200F\u2060]{3,}/g;
+const invisible = /(^|\s)[\u00AD\u034F\u200B-\u200F\u2060]+(?=\s|$)/g;
 
 let box: HTMLTextAreaElement | undefined;
 /** Turns `&amp;` and the like into characters. This box only ever holds text. */
@@ -131,13 +174,15 @@ function decoded(text: string) {
   box.innerHTML = text.replaceAll("<", "&lt;");
   return box.textContent ?? "";
 }
-// "?a=1&copy=2" is no copyright sign, so only what ends in ";" counts here.
-const value = (text: string) => decoded(text.replace(/&(?!#?\w+;)/g, "&amp;"));
+// "?a=1&copy=2" is no copyright sign, so names count only when ";" ends them.
+const value = (text: string) =>
+  decoded(text.replace(/&(?!\w+;|#\d|#x[\da-f])/gi, "&amp;"));
 
 /** What the words being read stand in. */
 type Open = {
   tag: string;
-  hidden: boolean;
+  /** Where its tag stands in the message. */
+  from: number;
   /** Its own line breaks count. */
   exact: boolean;
   link?: { href: string };
@@ -152,7 +197,7 @@ type Open = {
  */
 export function readable(html: string): Body {
   const parts: { text: string; link?: Open["link"] }[] = [{ text: "" }];
-  const open: Open[] = [{ tag: "", hidden: false, exact: false, block: 0 }];
+  const open: Open[] = [{ tag: "", from: 0, exact: false, block: 0 }];
   const places = new Map<string, number[]>();
   let at = 0,
     letters = 0;
@@ -161,13 +206,24 @@ export function readable(html: string): Body {
     space = false,
     bullet = "",
     cut = false;
+  // Where the outermost hidden element stands in `open`, 0 for none.
+  let veil = 0;
+  // The last one shown after all, and how much may still be read twice for it.
+  let shown = -1,
+    again = 2 * html.length;
+  const endless = new Set<string>();
 
   function say(text: string) {
-    let words = text.trim();
-    if (unusual.test(words))
-      words = words.replace(padding, " ").replace(invisible, "$1").trim();
+    if (cut) return;
+    if (unusual.test(text))
+      text = text.replace(padding, "").replace(invisible, "$1");
     if (/^\s/.test(text)) space = true;
+    let words = text.trim();
     if (!words) return;
+    words = words.replace(/\s+/g, " ");
+    const room = most.letters - letters;
+    cut = words.length > room;
+    if (room <= 0) return;
     const { link } = open.at(-1)!;
     let last = parts.at(-1)!;
     const before =
@@ -182,9 +238,7 @@ export function readable(html: string): Body {
       last.text += before;
       if (link) parts.push((last = { text: "", link }));
     } else last.text += before;
-    words = words.replace(/\s+/g, " ");
-    cut ||= words.length > most.letters - letters;
-    words = words.slice(0, most.letters - letters);
+    words = words.slice(0, room);
     last.text += words;
     letters += before.length + words.length;
     breaks = 0;
@@ -193,7 +247,7 @@ export function readable(html: string): Body {
   }
   /** Says text of which the line breaks count. */
   function recite(text: string) {
-    text.split("\n").forEach((line, i) => {
+    text.split(/\r\n?|\n/).forEach((line, i) => {
       if (i) breaks++;
       say(line);
     });
@@ -203,9 +257,27 @@ export function readable(html: string): Body {
     places.get(one.tag)!.push(open.length);
     open.push(one);
   }
+  function leave() {
+    const last = open.pop()!;
+    places.get(last.tag)?.pop();
+    return last;
+  }
   /** Where the innermost of these stands, 0 for nowhere. */
   const place = (...tags: string[]) =>
     Math.max(...tags.map((tag) => places.get(tag)?.at(-1) ?? 0));
+  /**
+   * Whoever hides something also ends it. When that was forgotten, the rest of
+   * the message would go with it, so it is read again and shown.
+   */
+  function unveil() {
+    const { from } = open[veil];
+    while (open.length > veil) leave();
+    again -= at - from;
+    at = shown = from;
+    veil = 0;
+    return true;
+  }
+  /** Says whether something has to be read again first. */
   function close(tag: string, lists: string[] = []) {
     const from = place(tag);
     // A tag inside a table never closes what is outside of it or of its cell.
@@ -215,29 +287,32 @@ export function readable(html: string): Body {
         : inTable.has(tag)
           ? ["table"]
           : ["table", "td", "th", ...lists];
-    if (!from || from < place(...around)) return;
+    if (!from || from < place(...around)) return false;
+    const hidden = !!veil && veil <= from;
     // Bold words or a link may end inside a paragraph that began in them. Only
     // they end then, and the paragraph goes on.
     const inline = !gap(tag) && !inTable.has(tag);
-    if (inline && open.at(-1)!.block > from && !open[from].hidden) {
+    if (inline && open.at(-1)!.block > from && !hidden) {
       if (tag === "a") for (const one of open.slice(from)) delete one.link;
       open[from].tag = "";
       places.get(tag)!.pop();
-      return;
+      return false;
     }
+    if (veil > from) return unveil();
     let link: Open["link"];
     while (open.length > from) {
-      const last = open.pop()!;
-      places.get(last.tag)?.pop();
-      if (last.hidden) continue;
+      const last = leave();
+      if (hidden) continue;
       breaks += gap(last.tag);
       if (last.tag === "td" || last.tag === "th") space = true;
       if (last.tag === "li") bullet = "";
       if (last.tag === "a") link = last.link;
     }
+    if (veil === from) veil = 0;
     // A link goes on past the bold words or paragraph it was started in.
     if (link && tag !== "a" && !inTable.has(tag))
       enter({ ...open.at(-1)!, tag: "a", link });
+    return false;
   }
   /** Moves on to just after the mark, or to the end without one. */
   function pass(mark: RegExp, from: number) {
@@ -245,18 +320,18 @@ export function readable(html: string): Body {
     at = mark.test(html) ? mark.lastIndex : html.length;
   }
 
-  for (let step = 0; at < html.length; step++) {
+  for (let step = 0; ; step++) {
     if (letters >= most.letters || step >= most.steps) break;
-    const around = open.at(-1)!;
+    if (at >= html.length && !(veil && unveil())) break;
     const next = html.indexOf("<", at);
     const to = next < 0 ? html.length : next;
-    if (to > at && !around.hidden) {
+    if (to > at && !veil) {
       const text = decoded(html.slice(at, Math.min(to, at + 1e6)));
+      (open.at(-1)!.exact ? recite : say)(text);
       cut ||= to > at + 1e6;
-      (around.exact ? recite : say)(text);
     }
     at = to;
-    if (next < 0) break;
+    if (next < 0) continue;
 
     tagStart.lastIndex = at;
     const found = tagStart.exec(html);
@@ -264,15 +339,17 @@ export function readable(html: string): Body {
       if (html.startsWith("<!--", at)) pass(commentEnd, at + 2);
       else if (/[!?/]/.test(html[at + 1])) pass(tagEnd, at);
       else {
-        if (!around.hidden) say("<");
+        if (!veil) say("<");
         at++;
       }
       continue;
     }
+    const from = at;
     const tag = found[2].toLowerCase();
-    let href: string | undefined, alt: string | undefined;
-    let style = "",
-      hidden = unseen.has(tag);
+    let href: string | undefined,
+      alt: string | undefined,
+      style: string | undefined;
+    let hidden = unseen.has(tag);
     attribute.lastIndex = tagStart.lastIndex;
     for (at = attribute.lastIndex; ; at = attribute.lastIndex) {
       const one = attribute.exec(html);
@@ -281,43 +358,55 @@ export function readable(html: string): Body {
       const name = one[1].toLowerCase();
       if (name === "href") href ??= text;
       else if (name === "alt") alt ??= text;
-      else if (name === "style") style ||= text;
+      else if (name === "style") style ??= text;
       else if (name === "hidden") hidden = true;
     }
     pass(tagEnd, at);
     if (tag === "br") {
-      if (!around.hidden) breaks++;
+      if (!veil) breaks++;
       continue;
     }
     if (found[1]) {
       close(tag);
       continue;
     }
-    const end = raw.get(tag);
+    // In a drawing, a slash ends an element right away.
+    if (html[at - 2] === "/" && place("svg", "math")) continue;
+    const end = endless.has(tag) ? undefined : raw.get(tag);
     if (end) {
       end.lastIndex = at;
-      at = end.exec(html)?.index ?? html.length;
+      const stop = end.exec(html);
+      if (stop) at = stop.index;
+      else endless.add(tag);
       continue;
     }
-    if (tag === "a") close("a");
-    if (gap(tag)) close("p");
-    for (const other of siblings.get(tag) ?? [])
-      close(other, inTable.has(tag) ? [] : ["ul", "ol", "dl"]);
-    const parent = open.at(-1)!;
-    hidden ||=
-      parent.hidden ||
-      /display\s*:\s*none|visibility\s*:\s*hidden/i.test(style);
-    if (!hidden) {
+    // Where one of these starts, others end.
+    if (tag === "a" && close("a")) continue;
+    if (gap(tag) && close("p")) continue;
+    if (tag === "table" && place("table") > place("td", "th", "caption"))
+      if (close("table")) continue;
+    const lists = inTable.has(tag) ? [] : ["ul", "ol", "dl"];
+    if (siblings.get(tag)?.some((other) => close(other, lists))) continue;
+
+    // Of two declarations for the same thing, the last one counts.
+    const styles: Record<string, string> = {};
+    for (const [, name, is] of style?.matchAll(declaration) ?? [])
+      styles[name.toLowerCase()] = is.toLowerCase();
+    hidden ||= styles.display === "none" || styles.visibility === "hidden";
+    hidden &&= from > shown && again > 0;
+    if (!veil && !hidden) {
       breaks += gap(tag);
       if (tag === "li") bullet = "• ";
       if (tag === "img" && alt) recite(value(alt));
     }
     if (single.has(tag)) continue;
-    const spaces = /white-space\s*:\s*(\w+)/i.exec(style)?.[1].toLowerCase();
+    if (hidden) veil ||= open.length;
+    const parent = open.at(-1)!;
+    const spaces = styles["white-space"];
     const target = tag === "a" && href ? value(href) : "";
     enter({
       tag,
-      hidden,
+      from,
       exact: spaces ? spaces.startsWith("pre") : parent.exact || tag === "pre",
       link:
         tag !== "a"

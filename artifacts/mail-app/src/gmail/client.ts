@@ -40,18 +40,22 @@ const changed = (labels: string[], { add = [], remove = [] }: Change) =>
 
 export type Message = ReturnType<typeof preview>;
 function preview(m: Item) {
-  const header = (key: string) =>
-    m.payload?.headers?.find((h) => h.name.toLowerCase() === key)?.value ?? "";
+  // A sender can make these as long as they like. One line of half a million
+  // letters would keep the browser busy for as long as the list shows it.
+  const header = (key: string) => {
+    const found = m.payload?.headers?.find((h) => h.name.toLowerCase() === key);
+    const text = found?.value ?? "";
+    return text.length > 2000 ? text.slice(0, 2000) + "…" : text;
+  };
   return {
     id: m.id,
     thread: m.threadId,
     from: header("from"),
     to: header("to"),
     reply: header("reply-to") || header("from"),
-    // A sender can make a header as long as they like. These words come early.
     report:
       /multipart\/report\b.*report-type\s*=\s*"?disposition-notification\b/i.test(
-        header("content-type").slice(0, 500),
+        header("content-type"),
       ),
     reference: header("message-id"),
     subject: header("subject"),

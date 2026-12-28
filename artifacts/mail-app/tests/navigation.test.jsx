@@ -5,6 +5,7 @@ import { Provider as TooltipProvider } from "@radix-ui/react-tooltip";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { performance as clock } from "node:perf_hooks";
 import MailPage from "@/pages/mail";
+import { isHeld } from "@/lib/unsent";
 
 // Fixture starts after list sync. Exercise the real key handler, list window,
 // React Query, generated HTTP client, reader and read-state effect together.
@@ -1074,8 +1075,12 @@ test("signed-in trial saves, reopens and restores a draft on Undo; disabled AI p
   };
   mount(10, "fixture");
   await tick(250);
+  expect(isHeld()).toBe(false);
   typeDraft(false, "Personal test");
+  // No reload takes it along unasked, until it is saved.
+  expect(isHeld()).toBe(true);
   await click("Save draft");
+  expect(isHeld()).toBe(false);
   expect(saved.body).toContain("Second line");
   expect(document.querySelector("form textarea")).toBeNull();
   await act(async () =>

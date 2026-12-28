@@ -101,7 +101,11 @@ export function useGmailList(
         if (!live()) return;
         if (changed) restamp();
         // A list that could not be read last time is asked for again.
-        else if (how === "quiet" && api.fresh(search)) return;
+        else if (how === "quiet" && api.fresh(search)) {
+          // Gmail answers, so older mail that did not come can be tried again.
+          setError("");
+          return;
+        }
       }
       const result = await api.list(
         search,

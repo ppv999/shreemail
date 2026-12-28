@@ -957,7 +957,7 @@ export default function MailPage({
         <div
           {...readingAttributes}
           onMouseDown={keepKeyboard}
-          className="flex h-[100dvh] w-full flex-col overflow-hidden"
+          className="relative flex h-[100dvh] w-full flex-col overflow-hidden"
         >
           {!composing && !(inline && message) && (
             <Rail
@@ -1150,6 +1150,11 @@ export default function MailPage({
               [draft.toEmail, draft.subject].filter(Boolean).join(" · ")
             }
           />
+          <Notice
+            notice={notice}
+            onUndo={undo}
+            aboveOutbox={!!outbox.entries.length}
+          />
         </div>
 
         {overlay === "remind" && reminding.length > 0 && (
@@ -1291,11 +1296,6 @@ export default function MailPage({
         )}
         {overlay === "help" && <Help onClose={() => setOverlay(null)} />}
         {chord && <ChordHint view={view} />}
-        <Notice
-          notice={notice}
-          onUndo={undo}
-          aboveOutbox={!!outbox.entries.length}
-        />
       </Personal.Provider>
     </ExtraSnippets.Provider>
   );

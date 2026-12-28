@@ -26,6 +26,18 @@ export function useHold(on: boolean) {
 }
 
 export const isHeld = () => holders.size > 0;
+/**
+ * Starts the page again. Phones never ask before a page closes, so this asks
+ * when something is unsent.
+ */
+export function restart() {
+  if (isHeld()) {
+    if (!confirm("A message is still unsent. Reload and lose it?")) return;
+    // Or the browser would ask the same again.
+    window.removeEventListener("beforeunload", warn);
+  }
+  window.location.reload();
+}
 function listen(tell: () => void) {
   listeners.add(tell);
   return () => void listeners.delete(tell);

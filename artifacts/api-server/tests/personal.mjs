@@ -215,7 +215,10 @@ try {
   await call(a, "delete", "/trial");
   assert.deepEqual(await request(a, "/drafts"), []);
 
-  // The app's own key serves people without one, and nobody else.
+  // The app's own key serves people without one, and nobody else. What earlier
+  // runs used of its day does not count here.
+  const everybody = "delete from trial_usage where key='ai-app-day'";
+  await pool.query(everybody);
   const automate = { provider: "openai", action: "automate", followups: true };
   await request(c, "/ai/settings", automate, 409);
   process.env.OPENAI_API_KEY = open;
@@ -281,16 +284,11 @@ try {
   });
   assert.equal((await request(c, "/ai/settings")).shared, true);
   // The app's key has a ceiling for everybody together.
-  const [ours] = (
-    await pool.query("select calls from trial_usage where key='ai-app-day'")
-  ).rows;
   await pool.query("update trial_usage set calls=500 where key='ai-app-day'");
   const full = await call(c, "post", "/ai/mail", {}, writing);
   assert.equal(full.code, 429);
   assert.match(full.data.error, /own AI key has reached its limit/);
-  await pool.query("update trial_usage set calls=$1 where key='ai-app-day'", [
-    ours.calls,
-  ]);
+  await pool.query(everybody);
   await request(c, "/ai/settings", automate);
   delete process.env.OPENAI_API_KEY;
   const quiet = calls;

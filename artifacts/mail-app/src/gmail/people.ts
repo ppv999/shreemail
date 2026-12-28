@@ -16,9 +16,7 @@ function person(text: string) {
 
 /** Everyone in a header like `"Rao, Asha" <asha@example.com>, v@example.com`. */
 const people = (header: string) =>
-  (header.slice(0, 2000).match(/(?:"(?:\\.|[^"\\])*"|[^",])+/g) ?? []).map(
-    person,
-  );
+  (header.match(/(?:"(?:\\.|[^"\\])*"|[^",])+/g) ?? []).map(person);
 
 /** The person wrote it, and it isn't a note to themselves in the inbox. */
 export const written = (m: Pick<Message, "labels">) =>

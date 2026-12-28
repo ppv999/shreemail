@@ -293,6 +293,40 @@ test("reading on with J goes past every page, however fast, without a stop", asy
   expect(lists()).toHaveLength(before);
 });
 
+test("after a tunnel mail loads by itself again, in the list and while reading", async () => {
+  await open({ count: 150 });
+  let gone = false;
+  vi.spyOn(navigator, "onLine", "get").mockImplementation(() => !gone);
+  gmail.refuse = () => {
+    if (gone) throw new TypeError("Failed to fetch");
+  };
+  const tunnel = async (into) => {
+    gone = into;
+    act(() => window.dispatchEvent(new Event(into ? "offline" : "online")));
+    await tick();
+  };
+  const on = async () => {
+    key("j");
+    await tick(20);
+  };
+  // The first page has 30 messages, the next one 50.
+  for (const end of ["m29", "Subject m79"]) {
+    await tunnel(true);
+    for (let i = 0; i < 60; i++) await on();
+    expect(chosen() ?? subject()).toBe(end);
+    expect(alert()).toContain("Could not reach Gmail");
+    await tunnel(false);
+    if (subject()) expect(text()).toBe("Text of m79");
+    await tick(30_000);
+    expect(alert()).toBeUndefined();
+    await on();
+    expect(chosen() ?? subject()).not.toBe(end);
+    // Then the same with a message open.
+    key("Enter");
+    await tick(200);
+  }
+});
+
 test("new mail arrives by itself and the chosen message stays chosen", async () => {
   await open();
   key("j");

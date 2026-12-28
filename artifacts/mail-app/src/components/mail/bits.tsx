@@ -77,7 +77,7 @@ export function Notice({
   return (
     <div
       aria-live="polite"
-      className={cn("pointer-events-none fixed inset-x-3 z-[60] flex justify-center", aboveOutbox ? "top-5" : "bottom-5")}
+      className={cn("pointer-events-none absolute inset-x-3 z-[60] flex justify-center", aboveOutbox ? "top-5" : "bottom-5")}
     >
       {notice && (
         <div
