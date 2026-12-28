@@ -45,7 +45,16 @@ Keep `MAIL_VAULT_KEY`. With another key every link ends and people have to link 
 
 ## Reading formatted mail
 
-Anybody can send any HTML. A browser's own parser needs minutes for 20 KB of the wrong kind, so `src/gmail/readable.ts` goes through a message once, takes its words and links, and stops after 200,000 letters or 50,000 steps. It never puts HTML on the page and requests nothing. A link whose words name another site shows the real one behind them.
+Anybody can send any HTML. A browser's own parser needs minutes for 20 KB of the wrong kind, so `src/gmail/readable.ts` goes through a message once, takes its words and links, and stops after 200,000 letters or 50,000 steps. It never puts HTML on the page and requests nothing.
+
+- What the sender hid stays hidden only when its own tag ends it. Otherwise the rest of the message would go with it, so that part is read again and shown.
+- A link whose words name another site shows the real one behind them. That covers words that are a site or an address, or hold one starting with `www.` or `https://`. A name inside a sentence ("Sign in at example.com") is left alone: in ordinary mail these are mostly names like "ASP.NET".
+- Subjects and names are cut at 2,000 letters, because one endless line in the list keeps a browser busy just as well.
+- A long message is drawn in blocks that begin where a line ends, so nobody sees them. One long text in both directions (Hebrew or Arabic with Latin words) takes a browser many seconds, short ones do not.
+
+## Nothing unsent is lost
+
+`src/lib/unsent.ts` knows whether something is half written or on its way. Every reload the app starts itself has to ask it first (`restart`, or `useHeld` as on the account page), because phones close a page without asking.
 
 ## Checks
 
