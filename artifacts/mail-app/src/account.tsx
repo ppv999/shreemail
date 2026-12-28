@@ -143,14 +143,17 @@ export function Login({ register = false }: { register?: boolean }) {
     <main className="night access pane-scroll h-dvh">
       <div className="flex min-h-dvh flex-col md:grid md:grid-cols-[minmax(0,1fr)_max(50%,450px)]">
         <aside className="relative isolate p-6 md:sticky md:top-0 md:h-dvh md:overflow-hidden md:p-9">
-          <div aria-hidden className="absolute inset-0 -z-10 max-md:hidden">
+          <div
+            aria-hidden
+            className="absolute inset-0 -z-10 [mask-image:linear-gradient(to_right,#000_80%,transparent)] max-md:hidden"
+          >
             <Photo name="fetch" tall="all" className="object-top" />
           </div>
           <Link
             href="/"
             className="display inline-flex items-center gap-2.5 text-[19px]"
           >
-            <Mark className="size-8" /> ShreeMail
+            <Mark className="size-10" /> ShreeMail
           </Link>
         </aside>
         <div className="flex min-w-0 flex-1 flex-col px-6 pb-6 md:px-10 md:py-9">

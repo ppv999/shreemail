@@ -9,7 +9,7 @@ export default function Notices() {
     <main className="pane-scroll h-dvh px-6 py-10">
       <article className="mx-auto max-w-[66ch] space-y-5 text-base leading-relaxed [&_a]:underline [&_a]:underline-offset-4 [&_h2]:pt-3 [&_h2]:font-semibold">
         <Link href="/" className="inline-flex items-center gap-2 font-semibold">
-          <Mark className="size-6" />
+          <Mark className="size-8" />
           ShreeMail
         </Link>
         <h1 className="text-3xl font-semibold tracking-tight">

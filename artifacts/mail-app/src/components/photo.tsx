@@ -27,7 +27,7 @@ export function Photo({
   className?: string;
 }) {
   return (
-    <picture>
+    <picture className="absolute inset-0">
       <source media={tall} srcSet={file(name + "-tall", TALL[name])} />
       <img
         srcSet={`${file(name, 1280)} 1280w, ${file(name, 2048)} 2048w`}
@@ -37,7 +37,7 @@ export function Photo({
         fetchPriority={first ? "high" : undefined}
         loading={first ? undefined : "lazy"}
         decoding="async"
-        className={cn("absolute inset-0 size-full object-cover", className)}
+        className={cn("relative size-full object-cover", className)}
       />
     </picture>
   );

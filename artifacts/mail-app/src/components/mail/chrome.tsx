@@ -100,7 +100,7 @@ export const Rail = memo(function Rail({
           className="flex items-center gap-2 text-foreground transition-opacity hover:opacity-80"
           onClick={onInbox}
         >
-          <Mark className="size-6 md:size-7" />
+          <Mark className="size-7 md:size-8" />
           <span className="display text-[16px] md:text-[18px]">ShreeMail</span>
         </button>
       </Tip>

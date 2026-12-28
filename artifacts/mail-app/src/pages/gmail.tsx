@@ -208,7 +208,7 @@ function Setup({
           data-testid="link-welcome"
           className="flex items-center gap-2.5 self-start"
         >
-          <Mark className="size-7" />
+          <Mark className="size-9" />
           <span className="display text-[17px]">ShreeMail</span>
         </Link>
         <h1 className="display text-[15vw] md:text-[7.4vw]">

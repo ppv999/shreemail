@@ -530,7 +530,7 @@ const Top = memo(function Top({
         aria-label="Trial inbox"
         className="mr-1 shrink-0"
       >
-        <Mark className="size-7" />
+        <Mark className="size-8" />
       </Link>
       <span className="mr-auto min-w-0 truncate text-sm">
         {address || kind}

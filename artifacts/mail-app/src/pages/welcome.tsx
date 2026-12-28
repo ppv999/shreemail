@@ -33,7 +33,7 @@ function Hero() {
       </div>
 
       <header className="relative z-10 flex items-center gap-2.5 px-5 pt-5 md:px-10 md:pt-8">
-        <Mark className="size-8" />
+        <Mark className="size-10" />
         <span className="display text-[19px]">ShreeMail</span>
         <Link
           href="/sign-in"
@@ -228,7 +228,7 @@ export function Demo() {
             href="/"
             className="display inline-flex items-center gap-2 text-lg"
           >
-            <Mark className="size-6" />
+            <Mark className="size-8" />
             ShreeMail
           </Link>
           <Link href="/" className="text-link text-sm">
@@ -383,7 +383,7 @@ function Closing() {
       </dl>
       <footer className="flex flex-wrap items-center gap-x-6 gap-y-3 border-t px-5 py-6 text-[14px] text-muted-foreground md:px-10">
         <span className="mr-auto inline-flex items-center gap-2 text-foreground">
-          <Mark className="size-6" />
+          <Mark className="size-8" />
           <span className="display text-[15px]">ShreeMail</span>
         </span>
         <Link className="text-link py-1 hover:text-foreground" href="/notices">
