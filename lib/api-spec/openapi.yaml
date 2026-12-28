@@ -325,6 +325,7 @@ components:
         seconds: { type: integer, description: How long the token still works }
         url: { type: string, description: Google's page for starting a link }
         revoked: { type: boolean, description: Google confirmed that access has ended }
+        shared: { type: boolean, description: "Somebody else here has linked this address too, so Google was not asked to end access" }
     GmailChange:
       type: object
       required: [action]

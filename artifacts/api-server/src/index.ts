@@ -1,6 +1,7 @@
 import { startQueue } from "./mcp/actions";
 import app from "./app";
 import { logger } from "./lib/logger";
+import { built } from "./site";
 
 const rawPort = process.env["PORT"];
 
@@ -14,6 +15,10 @@ const port = Number(rawPort);
 
 if (Number.isNaN(port) || port <= 0) {
   throw new Error(`Invalid PORT value: "${rawPort}"`);
+}
+
+if (!built && process.env.NODE_ENV === "production") {
+  throw new Error("The web pages are missing. Build artifacts/mail-app first.");
 }
 
 const server = app.listen(port, (err) => {

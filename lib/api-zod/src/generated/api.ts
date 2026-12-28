@@ -348,7 +348,8 @@ export const GetGmailResponse = zod.object({
   "token": zod.string().optional().describe('Lets this browser use Gmail for up to an hour'),
   "seconds": zod.int().optional().describe('How long the token still works'),
   "url": zod.string().optional().describe('Google\'s page for starting a link'),
-  "revoked": zod.boolean().optional().describe('Google confirmed that access has ended')
+  "revoked": zod.boolean().optional().describe('Google confirmed that access has ended'),
+  "shared": zod.boolean().optional().describe('Somebody else here has linked this address too, so Google was not asked to end access')
 })
 
 
@@ -365,7 +366,8 @@ export const ChangeGmailResponse = zod.object({
   "token": zod.string().optional().describe('Lets this browser use Gmail for up to an hour'),
   "seconds": zod.int().optional().describe('How long the token still works'),
   "url": zod.string().optional().describe('Google\'s page for starting a link'),
-  "revoked": zod.boolean().optional().describe('Google confirmed that access has ended')
+  "revoked": zod.boolean().optional().describe('Google confirmed that access has ended'),
+  "shared": zod.boolean().optional().describe('Somebody else here has linked this address too, so Google was not asked to end access')
 })
 
 

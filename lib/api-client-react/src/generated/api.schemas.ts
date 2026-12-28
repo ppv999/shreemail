@@ -27,6 +27,8 @@ export interface GmailState {
   url?: string;
   /** Google confirmed that access has ended */
   revoked?: boolean;
+  /** Somebody else here has linked this address too, so Google was not asked to end access */
+  shared?: boolean;
 }
 
 export type GmailChangeAction = typeof GmailChangeAction[keyof typeof GmailChangeAction];

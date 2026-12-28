@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { db, gmailAccounts as accounts } from "@workspace/db";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNotNull, ne } from "drizzle-orm";
 import { origin } from "../mcp/oauth";
 import { MailError, open, seal, vault } from "./provider";
 import { reserve } from "./quota";
@@ -277,16 +277,30 @@ export async function state(owner: string, fresh = false) {
   };
 }
 
-/** Ends access at Google. False when Google could not confirm it. */
+/** Ends access at Google, and says whether Google confirmed it. */
 async function release(row: Row) {
-  if (!row.token) return true;
+  if (!row.token) return { revoked: true };
+  // Google ends every link to an address together. While somebody else here
+  // has linked it too, only this person's key is forgotten.
+  const [other] = await db
+    .select({ owner: accounts.owner })
+    .from(accounts)
+    .where(
+      and(
+        eq(accounts.address, row.address),
+        ne(accounts.owner, row.owner),
+        isNotNull(accounts.token),
+      ),
+    )
+    .limit(1);
+  if (other) return { revoked: false, shared: true };
   try {
     const { error } = await google("revoke", {
       token: open(row.owner, "gmail", row.token),
     });
-    return !error || error === "invalid_token";
+    return { revoked: !error || error === "invalid_token" };
   } catch {
-    return false;
+    return { revoked: false };
   }
 }
 export async function unlink(owner: string) {
@@ -298,6 +312,6 @@ export async function unlink(owner: string) {
   return {
     available: !!setup(),
     linked: false,
-    revoked: row ? await release(row) : true,
+    ...(row ? await release(row) : { revoked: true }),
   };
 }

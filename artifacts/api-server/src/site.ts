@@ -8,6 +8,7 @@ import express, { Router, type RequestHandler } from "express";
 const root = path.resolve(import.meta.dirname, "../../mail-app/dist/public");
 const file = path.join(root, "index.html");
 const html = existsSync(file) ? readFileSync(file, "utf8") : undefined;
+export const built = !!html;
 const clerk = parsePublishableKey(
   process.env.CLERK_PUBLISHABLE_KEY,
 )?.frontendApi;
@@ -46,16 +47,27 @@ export const headers: RequestHandler = (_req, res, next) => {
   next();
 };
 
+/** The page names the current files, so it is checked again on every visit. */
+const page = {
+  "Cache-Control": "no-cache",
+  "Content-Security-Policy": policy,
+};
+
 /** Built files. Their names change with their content, so they never expire. */
 export const files = html
   ? express.static(root, {
       index: false,
       setHeaders: (res, name) =>
-        void res.setHeader(
-          "Cache-Control",
-          name.startsWith(path.join(root, "assets") + path.sep)
-            ? "public, max-age=31536000, immutable"
-            : "public, max-age=3600",
+        void res.set(
+          name === file
+            ? page
+            : {
+                "Cache-Control": name.startsWith(
+                  path.join(root, "assets") + path.sep,
+                )
+                  ? "public, max-age=31536000, immutable"
+                  : "public, max-age=3600",
+              },
         ),
     })
   : Router();
@@ -77,6 +89,5 @@ export const pages: RequestHandler = (req, res) => {
     res.status(404).type("text").send("Not found");
     return;
   }
-  // The page names the current files, so it is checked again on every visit.
-  res.set("Content-Security-Policy", policy).type("html").send(html);
+  res.set(page).type("html").send(html);
 };

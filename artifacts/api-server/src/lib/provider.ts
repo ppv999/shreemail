@@ -57,16 +57,19 @@ export async function settings(owner: string) {
 }
 /** The app's own OpenAI key, for people who have not connected one. */
 const shared = () => process.env.OPENAI_API_KEY?.trim();
-/** The provider in use. A person's own one always comes first. */
+/**
+ * The provider in use. A person's own one always comes first. Somebody whose
+ * own key is saved but switched off has AI off, not the app's key unasked.
+ */
 export const using = (row?: Row) =>
   (row?.active as Provider | null | undefined) ??
-  (shared() ? "openai" : undefined);
+  (shared() && !row?.openai && !row?.anthropic ? "openai" : undefined);
 export async function status(owner: string) {
   const row = await settings(owner);
   return {
     available: !!vault(),
     active: using(row) ?? "none",
-    shared: !row?.active && !!shared(),
+    shared: !row?.active && !!using(row),
     openai: !!row?.openai,
     anthropic: !!row?.anthropic,
     responses: !!row?.responses,
@@ -206,7 +209,7 @@ export async function configure(
           : { responses: !!input.responses, followups: !!input.followups },
       )
       .where(
-        sql`${prefs.owner}=${owner} and (${prefs[provider]} is not null and (${action === "switch"} or ${prefs.active}=${provider}) or ${app} and ${prefs.active} is null)`,
+        sql`${prefs.owner}=${owner} and (${prefs[provider]} is not null and (${action === "switch"} or ${prefs.active}=${provider}) or ${app} and ${prefs.active} is null and ${prefs.openai} is null and ${prefs.anthropic} is null)`,
       )
       .returning({ owner: prefs.owner });
     if (!updated) throw new MailError(409, "Connect the provider first.");
@@ -235,6 +238,12 @@ export async function model(owner: string, expected?: Row) {
       !(await reserve("ai-day:" + owner, 30, 86400))
     )
       throw new MailError(429, "AI limit reached. Try later.");
+    // Everybody on the app's key together, so its bill has a daily ceiling.
+    if (!own && !(await reserve("ai-app-day", 500, 86400)))
+      throw new MailError(
+        429,
+        "Swift Mail's own AI key has reached its limit for today. Connect your own key in AI settings, or try tomorrow.",
+      );
     try {
       return await generate(
         provider,

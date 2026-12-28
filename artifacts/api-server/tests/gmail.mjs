@@ -267,6 +267,31 @@ try {
   assert.equal((await link("modify")).address, "other@example.com");
   assert.deepEqual(revoked, [before]);
 
+  // Two people share a mailbox. One leaving does not end the other's link.
+  current = b;
+  await link("readonly");
+  current = a;
+  const count = revoked.length;
+  assert.deepEqual(await gmail({ action: "unlink" }), {
+    available: true,
+    linked: false,
+    revoked: false,
+    shared: true,
+  });
+  await link("modify");
+  profile = () => Response.json({ emailAddress: "third@example.com" });
+  await link("modify");
+  assert.equal(revoked.length, count);
+  current = b;
+  assert.equal((await gmail({ action: "renew" })).linked, true);
+  // The last one to leave ends access at Google.
+  assert.equal((await gmail({ action: "unlink" })).revoked, true);
+  assert.equal(revoked.length, count + 1);
+  current = a;
+  profile = () => Response.json({ emailAddress: "other@example.com" });
+  await link("modify");
+  await pool.query("delete from trial_usage where key=$1", ["gmail-link:" + a]);
+
   // Access ended at Google: the app says which address to link again.
   keys.clear();
   assert.deepEqual(await gmail({ action: "renew" }), {

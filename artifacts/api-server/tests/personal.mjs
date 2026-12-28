@@ -255,11 +255,42 @@ try {
   );
   await request(c, "/ai/mail", writing);
   assert.equal(endpoint, "api.anthropic.com");
+  // A key of one's own that is saved but switched off means AI is off. Mail
+  // never moves to the app's key unasked.
+  await request(c, "/ai/settings", {
+    provider: "openai",
+    action: "connect",
+    secret: open,
+  });
+  const off = await request(c, "/ai/settings", {
+    provider: "openai",
+    action: "disconnect",
+  });
+  assert.deepEqual(
+    [off.active, off.shared, off.anthropic],
+    ["none", false, true],
+  );
+  const unasked = calls;
+  await request(c, "/ai/mail", writing, 409);
+  await request(c, "/ai/settings", automate, 409);
+  assert.equal(calls, unasked);
   // Without the app's key, saved choices wait quietly.
   await request(c, "/ai/settings", {
     provider: "anthropic",
     action: "disconnect",
   });
+  assert.equal((await request(c, "/ai/settings")).shared, true);
+  // The app's key has a ceiling for everybody together.
+  const [ours] = (
+    await pool.query("select calls from trial_usage where key='ai-app-day'")
+  ).rows;
+  await pool.query("update trial_usage set calls=500 where key='ai-app-day'");
+  const full = await call(c, "post", "/ai/mail", {}, writing);
+  assert.equal(full.code, 429);
+  assert.match(full.data.error, /own AI key has reached its limit/);
+  await pool.query("update trial_usage set calls=$1 where key='ai-app-day'", [
+    ours.calls,
+  ]);
   await request(c, "/ai/settings", automate);
   delete process.env.OPENAI_API_KEY;
   const quiet = calls;
