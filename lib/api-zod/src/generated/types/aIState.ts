@@ -10,6 +10,8 @@ import type { AIStateActive } from './aIStateActive';
 export interface AIState {
   available: boolean;
   active: AIStateActive;
+  /** AI runs on the app's own key */
+  shared: boolean;
   openai: boolean;
   anthropic: boolean;
   responses: boolean;

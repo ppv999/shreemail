@@ -399,7 +399,7 @@ export function Connections({
             <p>
               Revoking cancels pending requests and stops future access. It
               cannot erase information already shared. Disconnect in the
-              assistant too. Gmail is not connected.
+              assistant too. Assistants cannot reach your Gmail.
             </p>
             <h3 className="label border-t pt-4">Recent actions</h3>
             {!state.events.length && <p>No activity yet.</p>}

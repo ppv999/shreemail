@@ -508,7 +508,7 @@ export function tools(g: Grant) {
   add(
     "mail_ai",
     "mail.ai",
-    "Bill the user’s separately configured AI provider. Modes: ask (question), summary (mail text), replies (message ID as text), write (draft text and instruction). Never sends.",
+    "Uses paid AI: the user’s own provider, or the app’s key when they have none. Modes: ask (question), summary (mail text), replies (message ID as text), write (draft text and instruction). Never sends.",
     AssistMailBody,
     (a) => assist(owner, a),
     "paid",

@@ -372,6 +372,7 @@ export const ChangeGmailResponse = zod.object({
 export const GetAISettingsResponse = zod.object({
   "available": zod.boolean(),
   "active": zod.enum(['openai', 'anthropic', 'none']),
+  "shared": zod.boolean().describe('AI runs on the app\'s own key'),
   "openai": zod.boolean(),
   "anthropic": zod.boolean(),
   "responses": zod.boolean(),
@@ -394,6 +395,7 @@ export const ConfigureAIBody = zod.object({
 export const ConfigureAIResponse = zod.object({
   "available": zod.boolean(),
   "active": zod.enum(['openai', 'anthropic', 'none']),
+  "shared": zod.boolean().describe('AI runs on the app\'s own key'),
   "openai": zod.boolean(),
   "anthropic": zod.boolean(),
   "responses": zod.boolean(),

@@ -153,14 +153,17 @@ function Settings({
     <>
       <h2 className="text-xl font-semibold">Your AI provider</h2>
       <p>
-        Use your own API account. Your provider bills you directly, including
-        the short connection test. Chat subscriptions don’t cover API usage.
+        {state.shared
+          ? "AI is ready, with Swift Mail’s own OpenAI key. You can connect your own instead. "
+          : "Use your own API account. "}
+        Your provider bills you directly for your own key, including the short
+        connection test. Chat subscriptions don’t cover API usage.
       </p>
       <p className="text-muted-foreground">
-        Connecting authorizes sending requested trial mail, drafts, quoted text
-        and prompts to the active provider. Inbox questions include matching
-        excerpts and addresses. Keys are encrypted on the server. Gmail stays
-        separate.
+        {state.shared ? "Using AI sends" : "Connecting authorizes sending"}{" "}
+        requested trial mail, drafts, quoted text and prompts to the active
+        provider. Inbox questions include matching excerpts and addresses. Keys
+        are encrypted on the server. Gmail stays separate.
       </p>
       {!state.available && (
         <p role="status" className="border-l-2 pl-3">
@@ -178,7 +181,9 @@ function Settings({
             <strong>{names[provider]}</strong>
             <span className="text-xs">
               {!state[provider]
-                ? "Not connected"
+                ? state.shared && provider === "openai"
+                  ? "Swift Mail’s key"
+                  : "Not connected"
                 : !state.available
                   ? "Unavailable"
                   : state.active === provider
@@ -274,9 +279,9 @@ function Settings({
         ))}
         <p className="text-muted-foreground">
           While this tab is visible, send eligible subjects and message text
-          from the past 14 days to your provider. Up to three attempts daily,
-          once per message. Review in Drafts. Nothing sends automatically.
-          Changing providers or keys turns this off.
+          from the past 14 days to the active provider. Up to three attempts
+          daily, once per message. Review in Drafts. Nothing sends
+          automatically. Changing providers or keys turns this off.
         </p>
       </fieldset>
       <p className="text-xs text-muted-foreground">

@@ -27,7 +27,7 @@ export default function Notices() {
           Clerk handles sign-in, account details and session cookies. Swift Mail
           uses your account ID to keep your trial separate, store messages and
           changes in PostgreSQL, and enforce usage limits. The service runs on
-          Replit. Technical logs record request paths and status codes.
+          Render. Technical logs record request paths and status codes.
         </p>
         <p>
           Send saves a copy to Sent in your trial inbox. Trash is not permanent
@@ -38,7 +38,8 @@ export default function Notices() {
           in your account until sent, discarded or reset. Use Save draft or Back
           to save edits before leaving. Disconnect AI keys separately before
           removing your login. Browser storage holds display settings, VIP
-          contacts and recent message IDs. Clear site data on shared devices.
+          contacts, recent message IDs and whether you linked Gmail. Clear site
+          data on shared devices.
         </p>
         <h2>Undo Send</h2>
         <p>
@@ -68,9 +69,10 @@ export default function Notices() {
         </p>
         <h2>Writing assistance</h2>
         <p>
-          Optional AI uses your encrypted API key for OpenAI or Anthropic. Your
-          provider bills you for API usage, including connection tests. Requests
-          can include message subjects, bodies, quoted text, draft content and
+          Optional AI uses Swift Mail’s own OpenAI key where the app has one, or
+          your encrypted API key for OpenAI or Anthropic. For your own key, your
+          provider bills you, including for connection tests. Requests can
+          include message subjects, bodies, quoted text, draft content and
           instructions. Ask Inbox includes up to six matching excerpts with
           addresses. Automatic drafts share eligible trial messages while your
           inbox is visible only if you opt in. Check all results. Nothing is
@@ -80,17 +82,24 @@ export default function Notices() {
         </p>
         <h2>Gmail access is separate from the trial</h2>
         <p>
-          The demo and trial do not connect to your Gmail account. If Gmail is
-          enabled separately, the browser uses Google authorization to read
-          messages and search. Manage mode also permits sending and changing
-          message labels and read status. Gmail content is not sent to your
-          trial inbox or AI writer. The tab holds the session in memory.
-          Reloading ends it but does not revoke Google permission. Use
-          Disconnect or{" "}
+          The demo and trial do not connect to your Gmail account. If you link
+          Gmail, Google asks for your permission first. Swift Mail then stores
+          your address and an encrypted key from Google, and gives your browser
+          keys that last an hour. The browser reads and searches messages at
+          Google directly. Manage mode also permits sending and changing message
+          labels and read status. Messages stay in this tab’s memory. They are
+          not stored by Swift Mail, copied to your trial inbox or sent to the AI
+          writer.
+        </p>
+        <p>
+          The link lasts until you end it. Disconnect in Gmail deletes the
+          stored key and asks Google to end access. Do this before removing your
+          login. You can also use{" "}
           <a href="https://myaccount.google.com/connections">
             Google Account connections
-          </a>{" "}
-          to revoke access.
+          </a>
+          . Formatted messages are shown as text and links. Their pictures are
+          not loaded, so opening a message does not notify its sender.
         </p>
         <p>
           Reported opens come from notifications already in the mailbox, not

@@ -25,7 +25,9 @@ await build({
 });
 const { router, tools, pool } = createRequire(import.meta.url)(appFile);
 const a = "fixture-" + randomUUID(),
-  b = "fixture-" + randomUUID();
+  b = "fixture-" + randomUUID(),
+  c = "fixture-" + randomUUID();
+delete process.env.OPENAI_API_KEY;
 async function call(owner, method, path, params = {}, body = {}, query = {}) {
   const layer = [...router.stack, ...tools.stack].find(
     (l) => l.route?.path === path && l.route.methods[method],
@@ -212,6 +214,58 @@ try {
   );
   await call(a, "delete", "/trial");
   assert.deepEqual(await request(a, "/drafts"), []);
+
+  // The app's own key serves people without one, and nobody else.
+  const automate = { provider: "openai", action: "automate", followups: true };
+  await request(c, "/ai/settings", automate, 409);
+  process.env.OPENAI_API_KEY = open;
+  reply = "OK";
+  const ready = await request(c, "/ai/settings");
+  assert.deepEqual(
+    [ready.active, ready.shared, ready.openai],
+    ["openai", true, false],
+  );
+  assert.equal((await request(c, "/ai/mail", writing)).text, "OK");
+  assert.equal(endpoint, "api.openai.com");
+  // B has a key of their own that cannot be opened. It is not passed over.
+  await request(b, "/ai/mail", writing, 409);
+  assert.equal((await request(b, "/ai/settings")).shared, false);
+  assert.equal((await request(c, "/ai/settings", automate)).followups, true);
+  await pool.query(
+    `insert into emails(owner_id,folder,from_name,from_email,to_email,subject,body,received_at) values($1,'sent','C','c@example.org','d@example.org','Plan','Is this fine?',now()-interval '3 days')`,
+    [c],
+  );
+  await request(c, "/ai/automatic", {});
+  assert.equal((await request(c, "/drafts")).length, 1);
+  await request(c, "/ai/settings", { ...automate, provider: "anthropic" }, 409);
+  reject = true;
+  const refused = await call(c, "post", "/ai/mail", {}, writing);
+  assert.equal(refused.code, 403);
+  assert.match(refused.data.error, /Swift Mail's own AI key/);
+  reject = false;
+  // A person's own provider takes over, with automatic drafts off again.
+  const mine = await request(c, "/ai/settings", {
+    provider: "anthropic",
+    action: "connect",
+    secret: anth,
+  });
+  assert.deepEqual(
+    [mine.active, mine.shared, mine.followups],
+    ["anthropic", false, false],
+  );
+  await request(c, "/ai/mail", writing);
+  assert.equal(endpoint, "api.anthropic.com");
+  // Without the app's key, saved choices wait quietly.
+  await request(c, "/ai/settings", {
+    provider: "anthropic",
+    action: "disconnect",
+  });
+  await request(c, "/ai/settings", automate);
+  delete process.env.OPENAI_API_KEY;
+  const quiet = calls;
+  await request(c, "/ai/automatic", {});
+  assert.equal(calls, quiet);
+  assert.equal((await request(c, "/ai/settings")).active, "none");
   console.log(
     "Personal AI, mock SDKs, citations, limits, owner isolation, drafts and send checks passed.",
   );
@@ -223,12 +277,11 @@ try {
     "emails",
   ])
     await pool.query(
-      `delete from ${table} where ${table === "emails" ? "owner_id" : "owner"} in ($1,$2)`,
-      [a, b],
+      `delete from ${table} where ${table === "emails" ? "owner_id" : "owner"} in ($1,$2,$3)`,
+      [a, b, c],
     );
-  await pool.query("delete from trial_usage where key like $1 or key like $2", [
-    "%:" + a,
-    "%:" + b,
+  await pool.query("delete from trial_usage where key like any($1)", [
+    [a, b, c].map((owner) => "%:" + owner),
   ]);
   await pool.end();
   await rm(dir, { recursive: true, force: true });

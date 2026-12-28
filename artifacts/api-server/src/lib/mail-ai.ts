@@ -8,7 +8,7 @@ import {
 import { and, eq, ne, sql, desc, getTableColumns } from "drizzle-orm";
 import { AssistMailBody, GetEmailResponse } from "@workspace/api-zod";
 import { z } from "zod";
-import { model, settings, MailError } from "./provider";
+import { model, settings, using, MailError } from "./provider";
 import { reserve } from "./quota";
 
 function json(raw: string) {
@@ -163,7 +163,7 @@ export async function assist(owner: string, input: unknown) {
 export async function automatic(owner: string) {
   const prefs = await settings(owner);
   const empty = { text: "" };
-  if (!prefs?.active || !(prefs.responses || prefs.followups)) return empty;
+  if (!using(prefs) || !(prefs?.responses || prefs?.followups)) return empty;
   const eligible = sql`${t.ownerId}=${owner} and ${t.receivedAt}>now()-interval '14 days' and
  ((${prefs.responses} and ${t.folder}='inbox' and ${t.category}='important' and ${t.snoozedUntil} is null and ${t.fromEmail} !~* 'no-?reply') or
  (${prefs.followups} and ${t.folder}='sent' and ${t.receivedAt}<now()-interval '48 hours'))

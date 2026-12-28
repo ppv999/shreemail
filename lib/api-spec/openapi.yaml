@@ -430,10 +430,11 @@ components:
         callback: { type: string }
     AIState:
       type: object
-      required: [available, active, openai, anthropic, responses, followups]
+      required: [available, active, shared, openai, anthropic, responses, followups]
       properties:
         available: { type: boolean }
         active: { type: string, enum: [openai, anthropic, none] }
+        shared: { type: boolean, description: "AI runs on the app's own key" }
         openai: { type: boolean }
         anthropic: { type: boolean }
         responses: { type: boolean }
