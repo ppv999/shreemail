@@ -1,31 +1,25 @@
-import { readFileSync, writeFileSync } from 'fs';
+import { existsSync, readFileSync, writeFileSync } from 'fs';
 import path from 'path';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig, type Plugin } from 'vite';
 import { crops } from './src/lib/photos';
 
-const rawPort = process.env.PORT;
+// Settings of this computer. What is set already stays as it is.
+const settings = path.resolve(import.meta.dirname, '../../.env');
+if (existsSync(settings)) process.loadEnvFile(settings);
 
-if (!rawPort) {
-  throw new Error(
-    'PORT environment variable is required but was not provided.',
-  );
-}
-
+const rawPort = process.env.PORT || '3000';
 const port = Number(rawPort);
 
 if (Number.isNaN(port) || port <= 0) {
   throw new Error(`Invalid PORT value: "${rawPort}"`);
 }
 
-const basePath = process.env.BASE_PATH;
+const basePath = process.env.BASE_PATH || '/';
 
-if (!basePath) {
-  throw new Error(
-    'BASE_PATH environment variable is required but was not provided.',
-  );
-}
+// While developing, the server runs beside the pages (see its "dev" script).
+const api = `http://127.0.0.1:${process.env.API_PORT || 3001}`;
 
 // The code each address needs, so it downloads beside the main script instead
 // of after it. Someone already signed in goes from / straight to their mail:
@@ -144,6 +138,7 @@ export default defineConfig({
     strictPort: true,
     host: '0.0.0.0',
     allowedHosts: true,
+    proxy: { '/api': api, '/.well-known': api },
     fs: {
       strict: true,
     },
