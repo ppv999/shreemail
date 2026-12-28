@@ -438,7 +438,12 @@ async function mountGmail({
     peek: (id) => cached.get(id),
     has: (id) => cached.has(id) || pending.has(id),
     read,
-    labels: vi.fn(),
+    labels: vi.fn(async () => {}),
+    current: (message) => message,
+    room: () => true,
+    recall: () => undefined,
+    sync: async () => false,
+    invalidateLists() {},
   };
   Element.prototype.scrollIntoView = vi.fn();
   const close = vi.fn();
@@ -448,7 +453,6 @@ async function mountGmail({
         <TooltipProvider>
           <GmailInbox
             api={api}
-            theme="light"
             address="user@example.invalid"
             expired={expired}
             close={close}
@@ -530,7 +534,7 @@ const gmailRow = (id) => ({
   subject: id,
   from: "Sender",
   snippet: "preview",
-  labels: [],
+  labels: ["INBOX", "SENT"],
   date: Date.now(),
 });
 const gmailIds = () =>
@@ -662,7 +666,10 @@ test("Gmail rapid J/K keeps the latest selection through late bodies and errors"
     expect(subject()).toBe(`Email ${id}`);
     expect(text()).toContain("Loading full message");
   }
-  expect([...pending.keys()]).toEqual(["1", "2", "3", "4"]);
+  // At this pace the messages passed by are not asked for.
+  expect([...pending.keys()]).toEqual(["1", "2"]);
+  await tick(150);
+  expect([...pending.keys()].sort()).toEqual(["1", "2", "3", "4"]);
   await act(async () => pending.get("2").resolve("Skipped 2"));
   expect(text()).toContain("Loading full message");
   await act(async () => pending.get("3").resolve("Current 3"));

@@ -1,7 +1,7 @@
-import { useEffect, useState, useRef } from "react";
+import { memo, useEffect, useState, useRef } from "react";
 import type { Gmail, Message } from "./client";
 import { listTime } from "@/lib/mail";
-export function GmailActivity({
+export const GmailActivity = memo(function GmailActivity({
   api,
   rows,
   address,
@@ -10,7 +10,7 @@ export function GmailActivity({
   api: Gmail;
   rows: Message[];
   address: string;
-  open: (index: number) => void;
+  open: (message: Message) => void;
 }) {
   const cache = useRef(new Map<string, Promise<string | undefined>>());
   const [reports, setReports] = useState<Record<string, string>>({});
@@ -49,7 +49,7 @@ export function GmailActivity({
     <button
       key={m.id}
       className="block w-full rounded px-2 py-2 text-left text-[13px] hover:bg-muted"
-      onClick={() => open(rows.indexOf(m))}
+      onClick={() => open(m)}
     >
       <span className="flex gap-2">
         <strong className="flex-1 truncate">{reports[m.id] || m.from}</strong>
@@ -78,4 +78,4 @@ export function GmailActivity({
       {incoming.slice(0, 8).map(item)}
     </aside>
   );
-}
+});

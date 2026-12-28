@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from "react";
 import { canPredict, createReadQueue } from "@/lib/read-queue";
+import { useStable } from "@/lib/stable";
 import type { Gmail, Message } from "./client";
 
 export function useGmailAhead(
@@ -13,17 +14,17 @@ export function useGmailAhead(
   const queue = useMemo(
     () =>
       createReadQueue<string>((id) =>
-        api.has?.(id) ? undefined : api.read(id),
+        api.has(id) || !api.room() ? undefined : api.read(id, true),
       ),
     [api],
   );
   const hover = useRef<number | undefined>(undefined);
-  function point(id?: string) {
+  const point = useStable((id?: string) => {
     window.clearTimeout(hover.current);
     queue.point();
     if (enabled && id && canPredict())
       hover.current = window.setTimeout(() => queue.point(id), 40);
-  }
+  });
   useEffect(() => {
     if (!enabled || !rows[index]) return;
     const run = () => {

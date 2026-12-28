@@ -30,7 +30,8 @@ if (!basePath) {
 }
 
 // The code each address needs, so it downloads beside the main script instead
-// of after it. Someone already signed in goes from / straight to the inbox.
+// of after it. Someone already signed in goes from / straight to their mail:
+// Gmail when lib/linked.ts remembers a link, otherwise the trial inbox.
 const pages: Record<string, string> = {
   '/': 'welcome',
   '/demo': 'welcome',
@@ -59,10 +60,14 @@ function startEarly(base: string): Plugin {
           );
         }
         const script = `(function(base,files){
-          var signedIn=/(^|; )__session=/.test(document.cookie),page=location.pathname.slice(base.length-1);
-          if(signedIn&&page==="/")page="/inbox";
-          if(signedIn&&(page==="/inbox"||page==="/gmail"))document.documentElement.classList.add("signed-in");
-          (files[page]||[]).forEach(function(file){var link=document.createElement("link");link.rel="modulepreload";link.crossOrigin="";link.href=base+file;document.head.append(link)});
+          var signedIn=/(^|; )__session=/.test(document.cookie),page=location.pathname.slice(base.length-1),linked="";
+          try{linked=localStorage.getItem("swift.gmail")||""}catch(e){}
+          var gmail=/ (readonly|modify)$/.test(linked);
+          function ahead(rel,href){var link=document.createElement("link");link.rel=rel;link.crossOrigin="";link.href=href;document.head.append(link)}
+          if(signedIn&&page==="/")page=gmail?"/gmail":"/inbox";
+          if(signedIn&&(page==="/inbox"||page==="/gmail"&&!/ none$/.test(linked)))document.documentElement.classList.add("signed-in");
+          if(signedIn&&gmail&&page==="/gmail")ahead("preconnect","https://gmail.googleapis.com");
+          (files[page]||[]).forEach(function(file){ahead("modulepreload",base+file)});
         })(${JSON.stringify(base)},${JSON.stringify(files)})`;
         const tags: HtmlTagDescriptor[] = [
           {

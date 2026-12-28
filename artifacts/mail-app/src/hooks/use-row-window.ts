@@ -31,22 +31,25 @@ function dateOf(row: object, received: string | number) {
 /**
  * Window the list using the same fixed heights as the rows and date labels.
  * `received` gives a row's date and `pinned` marks rows that lead the list
- * whatever their date.
+ * whatever their date. With `place`, a list that is mounted again opens where
+ * it was left, and new rows above the screen don't move what is on it.
  */
 export function useRowWindow<T extends { id: string | number }>(
-  ref: RefObject<HTMLDivElement | null>,
+  ref: RefObject<HTMLElement | null>,
   rows: T[],
   index: number,
   dates: boolean,
   received: (row: T) => string | number,
   pinned?: (row: T) => boolean,
+  place?: RefObject<number>,
 ) {
   const [pane, setPane] = useState(() => ({
     height: 900,
     desktop: matchMedia("(min-width:768px)").matches,
   }));
   const [, redraw] = useReducer((n: number) => n + 1, 0);
-  const top = useRef(0);
+  const own = useRef(0);
+  const top = place ?? own;
   const compact = useReading().density === "Compact";
   const height = (pane.desktop ? 36 : 68) + (compact ? 0 : 8);
   const layout = useMemo(() => {
@@ -112,6 +115,7 @@ export function useRowWindow<T extends { id: string | number }>(
       );
       if (moved()) redraw();
     };
+    if (top.current) el.scrollTop = top.current;
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     el.addEventListener("scroll", scrolled, { passive: true });
@@ -120,6 +124,23 @@ export function useRowWindow<T extends { id: string | number }>(
       observer.disconnect();
     };
   }, [ref]);
+
+  const drawn = useRef({ rows, positions: layout.positions });
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const old = drawn.current;
+    drawn.current = { rows, positions: layout.positions };
+    if (!place || !el || !top.current || old.rows === rows) return;
+    let first = 0;
+    while (old.positions[first + 1]?.top <= top.current) first++;
+    const at = rows.findIndex((row) => row.id === old.rows[first]?.id);
+    if (at < 0) return;
+    const shift = layout.positions[at].top - old.positions[first].top;
+    if (!shift) return;
+    el.scrollTop = top.current + shift;
+    top.current = el.scrollTop;
+    if (moved()) redraw();
+  }, [rows, layout]);
 
   const current = layout.positions[index];
   useLayoutEffect(() => {
@@ -133,7 +154,7 @@ export function useRowWindow<T extends { id: string | number }>(
     else return;
     top.current = el.scrollTop;
     if (moved()) redraw();
-  }, [rows[index]?.id, current?.top, pane.height, height]);
+  }, [rows[index]?.id, place ? 0 : current?.top, pane.height, height]);
 
   return {
     start,

@@ -62,8 +62,8 @@ export function Accounts({ children }: { children: ReactNode }) {
       signInUrl={`${basePath}/sign-in`}
       signUpUrl={`${basePath}/sign-up`}
       afterSignOutUrl={basePath || "/"}
-      signInFallbackRedirectUrl={`${basePath}/inbox`}
-      signUpFallbackRedirectUrl={`${basePath}/inbox`}
+      signInFallbackRedirectUrl={`${basePath}/`}
+      signUpFallbackRedirectUrl={`${basePath}/`}
       localization={{
         signIn: {
           start: {

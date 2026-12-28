@@ -7,6 +7,7 @@ export default defineConfig({
     environment: "jsdom",
     include: [
       "tests/navigation.test.jsx",
+      "tests/gmail-screen.test.jsx",
       "tests/use-apply.test.jsx",
       "tests/bulk-undo.test.jsx",
     ],

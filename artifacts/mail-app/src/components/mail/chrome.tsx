@@ -1,5 +1,4 @@
 import { modifier } from "@/lib/shortcut-key";
-import { publicClientId } from "@/gmail/authorization";
 import { ReadingSettings } from "./reading-settings";
 import { Link } from "wouter";
 import { memo, type KeyboardEvent, type ReactNode, type RefObject } from "react";
@@ -415,6 +414,7 @@ export function SearchHeader({
 
 export function Drawer({
   account,
+  gmail,
   settings = false,
   view,
   summary,
@@ -429,6 +429,8 @@ export function Drawer({
   summary?: MailboxSummary;
   settings?: boolean;
   account?: ReactNode;
+  /** The name of the way to Gmail. Left out in the public demo. */
+  gmail?: string;
   theme: Theme;
   onTheme: (theme: Theme) => void;
   onView: (view: View) => void;
@@ -592,10 +594,10 @@ export function Drawer({
             <Link href="/notices" className={row}>
               Trial terms and privacy
             </Link>
-            {publicClientId() && (
+            {gmail && (
               <Link href="/gmail" data-testid="link-add-gmail" className={row}>
                 <Mail size={18} strokeWidth={1.8} />
-                Add Gmail
+                {gmail}
               </Link>
             )}
             <button

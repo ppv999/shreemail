@@ -64,6 +64,7 @@ import {
   type InlineKind,
   type View,
 } from "@/lib/mail";
+import { remembered } from "@/lib/linked";
 import { canPredict } from "@/lib/read-queue";
 import { useStable } from "@/lib/stable";
 import { cn } from "@/lib/utils";
@@ -1251,6 +1252,12 @@ export default function MailPage({
         {(overlay === "drawer" || overlay === "settings") && (
           <Drawer
             account={account}
+            gmail={
+              owner &&
+              (["readonly", "modify"].includes(remembered(owner) ?? "")
+                ? "Gmail"
+                : "Add Gmail")
+            }
             settings={overlay === "settings"}
             view={view}
             summary={summary}

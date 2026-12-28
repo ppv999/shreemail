@@ -1,22 +1,186 @@
 import { useEffect, useRef, useState } from "react";
+import { useClerk } from "@clerk/react";
 import { Link } from "wouter";
+import { ArrowLeft, ShieldCheck } from "lucide-react";
 import {
-  ArrowLeft,
-  Check,
-  Copy,
-  ExternalLink,
-  ShieldCheck,
-} from "lucide-react";
-import { authorize, prepare, publicClientId } from "@/gmail/authorization";
-import { gmailClient, scopeFor, type Access, type Gmail } from "@/gmail/client";
+  changeGmail,
+  getGmail,
+  type GmailState,
+} from "@workspace/api-client-react";
+import { gmailClient, type Access, type Gmail } from "@/gmail/client";
 import GmailInbox from "@/gmail/inbox";
-import { useTheme } from "@/hooks/use-theme";
+import { explain, linkKeys } from "@/gmail/link";
 import { Mark } from "@/components/mail/bits";
+import { Shell } from "@/components/shell";
+import { useTheme } from "@/hooks/use-theme";
+import { remember, remembered } from "@/lib/linked";
+import { useStable } from "@/lib/stable";
 
-type Session = { api: Gmail; address: string; revoke: () => Promise<void> };
+const basePath = import.meta.env.BASE_URL.replace(/\/$/, "");
 const choice = "swift.gmail.permission";
-export default function GmailSetup() {
-  const [theme, setTheme] = useTheme();
+
+/** Stays in place while the trial inbox is open, so nothing pending is lost. */
+export default function GmailPage({
+  owner,
+  active,
+}: {
+  owner: string;
+  active: boolean;
+}) {
+  const { signOut } = useClerk();
+  const [state, setState] = useState<GmailState>();
+  const [api, setApi] = useState<Gmail>();
+  const [ended, setEnded] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const running = useRef<Gmail>(undefined);
+  const alive = useRef(true);
+
+  function stop() {
+    running.current?.close();
+    running.current = undefined;
+    setApi(undefined);
+    setEnded(false);
+  }
+  function begin(link: Promise<GmailState>, access: Access) {
+    running.current?.close();
+    const next = gmailClient(linkKeys(link), access, () => {
+      if (running.current === next) setEnded(true);
+    });
+    running.current = next;
+    setEnded(false);
+    setApi(next);
+  }
+  /** Opens the mailbox, or the page for linking one. */
+  async function settle(link: Promise<GmailState>) {
+    const found = await link;
+    if (!alive.current) return;
+    remember(owner, found);
+    setState(found);
+    if (!found.linked) stop();
+    else if (running.current?.access !== found.access)
+      begin(link, found.access ?? "readonly");
+  }
+  async function check() {
+    try {
+      await settle(getGmail());
+    } catch (error) {
+      if (alive.current) setNotice(explain(error));
+    }
+  }
+  useEffect(() => {
+    alive.current = true;
+    const result = new URLSearchParams(location.search).get("link");
+    if (result) history.replaceState(null, "", basePath + "/gmail");
+    if (result === "finish")
+      settle(changeGmail({ action: "finish" })).catch((error) => {
+        setNotice(explain(error));
+        void check();
+      });
+    else {
+      if (result === "expired")
+        setNotice("That took longer than ten minutes. Start again.");
+      if (result === "cancelled")
+        setNotice("Google did not share a mailbox. Nothing was linked.");
+      const last = remembered(owner);
+      if (!last || last === "none" || result) void check();
+      else {
+        // Linked last time: open the mailbox now and hear the details later.
+        const link = getGmail();
+        begin(link, last);
+        // The list explains a server that does not answer.
+        settle(link).catch(() => {});
+      }
+    }
+    // Google's page keeps this one waiting in memory. Coming back frees it.
+    const back = (e: PageTransitionEvent) => {
+      if (e.persisted) setBusy(false);
+    };
+    window.addEventListener("pageshow", back);
+    return () => {
+      alive.current = false;
+      window.removeEventListener("pageshow", back);
+      running.current?.close();
+      running.current = undefined;
+    };
+  }, []);
+  useEffect(() => {
+    if (active) document.title = "Gmail · Swift Mail";
+  }, [active]);
+  const leave = useStable(async () => {
+    await signOut({ redirectUrl: basePath || "/" });
+  });
+  const disconnect = useStable(async () => {
+    const left = await changeGmail({ action: "unlink" });
+    remember(owner, left);
+    stop();
+    setState(left);
+    setNotice(
+      left.revoked === false
+        ? "Disconnected here. Google did not confirm, so remove Swift Mail in your Google Account connections too."
+        : "Google access revoked.",
+    );
+  });
+
+  if (api)
+    return (
+      <GmailInbox
+        api={api}
+        active={active}
+        expired={ended}
+        address={state?.address ?? ""}
+        close={() => {
+          stop();
+          void check();
+        }}
+        signOut={leave}
+        disconnect={disconnect}
+      />
+    );
+  if (!active) return null;
+  if (!state && !notice && remembered(owner) !== "none")
+    return <Shell label="Opening Gmail…" />;
+  return (
+    <Setup
+      state={state}
+      notice={notice}
+      busy={busy}
+      onLink={async (access) => {
+        setBusy(true);
+        setNotice("");
+        try {
+          const { url } = await changeGmail({ action: "start", access });
+          location.assign(url!);
+        } catch (error) {
+          setNotice(explain(error));
+          setBusy(false);
+        }
+      }}
+    />
+  );
+}
+
+const modes = [
+  ["readonly", "Read only", "Read and search messages without changing them."],
+  [
+    "modify",
+    "Manage mail",
+    "Read, send, reply, archive, star and change read status.",
+  ],
+] as const;
+
+function Setup({
+  state,
+  notice,
+  busy,
+  onLink,
+}: {
+  state?: GmailState;
+  notice: string;
+  busy: boolean;
+  onLink: (access: Access) => void;
+}) {
+  useTheme();
   const [access, setAccess] = useState<Access>(() => {
     try {
       return localStorage.getItem(choice) === "modify" ? "modify" : "readonly";
@@ -24,105 +188,7 @@ export default function GmailSetup() {
       return "readonly";
     }
   });
-  const [notice, setNotice] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [ready, setReady] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const [session, setSession] = useState<Session>();
-  const [expired, setExpired] = useState(false);
-  const active = useRef<Gmail | null>(null);
-  const timer = useRef<number>(undefined);
-  const alive = useRef(true);
-  const configured = !!publicClientId();
-  const origin = location.origin;
-  function end(reason: string) {
-    window.clearTimeout(timer.current);
-    active.current?.close();
-    active.current = null;
-    setExpired(false);
-    setSession(undefined);
-    setNotice(reason);
-    setBusy(false);
-  }
-  useEffect(() => {
-    document.title = "Gmail · Swift Mail";
-    alive.current = true;
-    if (configured)
-      prepare()
-        .then(() => setReady(true))
-        .catch(() =>
-          setNotice(
-            "Google sign-in could not load. Check your connection and reload.",
-          ),
-        );
-    const hide = () => end("Session closed. Reconnect to continue.");
-    window.addEventListener("pagehide", hide);
-    return () => {
-      alive.current = false;
-      window.removeEventListener("pagehide", hide);
-      window.clearTimeout(timer.current);
-      active.current?.close();
-    };
-  }, [configured]);
-  async function connect() {
-    if (!configured || !ready || busy) return;
-    setBusy(true);
-    setNotice("");
-    try {
-      const grant = await authorize(access);
-      if (!alive.current) return;
-      const expire = () => {
-        active.current?.close();
-        active.current = null;
-        setExpired(true);
-        setNotice("Session expired. Reconnect to continue.");
-      };
-      const api = gmailClient(grant.token, access, expire);
-      active.current = api;
-      timer.current = window.setTimeout(
-        expire,
-        Math.max(1, grant.seconds - 30) * 1000,
-      );
-      const profile = await api.profile();
-      if (active.current === api)
-        setSession({
-          api,
-          address: profile.emailAddress,
-          revoke: grant.revoke,
-        });
-    } catch (e) {
-      if (alive.current)
-        end(e instanceof Error ? e.message : "Could not connect.");
-    } finally {
-      setBusy(false);
-    }
-  }
-  if (session)
-    return (
-      <GmailInbox
-        theme={theme}
-        onTheme={setTheme}
-        {...session}
-        expired={expired}
-        close={() => end("Signed out of this tab.")}
-        disconnect={async () => {
-          await session.revoke();
-          end("Google access revoked.");
-        }}
-      />
-    );
-  const modes = [
-    [
-      "readonly",
-      "Read only",
-      "Read and search messages without changing them.",
-    ],
-    [
-      "modify",
-      "Manage mail",
-      "Read, send, reply, archive, star and change read status.",
-    ],
-  ] as const;
+  const off = state && !state.available;
   return (
     <main className="pane-scroll h-dvh bg-background md:grid md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
       <aside className="ink relative isolate flex min-h-[250px] flex-col justify-between overflow-hidden p-5 md:sticky md:top-0 md:h-dvh md:p-9">
@@ -132,7 +198,7 @@ export default function GmailSetup() {
           className="absolute inset-0 -z-10 size-full object-cover opacity-75"
         />
         <Link
-          href="/"
+          href="/inbox"
           data-testid="link-welcome"
           className="flex items-center gap-2.5 self-start"
         >
@@ -155,20 +221,28 @@ export default function GmailSetup() {
           Trial inbox
         </Link>
         <p className="prose-mail mt-8 max-w-[38ch] !text-[23px] !leading-[1.35]">
-          Use your own Google Cloud project to connect one Gmail account.
+          Link your Gmail account to read, search and answer your mail here.
         </p>
         <section className="mt-8 border-y-2 border-foreground py-5">
           <div className="flex items-center gap-2.5 font-bold">
             <span className="size-2.5 rounded-full border-2 border-foreground" />
-            {configured ? "Not connected" : "Setup required"}
+            {off
+              ? "Not switched on yet"
+              : state?.address
+                ? "Link ended"
+                : "Not connected"}
           </div>
           <p className="mt-2 text-sm leading-6">
-            {configured
-              ? "Choose your access level, then continue to Google to review permissions."
-              : "No Google client ID is configured. You can prepare your settings now without granting access to your email."}
+            {off
+              ? "The owner of this app still has to add its Google details."
+              : state?.address
+                ? `Google no longer accepts the link to ${state.address}. Continue with Google to link it again.`
+                : "Choose your access level, then continue to Google to review permissions."}
           </p>
         </section>
-        <Link className="text-link mt-4 inline-block text-sm" href="/notices">How Swift Mail handles your data</Link>
+        <Link className="text-link mt-4 inline-block text-sm" href="/notices">
+          How Swift Mail handles your data
+        </Link>
         <fieldset disabled={busy} className="mt-7">
           <legend className="label mb-2">Gmail access</legend>
           {modes.map(([id, title, description]) => (
@@ -185,11 +259,8 @@ export default function GmailSetup() {
                   setAccess(id);
                   try {
                     localStorage.setItem(choice, id);
-                    setNotice(
-                      "Preference saved on this device. No permissions granted.",
-                    );
                   } catch {
-                    setNotice("Preference applies only to this tab.");
+                    /* It still applies to this link. */
                   }
                 }}
               />
@@ -202,77 +273,26 @@ export default function GmailSetup() {
             </label>
           ))}
         </fieldset>
-        <details
-          open={!configured}
-          className="mb-6 mt-2 border-y py-4 text-sm leading-6"
-        >
-          <summary className="cursor-pointer text-[15px] font-semibold">
-            Google Cloud setup
-          </summary>
-          <ol className="mt-3 list-decimal space-y-3 pl-5">
-            <li>
-              Enable the{" "}
-              <a
-                className="text-link font-medium"
-                target="_blank"
-                rel="noreferrer"
-                href="https://console.cloud.google.com/apis/library/gmail.googleapis.com"
-              >
-                Gmail API <ExternalLink className="inline" size={13} />
-              </a>{" "}
-              in your own project.
-            </li>
-            <li>
-              In Google Auth Platform, select your audience and add the test
-              account if required. Request this restricted scope:
-              <code className="block break-all text-xs text-primary">
-                {scopeFor(access)}
-              </code>
-            </li>
-            <li>
-              For a Web application client, use this authorized JavaScript
-              origin when testing here:
-              <div className="mt-2 flex items-center gap-2 rounded-[2px] bg-muted px-3 py-2">
-                <code className="min-w-0 flex-1 break-all text-xs">
-                  {origin}
-                </code>
-                <button
-                  aria-label="Copy origin"
-                  className="icon-button shrink-0"
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(origin);
-                      setCopied(true);
-                      window.setTimeout(() => setCopied(false), 2000);
-                    } catch {
-                      setNotice("Select and copy the origin manually.");
-                    }
-                  }}
-                >
-                  {copied ? <Check size={17} /> : <Copy size={17} />}
-                </button>
-              </div>
-            </li>
-            <li>
-              Have the app owner set the public web client ID in Swift Mail and
-              reload. Never enter a Google password or client secret here.
-            </li>
-          </ol>
-        </details>
+        <p className="mb-6 border-y py-4 text-sm leading-6">
+          Google may say it hasn’t verified this app. To go on, choose{" "}
+          <strong>Advanced</strong>, then <strong>Go to Swift Mail</strong>. On
+          the next page, tick the Gmail box.
+        </p>
         <button
           className="btn w-full !min-h-[52px]"
-          disabled={!ready || busy || !configured}
-          onClick={connect}
+          disabled={busy || off}
+          onClick={() => onLink(access)}
         >
-          {busy ? "Connecting…" : "Continue with Google"}
+          {busy ? "Opening Google…" : "Continue with Google"}
         </button>
         <p role="status" className="mt-3 text-sm font-medium">
           {notice}
         </p>
         <p className="mt-4 flex gap-2 text-sm leading-5 text-muted-foreground">
           <ShieldCheck className="shrink-0" size={18} />
-          Gmail data stays in this tab’s memory. It isn’t copied to the trial
-          mailbox or sent to AI. Reloading ends the session.
+          Swift Mail keeps an encrypted key to your mailbox until you
+          disconnect. Your messages go straight from Gmail to this browser. They
+          aren’t stored by Swift Mail, copied to the trial inbox or sent to AI.
         </p>
       </div>
     </main>
