@@ -1,4 +1,4 @@
-// Development-only isolated OAuth/MCP fixture. No live server, Clerk or Google account.
+// Development-only isolated OAuth/MCP fixture. No live server and no account.
 import { build } from "esbuild";
 import express from "express";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -16,7 +16,7 @@ await build({
     resolveDir: process.cwd(),
     loader: "ts",
   },
-  define: { "process.env.REPLIT_DEV_DOMAIN": '"ink.example"' },
+  define: { "process.env.MCP_PUBLIC_ORIGIN": '"https://shreemail.example"' },
   bundle: true,
   platform: "node",
   outfile: file,
@@ -28,6 +28,11 @@ await rm(file);
 const app = express();
 const a = "test-" + randomUUID(),
   b = "test-" + randomUUID();
+for (const id of [a, b])
+  await pool.query(
+    "insert into people(id,email,name,proven) values($1,$1,'',false)",
+    [id],
+  );
 let current = a;
 app.use(express.json(), remote);
 app.use(
@@ -43,7 +48,7 @@ app.use(
 const listener = app.listen(0, "127.0.0.1");
 await new Promise((done) => listener.once("listening", done));
 const base = "http://127.0.0.1:" + listener.address().port;
-const origin = "https://ink.example",
+const origin = "https://shreemail.example",
   resource = origin + "/api/mcp";
 const clients = [],
   registrations = [];
@@ -151,7 +156,11 @@ async function link(callback, scopes) {
   return { call, names: list.tools.map((t) => t.name), headers };
 }
 try {
-  const unauth = await fetchLocal("/api/mcp");
+  const stream = await fetchLocal("/api/mcp");
+  assert.equal(stream.status, 405);
+  assert.equal(stream.headers.get("allow"), "POST, OPTIONS");
+  assert.match(stream.headers.get("content-type"), /^application\/json/);
+  const unauth = await fetchLocal("/api/mcp", { method: "POST" });
   assert.equal(unauth.status, 401);
   assert(unauth.headers.has("WWW-Authenticate"));
   const meta = await json("/.well-known/oauth-protected-resource/api/mcp");
@@ -272,7 +281,7 @@ try {
   const grant = (await inspect()).grants[0];
   await change("revoke", grant.id);
   assert.equal(
-    (await fetchLocal("/api/mcp", { headers: claude.headers })).status,
+    (await fetchLocal("/api/mcp", { method: "POST", headers: claude.headers })).status,
     401,
   );
   assert.throws(() => mailbox("gmail"));
@@ -291,18 +300,7 @@ try {
 } finally {
   for (const c of clients) await c.close();
   listener.close();
-  for (const t of [
-    "mcp_requests",
-    "mcp_events",
-    "mcp_grants",
-    "mail_profiles",
-    "mail_drafts",
-    "emails",
-  ])
-    await pool.query(
-      `delete from ${t} where ${t === "emails" ? "owner_id" : "owner"} in ($1,$2)`,
-      [a, b],
-    );
+  await pool.query("delete from people where id in ($1,$2)", [a, b]);
   await pool.query("delete from mcp_codes where client=any($1::uuid[])", [
     registrations,
   ]);

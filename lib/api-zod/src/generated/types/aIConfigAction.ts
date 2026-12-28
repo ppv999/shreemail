@@ -11,7 +11,9 @@ export type AIConfigAction = typeof AIConfigAction[keyof typeof AIConfigAction];
 
 export const AIConfigAction = {
   connect: 'connect',
+  check: 'check',
   switch: 'switch',
   disconnect: 'disconnect',
   automate: 'automate',
+  gmail: 'gmail',
 } as const;

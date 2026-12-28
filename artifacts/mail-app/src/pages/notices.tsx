@@ -1,131 +1,30 @@
-import { useEffect } from "react";
-import { Link } from "wouter";
-import { Mark } from "@/components/mail/bits";
+import { useEffect, type MouseEvent } from "react";
+import { useLocation } from "wouter";
+import policy from "./notices.html?raw";
+
+const base = import.meta.env.BASE_URL;
+const page = { __html: policy.replaceAll("%BASE_URL%", base) };
+
+/**
+ * The privacy policy inside the app. The build also writes the same text as a
+ * page of its own, for whoever opens its address, with or without scripts.
+ */
 export default function Notices() {
+  const [, go] = useLocation();
   useEffect(() => {
-    document.title = "Trial terms and privacy · Swift Mail";
+    document.title = "Privacy policy and terms · ShreeMail";
   }, []);
+  /** Stays in the app, so nothing unsent is lost on the way. */
+  function follow(e: MouseEvent) {
+    const link = (e.target as Element).closest("a");
+    if (!link || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    // Another place on this page is the browser's to find.
+    if (link.hash && link.pathname === location.pathname) return;
+    if (link.origin !== location.origin || /\.\w+$/.test(link.pathname)) return;
+    e.preventDefault();
+    go(link.pathname.slice(base.length - 1));
+  }
   return (
-    <main className="pane-scroll h-dvh px-6 py-10">
-      <article className="mx-auto max-w-[66ch] space-y-5 text-base leading-relaxed [&_a]:underline [&_a]:underline-offset-4 [&_h2]:pt-3 [&_h2]:font-semibold">
-        <Link href="/" className="inline-flex items-center gap-2 font-semibold">
-          <Mark className="size-6" />
-          Swift Mail
-        </Link>
-        <h1 className="text-3xl font-semibold tracking-tight">
-          Trial terms and privacy
-        </h1>
-        <p>
-          The public demo uses five fictional messages. Changes reset when you
-          leave. The private trial inbox requires an account and saves changes.
-          Neither delivers email to recipients. Use your own account and do not
-          enter confidential, client or third-party personal information. Do not
-          automate abuse, impersonate others or circumvent usage limits.
-        </p>
-        <h2>Accounts and sample data</h2>
-        <p>
-          Clerk handles sign-in, account details and session cookies. Swift Mail
-          uses your account ID to keep your trial separate, store messages and
-          changes in PostgreSQL, and enforce usage limits. The service runs on
-          Replit. Technical logs record request paths and status codes.
-        </p>
-        <p>
-          Send saves a copy to Sent in your trial inbox. Trash is not permanent
-          deletion. To remove your trial messages, choose Settings → Reset trial
-          inbox. This restores the starter messages and does not remove your
-          login, usage counters, provider records or backups. Reset your trial
-          before removing your login through Manage account. Saved drafts remain
-          in your account until sent, discarded or reset. Use Save draft or Back
-          to save edits before leaving. Disconnect AI keys separately before
-          removing your login. Browser storage holds display settings, VIP
-          contacts and recent message IDs. Clear site data on shared devices.
-        </p>
-        <h2>Undo Send</h2>
-        <p>
-          For sends you start in the composer, Swift Mail holds each message in
-          this tab for 10 seconds. Select Undo to stop the send and edit the
-          message. Stay in the inbox until the countdown finishes: leaving the
-          page cancels pending timers. Once sending starts, Swift Mail cannot
-          recall the message. Trial messages only go to Sent.
-        </p>
-        <h2>Connected assistants</h2>
-        <p>
-          Connecting an MCP client gives it access to selected trial data,
-          including mail and drafts. Its own data policies apply. Access lasts
-          15 minutes or renews for up to 30 days if you allow it. Revoke it in
-          Settings → Connected assistants before removing your account. Revoking
-          does not erase copies already shared. VIPs, personal snippets and
-          reading preferences sync to your account. We keep assistant action
-          names, client type, status and times for up to 30 days, not message
-          content in the activity log.
-        </p>
-        <p>
-          Review the recipient and full text before approving an assistant send.
-          Approved messages go to trial Sent only, after a 10-second server hold
-          that continues if you leave this page. Cancel in the inbox or via the
-          assistant. Trash and draft discard also require your approval. Reset
-          clears pending requests but does not revoke connections.
-        </p>
-        <h2>Writing assistance</h2>
-        <p>
-          Optional AI uses your encrypted API key for OpenAI or Anthropic. Your
-          provider bills you for API usage, including connection tests. Requests
-          can include message subjects, bodies, quoted text, draft content and
-          instructions. Ask Inbox includes up to six matching excerpts with
-          addresses. Automatic drafts share eligible trial messages while your
-          inbox is visible only if you opt in. Check all results. Nothing is
-          sent automatically. Limits are six requests per minute and 30 daily,
-          including up to three automatic attempts. Failed requests may count.
-          Disconnect in Settings → AI to delete a key.
-        </p>
-        <h2>Gmail access is separate from the trial</h2>
-        <p>
-          The demo and trial do not connect to your Gmail account. If Gmail is
-          enabled separately, the browser uses Google authorization to read
-          messages and search. Manage mode also permits sending and changing
-          message labels and read status. Gmail content is not sent to your
-          trial inbox or AI writer. The tab holds the session in memory.
-          Reloading ends it but does not revoke Google permission. Use
-          Disconnect or{" "}
-          <a href="https://myaccount.google.com/connections">
-            Google Account connections
-          </a>{" "}
-          to revoke access.
-        </p>
-        <p>
-          Reported opens come from notifications already in the mailbox, not
-          tracking pixels or confirmation requests. They do not prove that a
-          person read the message.
-        </p>
-        <h2>Attribution</h2>
-        <p>
-          Swift Mail is independent. Gmail and Google are trademarks of Google
-          LLC. Google does not sponsor or endorse Swift Mail. Bird illustrations
-          were generated with AI.
-        </p>
-        <p>
-          Fonts:{" "}
-          <a href={`${import.meta.env.BASE_URL}fonts/archivo-OFL.txt`}>
-            Archivo
-          </a>{" "}
-          and{" "}
-          <a href={`${import.meta.env.BASE_URL}fonts/newsreader-OFL.txt`}>
-            Newsreader
-          </a>{" "}
-          under the SIL Open Font License. Icons:{" "}
-          <a href="https://lucide.dev/license">Lucide</a>.{" "}
-          {import.meta.env.PROD && (
-            <a href={`${import.meta.env.BASE_URL}third-party-notices.txt`}>
-              Third-party software notices
-            </a>
-          )}
-        </p>
-        <nav className="flex gap-6 border-t py-5">
-          <Link href="/demo">Try demo</Link>
-          <Link href="/inbox">Trial inbox</Link>
-          <Link href="/">Home</Link>
-        </nav>
-      </article>
-    </main>
+    <div className="contents" onClick={follow} dangerouslySetInnerHTML={page} />
   );
 }

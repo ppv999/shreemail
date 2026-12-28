@@ -3,8 +3,8 @@ import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Provider as TooltipProvider } from "@radix-ui/react-tooltip";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { performance as clock } from "node:perf_hooks";
 import MailPage from "@/pages/mail";
+import { isHeld } from "@/lib/unsent";
 
 // Fixture starts after list sync. Exercise the real key handler, list window,
 // React Query, generated HTTP client, reader and read-state effect together.
@@ -26,6 +26,11 @@ vi.mock("@/hooks/use-mailbox", async (original) => ({
   },
 }));
 const latency = 200;
+/** Milliseconds this page has worked. Other programs' work does not count. */
+const worked = () => {
+  const { user, system } = process.threadCpuUsage();
+  return (user + system) / 1000;
+};
 let root, client, requests, failed, active, peak, desktop;
 const cursor = () => document.querySelector('[data-current="true"]')?.id;
 const body = () =>
@@ -83,8 +88,8 @@ beforeEach(() => {
   });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   sessionStorage.clear();
-  localStorage.removeItem("swift.readerPanel");
-  localStorage.setItem("swift.panel", "hidden");
+  localStorage.removeItem("shreemail.readerPanel");
+  localStorage.setItem("shreemail.panel", "hidden");
   fixture.writes = [];
   requests = [];
   failed = new Set();
@@ -150,10 +155,10 @@ test.each([true, false])(
     const times = [];
     let mounted = 0;
     for (let i = 0; i < 80; i++) {
-      const start = clock.now();
+      const start = worked();
       key(i < 40 ? "j" : "k");
       expect(cursor()).toBe(`message-${i < 40 ? i + 2 : 80 - i}`);
-      times.push(clock.now() - start);
+      times.push(worked() - start);
       mounted = Math.max(
         mounted,
         document.querySelectorAll("[data-row]").length,
@@ -176,6 +181,57 @@ test.each([true, false])(
     expect(requests).toHaveLength(3);
   },
 );
+
+test("scrolling never shows a gap, and small steps are drawn between frames", async () => {
+  mount(5000);
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", false);
+  const list = document.querySelector('[role="listbox"]');
+  const pane = list.parentElement;
+  const drawn = () => {
+    const from = parseFloat(list.firstElementChild.style.height);
+    const rows = [...list.children].slice(1, -1);
+    const height = (el) => (el.hasAttribute("data-row") ? 44 : 40);
+    return [from, rows.reduce((sum, el) => sum + height(el), from)];
+  };
+  const scroll = (top) => {
+    const before = String(drawn());
+    pane.scrollTop = top;
+    pane.dispatchEvent(new Event("scroll"));
+    // This is what the browser would paint for this frame.
+    const [from, to] = drawn();
+    expect(from).toBeLessThanOrEqual(top);
+    expect(to).toBeGreaterThanOrEqual(top + 360);
+    return String([from, to]) !== before;
+  };
+  expect(scroll(300)).toBe(false);
+  for (let i = 0; i < 5; i++) await new Promise(setImmediate);
+  expect(drawn()[1]).toBeGreaterThan(300 + 360 + 8 * 44);
+  for (const top of [20000, 19000, 150000, 0]) expect(scroll(top)).toBe(true);
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+});
+
+test("only the row pointed at or being read carries buttons", async () => {
+  mount(40);
+  const buttons = () =>
+    [...document.querySelectorAll('[data-testid^="button-row-star-"]')].map(
+      (button) => Number(button.dataset.testid.slice(16)),
+    );
+  const point = (type) =>
+    act(() => {
+      document
+        .getElementById("message-4")
+        .dispatchEvent(new MouseEvent(type, { bubbles: true }));
+    });
+  expect(buttons()).toEqual([1]);
+  point("pointerover");
+  expect(buttons()).toEqual([1, 4]);
+  await act(async () =>
+    document.querySelector('[data-testid="button-row-star-4"]').click(),
+  );
+  expect(fixture.writes).toEqual([[4, { starred: true }]]);
+  point("pointerout");
+  expect(buttons()).toEqual([1]);
+});
 
 test("prefetch is capped during fast navigation and pointer dwell; reversal predicts earlier rows", async () => {
   mount(40);
@@ -252,7 +308,7 @@ test("hidden tabs skip warming; leaving a slow message never marks it read", asy
 });
 
 test("the reader defaults to focus and remembers its own details preference", async () => {
-  localStorage.removeItem("swift.panel");
+  localStorage.removeItem("shreemail.panel");
   mount();
   await tick(latency + 20);
   const contact = () => document.querySelector('[data-testid="panel-contact"]');
@@ -265,7 +321,7 @@ test("the reader defaults to focus and remembers its own details preference", as
   expect(contact()).toBeNull();
   toggle();
   expect(contact()).toBeTruthy();
-  expect(localStorage.getItem("swift.readerPanel")).toBe("visible");
+  expect(localStorage.getItem("shreemail.readerPanel")).toBe("visible");
   key("Escape");
   toggle();
   expect(details()).toBeNull();
@@ -299,7 +355,7 @@ test("reading preferences persist and changing density keeps the cursor visible"
       "[data-face=Sans][data-previews=Hide][data-reading-size=Large]",
     ),
   ).toBeTruthy();
-  expect(JSON.parse(localStorage.getItem("swift.reading"))).toEqual({
+  expect(JSON.parse(localStorage.getItem("shreemail.reading"))).toEqual({
     accent: "Apricot",
     density: "Compact",
     font: "Sans",
@@ -438,7 +494,12 @@ async function mountGmail({
     peek: (id) => cached.get(id),
     has: (id) => cached.has(id) || pending.has(id),
     read,
-    labels: vi.fn(),
+    labels: vi.fn(async () => {}),
+    current: (message) => message,
+    room: () => true,
+    recall: () => undefined,
+    sync: async () => false,
+    invalidateLists() {},
   };
   Element.prototype.scrollIntoView = vi.fn();
   const close = vi.fn();
@@ -448,7 +509,6 @@ async function mountGmail({
         <TooltipProvider>
           <GmailInbox
             api={api}
-            theme="light"
             address="user@example.invalid"
             expired={expired}
             close={close}
@@ -530,7 +590,7 @@ const gmailRow = (id) => ({
   subject: id,
   from: "Sender",
   snippet: "preview",
-  labels: [],
+  labels: ["INBOX", "SENT"],
   date: Date.now(),
 });
 const gmailIds = () =>
@@ -662,7 +722,10 @@ test("Gmail rapid J/K keeps the latest selection through late bodies and errors"
     expect(subject()).toBe(`Email ${id}`);
     expect(text()).toContain("Loading full message");
   }
-  expect([...pending.keys()]).toEqual(["1", "2", "3", "4"]);
+  // At this pace the messages passed by are not asked for.
+  expect([...pending.keys()]).toEqual(["1", "2"]);
+  await tick(150);
+  expect([...pending.keys()].sort()).toEqual(["1", "2", "3", "4"]);
   await act(async () => pending.get("2").resolve("Skipped 2"));
   expect(text()).toContain("Loading full message");
   await act(async () => pending.get("3").resolve("Current 3"));
@@ -740,7 +803,7 @@ test("accent swatches update the inbox and preview without moving the cursor", a
       document.querySelector("fieldset .mail-current").closest("[data-accent]")
         .dataset.accent,
     ).toBe(accent);
-    expect(JSON.parse(localStorage.getItem("swift.reading")).accent).toBe(
+    expect(JSON.parse(localStorage.getItem("shreemail.reading")).accent).toBe(
       accent,
     );
     expect(cursor()).toBe(selected);
@@ -944,9 +1007,9 @@ test("landing page opens the five-message demo and all advertised controls work 
   ).toBe("/sign-in");
   expect(
     document
-      .querySelector("[data-testid=link-create-account]")
+      .querySelector("[data-testid=link-open-gmail]")
       .getAttribute("href"),
-  ).toBe("/sign-up");
+  ).toBe("/sign-in");
   await click("[data-testid=link-demo]");
   expect(count()).toBe(5);
   const first = subject();
@@ -992,6 +1055,7 @@ test("signed-in trial saves, reopens and restores a draft on Undo; disabled AI p
         active: "none",
         responses: false,
         followups: false,
+        models: [],
       });
     if (path === "/api/drafts") {
       if (init.method === "GET") return Response.json([saved]);
@@ -1014,10 +1078,24 @@ test("signed-in trial saves, reopens and restores a draft on Undo; disabled AI p
     await act(async () => button.click());
     await tick(40);
   };
+  const words = (value) => {
+    const field = document.querySelector("form textarea");
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value",
+      ).set.call(field, value);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
   mount(10, "fixture");
   await tick(250);
+  expect(isHeld()).toBe(false);
   typeDraft(false, "Personal test");
+  // No reload takes it along unasked, until it is saved.
+  expect(isHeld()).toBe(true);
   await click("Save draft");
+  expect(isHeld()).toBe(false);
   expect(saved.body).toContain("Second line");
   expect(document.querySelector("form textarea")).toBeNull();
   await act(async () =>
@@ -1039,10 +1117,23 @@ test("signed-in trial saves, reopens and restores a draft on Undo; disabled AI p
   await act(async () => subject.click());
   await tick(40);
   expect(document.querySelector("form textarea").value).toBe(saved.body);
+  // A saved draft is held while it differs from what is saved.
+  expect(isHeld()).toBe(false);
+  words(`${saved.body} More`);
+  expect(isHeld()).toBe(true);
+  words(saved.body);
+  expect(isHeld()).toBe(false);
+  words(`${saved.body} More`);
   await submitDraft();
   await tick(9999);
   await click("Undo");
-  expect(document.querySelector("form textarea").value).toBe(saved.body);
+  expect(document.querySelector("form textarea").value).toBe(
+    `${saved.body} More`,
+  );
+  // What comes back differs from the start, before anything is typed.
+  expect(isHeld()).toBe(true);
+  words(saved.body);
+  expect(isHeld()).toBe(false);
   expect(writes).toBe(0);
   await act(async () =>
     document.querySelector("form textarea").dispatchEvent(
@@ -1067,7 +1158,7 @@ test("connected assistants shows exact trial send, countdown, cancellation and r
   const fallback = global.fetch;
   const actions = [];
   const state = {
-    url: "https://ink.example/api/mcp",
+    url: "https://shreemail.example/api/mcp",
     preview: true,
     grants: [
       {

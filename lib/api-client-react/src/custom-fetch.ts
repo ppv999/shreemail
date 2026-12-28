@@ -18,6 +18,21 @@ const DEFAULT_JSON_ACCEPT = "application/json, application/problem+json";
 let _baseUrl: string | null = null;
 let _authTokenGetter: AuthTokenGetter | null = null;
 
+/** What the page knows about the session its requests travel with. */
+export type Session = {
+  /** False once this browser is signed in as somebody else, or as nobody. */
+  current: () => boolean;
+  /** The server did not know the session. */
+  ended: () => void;
+};
+
+let _session: Session | null = null;
+
+/** Register who to ask, and tell, about the session. Pass `null` to clear it. */
+export function setSession(session: Session | null): void {
+  _session = session;
+}
+
 /**
  * Set a base URL that is prepended to every relative request URL
  * (i.e. paths that start with `/`).
@@ -360,7 +375,16 @@ export async function customFetch<T = unknown>(
 
   const requestInfo = { method, url: resolveUrl(input) };
 
-  const response = await fetch(input, { ...init, method, headers });
+  // A request carries the session the browser holds now. A page drawn for
+  // somebody else must not act in this one's name.
+  const response =
+    _session?.current() === false
+      ? new Response('{"error":"Sign in required"}', {
+          status: 401,
+          headers: { "content-type": "application/json" },
+        })
+      : await fetch(input, { ...init, method, headers });
+  if (response.status === 401) _session?.ended();
 
   if (!response.ok) {
     const errorData = await parseErrorBody(response, method);

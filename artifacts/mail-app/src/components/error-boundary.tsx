@@ -37,7 +37,7 @@ function toError(value: unknown): Error {
 
 function DefaultFallback({ error, resetError }: ErrorFallbackProps) {
   return (
-    <div className="min-h-screen w-full flex items-center justify-center bg-background p-6">
+    <div className="pane-scroll h-dvh w-full flex items-center justify-center bg-background p-6">
       <div className="max-w-lg w-full">
         <h1 className="display text-[32px]">
           Something went wrong

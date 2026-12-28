@@ -441,6 +441,7 @@ export function Help({
                   [
                     "C",
                     "R",
+                    `${modifier} J`,
                     `${modifier} ;`,
                     `${modifier} ↵`,
                     `${modifier} K`,

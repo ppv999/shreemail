@@ -1,9 +1,13 @@
-@layer theme, base, clerk, components, utilities;
+@layer theme, base, components, utilities;
+@import './fonts/mail.css';
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @plugin "@tailwindcss/typography";
 
 @custom-variant dark (&:is(.dark *));
+/* Room for a photograph and words side by side. */
+@custom-variant wide (@media ((min-width: 768px) and (min-aspect-ratio: 5/4)) or ((min-width: 600px) and (min-aspect-ratio: 3/2)));
+@custom-variant max-wide (@media not (((min-width: 768px) and (min-aspect-ratio: 5/4)) or ((min-width: 600px) and (min-aspect-ratio: 3/2))));
 
 @theme inline {
   --color-background: hsl(var(--background));
@@ -73,6 +77,7 @@
 /*
  * Two inks. Every surface is one of these two palettes:
  *   .ink      always black, in either theme (the rail, photography panels)
+ *   .night    the same, in the exact tone behind the dog photographs
  *   .inverse  the opposite of the page (the cursor row, chosen commands)
  * Both work by re-scoping the variables, so utilities inside follow along.
  */
@@ -117,6 +122,8 @@
 .dark,
 .ink,
 .dark .ink,
+.night,
+.dark .night,
 .inverse {
   --background: 0 0% 6%;
   --foreground: 60 7% 94%;
@@ -194,7 +201,7 @@
   --unread: 0 0% 5%;
   --knob: 0 0% 5%;
 }
-.ink, .inverse { background-color: hsl(var(--background)); color: hsl(var(--foreground)); }
+.ink, .night, .inverse { background-color: hsl(var(--background)); color: hsl(var(--foreground)); }
 .dark { color-scheme: dark; }
 
 :root {
@@ -396,7 +403,11 @@
   }
 }
 
-/* Swift Mail */
+/* The frame index.html shows for a signed-in visitor until the app starts. */
+.boot { display: none; }
+.signed-in .boot { display: block; }
+
+/* ShreeMail */
 @layer base {
   html, body, #root { height: 100%; }
   body { overflow: hidden; overscroll-behavior: none; font-size: 15px; font-variant-numeric: tabular-nums; }
@@ -414,7 +425,7 @@
 
   .pane-scroll { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: hsl(var(--input) / 0.6) transparent; }
 
-  .keycap { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 2px; font-size: 12px; font-weight: 600; line-height: 1; box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 38%, transparent); flex-shrink: 0; }
+  .keycap { font-family: inherit; display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 2px; font-size: 12px; font-weight: 600; line-height: 1; box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 38%, transparent); flex-shrink: 0; }
 
   .icon-button { display: grid; place-items: center; width: 36px; height: 36px; flex-shrink: 0; border-radius: 2px; color: hsl(var(--muted-foreground)); transition: background-color 70ms linear, color 70ms linear; }
   .icon-button:hover:not(:disabled) { background: hsl(var(--secondary)); color: hsl(var(--foreground)); }
@@ -438,17 +449,27 @@
   .window { box-shadow: 0 0 0 1px hsl(var(--foreground) / 0.9), 0 24px 70px -12px hsl(0 0% 0% / 0.35); }
   .dark .window { box-shadow: 0 0 0 1px hsl(60 2% 34%), 0 24px 70px -12px hsl(0 0% 0% / 0.8); }
   .pop-in { animation: pop-in 90ms cubic-bezier(0.2, 0.9, 0.3, 1); }
+  /* A wait worth mentioning. Quick loads finish before the words appear. */
+  .late { animation: late 200ms 250ms backwards; }
+
   .rise-in { animation: rise-in 120ms cubic-bezier(0.2, 0.9, 0.3, 1); }
   .slide-in { animation: slide-in 120ms cubic-bezier(0.2, 0.9, 0.3, 1); }
 
-  /* Photographs are printed as a negative in the dark theme. */
-  .dark .negative { filter: invert(1); }
-  .horizon { mix-blend-mode: multiply; mask-image: linear-gradient(to bottom, transparent 0%, hsl(0 0% 0%) 45%); }
-  .dark .horizon { filter: invert(1); mix-blend-mode: screen; }
-
-  /* White in difference mode: black on the sky, white across the bird. */
-  .cut { color: #fff; mix-blend-mode: difference; }
-  .glide { animation: glide 1100ms cubic-bezier(0.16, 1, 0.3, 1); }
+  /* Painted with a picture that lies exactly over the photograph: the letters
+     are light on the night and dark where they cross the dog. */
+  .headline { color: transparent; background: hsl(var(--foreground)) right top / cover no-repeat; background-clip: text; animation: unroll 700ms cubic-bezier(0.3, 0, 0.2, 1) backwards; }
+  /* The first screen scrolls away in layers. The browser ties them to the
+     scroll itself, so they stay smooth while the page is busy. */
+  @supports (animation-timeline: view()) {
+    /* Without the second part Firefox takes the lag for a jump and scrolls after it. */
+    .layers { view-timeline: --layers; overflow-anchor: none; }
+    .layer { animation: lag 1ms linear both; animation-timeline: --layers; animation-range: exit-crossing; }
+    .headline { animation: unroll 700ms cubic-bezier(0.3, 0, 0.2, 1) backwards, lag 1ms linear both; animation-timeline: auto, --layers; animation-range: normal, exit-crossing; }
+    /* Repaints the letters on every step, so only where they have a picture. */
+    @variant wide {
+      .headline { animation: unroll 700ms cubic-bezier(0.3, 0, 0.2, 1) backwards, lag 1ms linear both, ink 1ms linear both; animation-timeline: auto, --layers, --layers; animation-range: normal, exit-crossing, exit-crossing; }
+    }
+  }
 
   [cmdk-item] { position: relative; display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 20px; }
   [cmdk-item][data-selected='true'] { --muted-foreground: 60 2% 68%; background: hsl(var(--foreground)); color: hsl(var(--background)); }
@@ -457,9 +478,13 @@
 }
 
 @keyframes pop-in { from { opacity: 0; transform: translateY(-4px); } }
+@keyframes late { from { opacity: 0; } }
 @keyframes rise-in { from { opacity: 0; transform: translateY(8px); } }
 @keyframes slide-in { from { opacity: 0; transform: translateX(-16px); } }
-@keyframes glide { from { transform: translate3d(-14%, 9%, 0) scale(1.12); } }
+@keyframes unroll { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0); } }
+@keyframes lag { to { translate: 0 var(--lag); opacity: var(--dim, 1); } }
+/* Keeps the letters' picture over the photograph while both move. */
+@keyframes ink { to { background-position-y: calc(var(--photo) - var(--lag)); } }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
@@ -487,14 +512,15 @@
   --ring: 21 98% 73%;
   --cursor: #42332c;
 }
+.night, .dark .night { --background: 0 0% 9.02%; --foreground: 44 18% 94%; --muted-foreground: 40 4% 70%; --border: 0 0% 22%; }
 [data-spacing] .ink { --background: 202 9% 16%; --muted-foreground: 190 6% 78%; --secondary: 200 7% 24%; }
 [data-spacing] [role=tablist] .display {font-stretch:105%; font-weight:550;font-size:1rem;letter-spacing:-.01em}
 [data-spacing] [role=tab][aria-selected=true] {font-weight:720;box-shadow:inset 0 -2px hsl(var(--unread))}
 [data-spacing] [role=tablist] span, [data-spacing] [role=tablist] small { align-self:center; padding:0; font-size:.8125rem; font-weight:500; }
 [data-spacing] .mail-row {cursor:pointer}
-[data-spacing=Relaxed] .mail-row {font-size:15px; height:76px; row-gap:4px}
+[data-spacing=Relaxed] :is(.mail-row, .mail-wait) {font-size:15px; height:76px; row-gap:4px}
 @media(min-width:768px) {
-  [data-spacing=Relaxed] .mail-row {height:44px}
+  [data-spacing=Relaxed] :is(.mail-row, .mail-wait) {height:44px}
 }
 .mail-current {background-color:var(--cursor);box-shadow:inset 3px 0 hsl(var(--unread))}
 [data-previews=Hide] .mail-preview {display:none}
@@ -520,10 +546,6 @@
   .mail-row:is(.mail-current,:hover) .mail-tools > :first-child svg {display:none}
 }
 
-/* This trial offers email-based account setup, not Google account linking. */
-.cl-signIn-root .cl-socialButtons, .cl-signUp-root .cl-socialButtons,
-.cl-signIn-root .cl-dividerRow, .cl-signUp-root .cl-dividerRow {display:none}
-
 /* Keep pale orange behind dark text, never as text against paper. */
 .btn.trial-action { background:#ffab7a; color:#242322; box-shadow:inset 0 0 0 1px #242322; }
 .btn.trial-action:hover:not(:disabled) { background:#ff985e; color:#242322; }
@@ -539,46 +561,12 @@
 .dark [data-accent="Blue"] { --unread: 211 92% 76%; --cursor: #26384e; }
 .dark [data-accent="Violet"] { --unread: 260 92% 81%; --cursor: #39314c; }
 
-/* Keep the cover tied to the landing page's own scroll container. */
-@media (prefers-reduced-motion: no-preference) {
-  @supports (animation-timeline: scroll()) and (animation-range: 0px 100dvh) {
-    .welcome-scroll { scroll-timeline: --welcome block; }
-    .cover-art {
-      animation: cover-drift auto linear both;
-      animation-timeline: --welcome;
-      animation-range: 0px 100dvh;
-    }
-    @keyframes cover-drift {
-      from { transform: translateY(0); }
-      to { transform: translateY(22dvh); }
-    }
-  }
+/* Google's own rules for its button, a quarter larger:
+   developers.google.com/identity/branding-guidelines */
+.google {
+  display:flex; align-items:center; justify-content:center; gap:12.5px;
+  min-height:50px; padding:0 15px; border-radius:5px;
+  background:#fff; color:#1f1f1f; box-shadow:inset 0 0 0 1px #747775;
+  font:500 17.5px/25px 'Google Sans', Archivo, sans-serif;
 }
-
-/* Account forms sit directly on the page, without a second logo or card. */
-.access .cl-cardBox, .access .cl-card, .access .cl-footer {
-  width: 100%; border: none; border-radius: 0; box-shadow: none; padding: 0; background: transparent;
-}
-.access .cl-cardBox { overflow:visible; }
-.access .cl-formFieldInput { border-inline-start-style:solid; }
-.access .cl-logoBox { display:none; }
-.access .cl-header { align-items:flex-start; text-align:left; gap:12px; }
-.access .cl-headerTitle {
-  font-family:var(--app-font-display); font-stretch:125%; font-weight:800;
-  font-size:clamp(30px, 4vw, 39px); letter-spacing:-.045em; line-height:1.08; text-align:left;
-}
-.access .cl-headerSubtitle {font-size:16px; line-height:1.5; text-align:left;}
-.access .cl-formFieldLabel {font-size:14px; font-weight:600;}
-.access .cl-formFieldInput, .access .cl-formButtonPrimary {
-  min-height:50px; border-radius:3px; font-size:16px; box-shadow:none;
-}
-.access .cl-formFieldInput {background:white; border:1px solid #aaa8a4; padding-inline:14px;}
-.access .cl-formFieldInput:focus {border-color:#242322;outline:2px solid #ffab7a;outline-offset:1px;}
-.access .cl-formButtonPrimary {
-  background:#ffab7a; border:1px solid #242322; color:#242322; font-weight:650; cursor:pointer;
-}
-.access .cl-formButtonPrimary::after {display:none;}
-.access .cl-formButtonPrimary:hover:not(:disabled) {background:#ff985e;}
-.access .cl-footerAction {justify-content:flex-start; padding:24px 0;}
-.access .cl-footerActionText, .access .cl-footerActionLink {font-size:14px;}
-.access .cl-footerActionLink {color:#242322; text-decoration:underline; text-underline-offset:3px;}
+.google:hover { background:#eee; }

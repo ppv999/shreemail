@@ -5,6 +5,111 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+export interface Account {
+  email: string;
+  name: string;
+  /** When this person first signed in */
+  joined: string;
+  /** May open the admin page */
+  admin: boolean;
+}
+
+export interface TimeSpent {
+  /**
+     * @minimum 0
+     * @maximum 600
+     */
+  seconds: number;
+}
+
+export interface SignOut {
+  /** On every device and not only on this one */
+  everywhere: boolean;
+}
+
+export interface AdminPerson {
+  id: string;
+  email: string;
+  name: string;
+  joined: string;
+  /** Last use of the app */
+  seen: string;
+  visits: number;
+  /** Time spent in total */
+  seconds: number;
+  /** Seconds spent in the last seven days */
+  recent: number;
+}
+
+export interface AdminVisit {
+  id: number;
+  email: string;
+  name: string;
+  began: string;
+  seconds: number;
+}
+
+export interface AdminReport {
+  /** Everybody with an account */
+  people: number;
+  /** New in the last seven days */
+  joined: number;
+  /** Used the app in the last seven days */
+  active: number;
+  /** Time everybody together spent in the last seven days */
+  seconds: number;
+  list: AdminPerson[];
+  visits: AdminVisit[];
+}
+
+export type GmailStateAccess = typeof GmailStateAccess[keyof typeof GmailStateAccess];
+
+
+export const GmailStateAccess = {
+  readonly: 'readonly',
+  modify: 'modify',
+} as const;
+
+export interface GmailState {
+  /** The app is set up with Google */
+  available: boolean;
+  linked: boolean;
+  address?: string;
+  access?: GmailStateAccess;
+  /** Lets this browser use Gmail for up to an hour */
+  token?: string;
+  /** How long the token still works */
+  seconds?: number;
+  /** Google's page for starting a link */
+  url?: string;
+  /** Google confirmed that access has ended */
+  revoked?: boolean;
+  /** Somebody else here has linked this address too, so Google was not asked to end access */
+  shared?: boolean;
+}
+
+export type GmailChangeAction = typeof GmailChangeAction[keyof typeof GmailChangeAction];
+
+
+export const GmailChangeAction = {
+  start: 'start',
+  renew: 'renew',
+  unlink: 'unlink',
+} as const;
+
+export type GmailChangeAccess = typeof GmailChangeAccess[keyof typeof GmailChangeAccess];
+
+
+export const GmailChangeAccess = {
+  readonly: 'readonly',
+  modify: 'modify',
+} as const;
+
+export interface GmailChange {
+  action: GmailChangeAction;
+  access?: GmailChangeAccess;
+}
+
 export interface AssistantGrant {
   id: string;
   name: string;
@@ -99,6 +204,21 @@ export const AIStateActive = {
   none: 'none',
 } as const;
 
+export type AIModelProvider = typeof AIModelProvider[keyof typeof AIModelProvider];
+
+
+export const AIModelProvider = {
+  openai: 'openai',
+  anthropic: 'anthropic',
+} as const;
+
+export interface AIModel {
+  provider: AIModelProvider;
+  name: string;
+  /** What ShreeMail asks this model for */
+  use: string;
+}
+
 export interface AIState {
   available: boolean;
   active: AIStateActive;
@@ -106,6 +226,9 @@ export interface AIState {
   anthropic: boolean;
   responses: boolean;
   followups: boolean;
+  /** The person allowed this provider to get Gmail text on request */
+  gmail: boolean;
+  models: AIModel[];
 }
 
 export type AIConfigProvider = typeof AIConfigProvider[keyof typeof AIConfigProvider];
@@ -121,9 +244,11 @@ export type AIConfigAction = typeof AIConfigAction[keyof typeof AIConfigAction];
 
 export const AIConfigAction = {
   connect: 'connect',
+  check: 'check',
   switch: 'switch',
   disconnect: 'disconnect',
   automate: 'automate',
+  gmail: 'gmail',
 } as const;
 
 export interface AIConfig {
@@ -131,6 +256,8 @@ export interface AIConfig {
   action: AIConfigAction;
   /** @maxLength 512 */
   secret?: string;
+  /** Whether Gmail text may go to this provider on request */
+  gmail?: boolean;
   responses?: boolean;
   followups?: boolean;
 }
@@ -240,6 +367,8 @@ export interface WritingInput {
   text: string;
   /** @maxLength 1500 */
   instruction?: string;
+  /** The text comes from Gmail and not from the trial inbox */
+  gmail?: boolean;
 }
 
 export interface WritingResult {

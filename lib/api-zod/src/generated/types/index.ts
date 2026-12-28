@@ -6,9 +6,15 @@
  * OpenAPI spec version: 0.1.0
  */
 
+export * from './account';
+export * from './adminPerson';
+export * from './adminReport';
+export * from './adminVisit';
 export * from './aIConfig';
 export * from './aIConfigAction';
 export * from './aIConfigProvider';
+export * from './aIModel';
+export * from './aIModelProvider';
 export * from './aIState';
 export * from './aIStateActive';
 export * from './assistantChange';
@@ -32,6 +38,11 @@ export * from './emailUpdateFolder';
 export * from './getMailPageCategory';
 export * from './getMailPageParams';
 export * from './getMailPageView';
+export * from './gmailChange';
+export * from './gmailChangeAccess';
+export * from './gmailChangeAction';
+export * from './gmailState';
+export * from './gmailStateAccess';
 export * from './healthStatus';
 export * from './listEmailsCategory';
 export * from './listEmailsFormat';
@@ -43,6 +54,8 @@ export * from './mailPage';
 export * from './mailProfile';
 export * from './personalSnippet';
 export * from './readerOptions';
+export * from './signOut';
+export * from './timeSpent';
 export * from './writingInput';
 export * from './writingInputMode';
 export * from './writingResult';

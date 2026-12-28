@@ -1,7 +1,6 @@
 import { useRowWindow } from "@/hooks/use-row-window";
-import { useEffect, Fragment, memo, useCallback, useLayoutEffect } from "react";
+import { useEffect, Fragment, memo, useRef, useState } from "react";
 import { format, isYesterday } from "date-fns";
-import { useRef } from "react";
 import { Check, Clock, Star, type LucideIcon } from "lucide-react";
 import type { Email } from "@workspace/api-client-react";
 import {
@@ -44,7 +43,9 @@ interface Props {
   onRetry: () => void;
 }
 
-export function MessageList({
+const received = (email: Email) => email.receivedAt;
+
+export const MessageList = memo(function MessageList({
   loadMore,
   anticipate,
   view,
@@ -68,22 +69,13 @@ export function MessageList({
     emails,
     index,
     !searching && view !== "snoozed",
+    received,
+    isReturned,
   );
   useEffect(() => {
     if (range.end === emails.length || index >= emails.length - 12)
       loadMore?.();
   }, [range.end, emails.length, index, loadMore]);
-  // Stable row callbacks allow React to skip every unaffected row.
-  const actions = useRef({ onOpen, onSelect, onAction });
-  useLayoutEffect(() => {
-    actions.current = { onOpen, onSelect, onAction };
-  });
-  const open = useCallback((e: Email) => actions.current.onOpen(e), []);
-  const select = useCallback((e: Email) => actions.current.onSelect(e), []);
-  const act = useCallback(
-    (a: ActionId, e: Email) => actions.current.onAction(a, e),
-    [],
-  );
   // Lines up with the header text, past the unread gutter.
   const message = "max-w-[56ch] pl-[52px] pr-6 pt-3 md:pl-[64px]";
 
@@ -109,7 +101,7 @@ export function MessageList({
           {[58, 74, 49, 66, 81, 55, 70, 46].map((w, i) => (
             <div
               key={i}
-              className="flex h-[68px] items-center md:h-9 pl-[52px] pr-7 md:pl-[64px]"
+              className="mail-wait flex h-[68px] items-center pl-[52px] pr-7 md:h-9 md:pl-[64px]"
             >
               <div className="w-[120px] shrink-0 md:w-[228px]">
                 <div className="h-2 bg-secondary" style={{ width: `${w}%` }} />
@@ -163,9 +155,9 @@ export function MessageList({
                   checked={selected.has(email.id)}
                   place={searching ? placeOf(email) : null}
                   anticipate={anticipate}
-                  onSelect={select}
-                  onOpen={open}
-                  onAction={act}
+                  onSelect={onSelect}
+                  onOpen={onOpen}
+                  onAction={onAction}
                 />
               </Fragment>
             );
@@ -180,7 +172,7 @@ export function MessageList({
       )}
     </div>
   );
-}
+});
 
 const Row = memo(function Row({
   height,
@@ -203,6 +195,9 @@ const Row = memo(function Row({
   onOpen: (email: Email) => void;
   onAction: (action: ActionId, email: Email) => void;
 }) {
+  // The buttons are only there for the row being pointed at or read. Building
+  // them for every row was most of the work of scrolling.
+  const [pointed, setPointed] = useState(false);
   const quick = (
     action: ActionId,
     Icon: LucideIcon,
@@ -237,8 +232,14 @@ const Row = memo(function Row({
       role="option"
       aria-selected={checked}
       data-current={current}
-      onPointerEnter={() => anticipate(email)}
-      onPointerLeave={() => anticipate()}
+      onPointerEnter={() => {
+        setPointed(true);
+        anticipate(email);
+      }}
+      onPointerLeave={() => {
+        setPointed(false);
+        anticipate();
+      }}
       data-row
       style={{ height }}
       data-testid={`row-email-${email.id}`}
@@ -262,33 +263,35 @@ const Row = memo(function Row({
           </span>
         </span>
       )}
-      <button
-        title={checked ? "Deselect (X)" : "Select (X)"}
-        type="button"
-        tabIndex={-1}
-        aria-label={checked ? "Deselect" : "Select"}
-        aria-pressed={checked}
-        data-testid={`button-row-select-${email.id}`}
-        onClick={(e) => {
-          e.stopPropagation();
-          onSelect(email);
-        }}
-        className={cn(
-          "absolute left-[18px] top-2 size-8 md:left-[30px] place-items-center md:top-1/2 md:-translate-y-1/2",
-          checked ? "grid" : "hidden md:group-hover:grid",
-        )}
-      >
-        <span
+      {(checked || pointed) && (
+        <button
+          title={checked ? "Deselect (X)" : "Select (X)"}
+          type="button"
+          tabIndex={-1}
+          aria-label={checked ? "Deselect" : "Select"}
+          aria-pressed={checked}
+          data-testid={`button-row-select-${email.id}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            onSelect(email);
+          }}
           className={cn(
-            "grid size-4 place-items-center rounded-[2px] border",
-            checked
-              ? "border-primary bg-primary text-primary-foreground"
-              : "border-input",
+            "absolute left-[18px] top-2 size-8 md:left-[30px] place-items-center md:top-1/2 md:-translate-y-1/2",
+            checked ? "grid" : "hidden md:group-hover:grid",
           )}
         >
-          {checked && <Check className="size-3" strokeWidth={3} />}
-        </span>
-      </button>
+          <span
+            className={cn(
+              "grid size-4 place-items-center rounded-[2px] border",
+              checked
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-input",
+            )}
+          >
+            {checked && <Check className="size-3" strokeWidth={3} />}
+          </span>
+        </button>
+      )}
 
       <span
         className={cn("truncate", email.read ? "font-medium" : "font-bold")}
@@ -322,11 +325,13 @@ const Row = memo(function Row({
               : listTime(email.receivedAt)}
           </span>
         </div>
-        <div className="row-actions -mr-2 hidden md:group-hover:flex md:group-focus-within:flex">
-          {can("done", email) && quick("done", Check, "Done", "E")}
-          {can("snooze", email) && quick("snooze", Clock, "Remind me", "H")}
-          {quick("star", Star, email.starred ? "Remove star" : "Star", "S")}
-        </div>
+        {(current || pointed) && (
+          <div className="row-actions -mr-2 hidden md:group-hover:flex md:group-focus-within:flex">
+            {can("done", email) && quick("done", Check, "Done", "E")}
+            {can("snooze", email) && quick("snooze", Clock, "Remind me", "H")}
+            {quick("star", Star, email.starred ? "Remove star" : "Star", "S")}
+          </div>
+        )}
       </div>
     </div>
   );

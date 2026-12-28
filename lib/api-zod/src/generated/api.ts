@@ -340,13 +340,117 @@ export const AssistantConsentResponse = zod.object({
 })
 
 
+/**
+ * @summary Who is signed in
+ */
+export const GetAccountResponse = zod.object({
+  "email": zod.string(),
+  "name": zod.string(),
+  "joined": zod.string().describe('When this person first signed in'),
+  "admin": zod.boolean().describe('May open the admin page')
+})
+
+
+/**
+ * @summary Remove the signed-in person and everything stored about them
+ */
+export const DeleteAccountResponse = zod.void()
+
+
+/**
+ * @summary Count time spent in the app since the last call
+ */
+export const addTimeBodySecondsMin = 0;
+export const addTimeBodySecondsMax = 600;
+
+
+
+export const AddTimeBody = zod.object({
+  "seconds": zod.int().min(addTimeBodySecondsMin).max(addTimeBodySecondsMax)
+})
+
+export const AddTimeResponse = zod.void()
+
+
+export const SignOutBody = zod.object({
+  "everywhere": zod.boolean().describe('On every device and not only on this one')
+})
+
+export const SignOutResponse = zod.void()
+
+
+/**
+ * @summary Who uses the app and for how long. Only for the app's admins.
+ */
+export const GetAdminResponse = zod.object({
+  "people": zod.int().describe('Everybody with an account'),
+  "joined": zod.int().describe('New in the last seven days'),
+  "active": zod.int().describe('Used the app in the last seven days'),
+  "seconds": zod.int().describe('Time everybody together spent in the last seven days'),
+  "list": zod.array(zod.object({
+  "id": zod.string(),
+  "email": zod.string(),
+  "name": zod.string(),
+  "joined": zod.string(),
+  "seen": zod.string().describe('Last use of the app'),
+  "visits": zod.int(),
+  "seconds": zod.int().describe('Time spent in total'),
+  "recent": zod.int().describe('Seconds spent in the last seven days')
+})),
+  "visits": zod.array(zod.object({
+  "id": zod.int(),
+  "email": zod.string(),
+  "name": zod.string(),
+  "began": zod.string(),
+  "seconds": zod.int()
+}))
+})
+
+
+export const GetGmailResponse = zod.object({
+  "available": zod.boolean().describe('The app is set up with Google'),
+  "linked": zod.boolean(),
+  "address": zod.string().optional(),
+  "access": zod.enum(['readonly', 'modify']).optional(),
+  "token": zod.string().optional().describe('Lets this browser use Gmail for up to an hour'),
+  "seconds": zod.int().optional().describe('How long the token still works'),
+  "url": zod.string().optional().describe('Google\'s page for starting a link'),
+  "revoked": zod.boolean().optional().describe('Google confirmed that access has ended'),
+  "shared": zod.boolean().optional().describe('Somebody else here has linked this address too, so Google was not asked to end access')
+})
+
+
+export const ChangeGmailBody = zod.object({
+  "action": zod.enum(['start', 'renew', 'unlink']),
+  "access": zod.enum(['readonly', 'modify']).optional()
+})
+
+export const ChangeGmailResponse = zod.object({
+  "available": zod.boolean().describe('The app is set up with Google'),
+  "linked": zod.boolean(),
+  "address": zod.string().optional(),
+  "access": zod.enum(['readonly', 'modify']).optional(),
+  "token": zod.string().optional().describe('Lets this browser use Gmail for up to an hour'),
+  "seconds": zod.int().optional().describe('How long the token still works'),
+  "url": zod.string().optional().describe('Google\'s page for starting a link'),
+  "revoked": zod.boolean().optional().describe('Google confirmed that access has ended'),
+  "shared": zod.boolean().optional().describe('Somebody else here has linked this address too, so Google was not asked to end access')
+})
+
+
 export const GetAISettingsResponse = zod.object({
   "available": zod.boolean(),
   "active": zod.enum(['openai', 'anthropic', 'none']),
   "openai": zod.boolean(),
   "anthropic": zod.boolean(),
   "responses": zod.boolean(),
-  "followups": zod.boolean()
+  "followups": zod.boolean(),
+  "gmail": zod.boolean().describe('The person allowed this provider to get Gmail text on request'),
+  "models": zod.array(zod.object({
+  "provider": zod.enum(['openai', 'anthropic']),
+  "name": zod.string(),
+  "use": zod.string().describe('What ShreeMail asks this model for')
+}))
 })
 
 
@@ -356,8 +460,9 @@ export const configureAIBodySecretMax = 512;
 
 export const ConfigureAIBody = zod.object({
   "provider": zod.enum(['openai', 'anthropic']),
-  "action": zod.enum(['connect', 'switch', 'disconnect', 'automate']),
+  "action": zod.enum(['connect', 'check', 'switch', 'disconnect', 'automate', 'gmail']),
   "secret": zod.string().max(configureAIBodySecretMax).optional(),
+  "gmail": zod.boolean().optional().describe('Whether Gmail text may go to this provider on request'),
   "responses": zod.boolean().optional(),
   "followups": zod.boolean().optional()
 })
@@ -368,7 +473,13 @@ export const ConfigureAIResponse = zod.object({
   "openai": zod.boolean(),
   "anthropic": zod.boolean(),
   "responses": zod.boolean(),
-  "followups": zod.boolean()
+  "followups": zod.boolean(),
+  "gmail": zod.boolean().describe('The person allowed this provider to get Gmail text on request'),
+  "models": zod.array(zod.object({
+  "provider": zod.enum(['openai', 'anthropic']),
+  "name": zod.string(),
+  "use": zod.string().describe('What ShreeMail asks this model for')
+}))
 })
 
 
@@ -528,7 +639,8 @@ export const assistMailBodyInstructionMax = 1500;
 export const AssistMailBody = zod.object({
   "mode": zod.enum(['summary', 'write', 'ask', 'replies']),
   "text": zod.string().max(assistMailBodyTextMax),
-  "instruction": zod.string().max(assistMailBodyInstructionMax).optional()
+  "instruction": zod.string().max(assistMailBodyInstructionMax).optional(),
+  "gmail": zod.boolean().optional().describe('The text comes from Gmail and not from the trial inbox')
 })
 
 export const AssistMailResponse = zod.object({

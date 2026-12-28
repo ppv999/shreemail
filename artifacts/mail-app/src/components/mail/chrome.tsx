@@ -1,8 +1,7 @@
 import { modifier } from "@/lib/shortcut-key";
-import { publicClientId } from "@/gmail/authorization";
 import { ReadingSettings } from "./reading-settings";
 import { Link } from "wouter";
-import type { KeyboardEvent, ReactNode, RefObject } from "react";
+import { memo, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   ArrowLeft,
@@ -74,7 +73,7 @@ function IconButton({
   );
 }
 
-export function Rail({
+export const Rail = memo(function Rail({
   onInbox,
   onPalette,
   onSettings,
@@ -96,13 +95,13 @@ export function Rail({
     >
       <Tip label="Inbox" keys={["G", "I"]}>
         <button
-          aria-label="Swift Mail inbox"
+          aria-label="ShreeMail inbox"
           data-testid="button-mail"
           className="flex items-center gap-2 text-foreground transition-opacity hover:opacity-80"
           onClick={onInbox}
         >
-          <Mark className="h-5 w-7 md:h-6 md:w-8" />
-          <span className="display text-[16px] md:text-[18px]">Swift Mail</span>
+          <Mark className="size-7 md:size-8" />
+          <span className="display text-[16px] md:text-[18px]">ShreeMail</span>
         </button>
       </Tip>
       <span className="ml-2 mr-auto border-l border-current/30 pl-3 text-[12px] text-muted-foreground md:ml-4 md:pl-4 md:text-[13px]">
@@ -142,7 +141,7 @@ export function Rail({
       </Tip>
     </aside>
   );
-}
+});
 
 function Bar({ lead, children }: { lead: ReactNode; children: ReactNode }) {
   return (
@@ -155,7 +154,7 @@ function Bar({ lead, children }: { lead: ReactNode; children: ReactNode }) {
   );
 }
 
-export function ListHeader({
+export const ListHeader = memo(function ListHeader({
   vip,
   onVip,
   onView,
@@ -284,7 +283,7 @@ export function ListHeader({
       />
     </Bar>
   );
-}
+});
 
 export function SelectionHeader({
   emails,
@@ -415,6 +414,7 @@ export function SearchHeader({
 
 export function Drawer({
   account,
+  gmail,
   settings = false,
   view,
   summary,
@@ -429,6 +429,8 @@ export function Drawer({
   summary?: MailboxSummary;
   settings?: boolean;
   account?: ReactNode;
+  /** The name of the way to Gmail. Left out in the public demo. */
+  gmail?: string;
   theme: Theme;
   onTheme: (theme: Theme) => void;
   onView: (view: View) => void;
@@ -592,10 +594,10 @@ export function Drawer({
             <Link href="/notices" className={row}>
               Trial terms and privacy
             </Link>
-            {publicClientId() && (
+            {gmail && (
               <Link href="/gmail" data-testid="link-add-gmail" className={row}>
                 <Mail size={18} strokeWidth={1.8} />
-                Add Gmail
+                {gmail}
               </Link>
             )}
             <button

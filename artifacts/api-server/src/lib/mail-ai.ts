@@ -8,7 +8,7 @@ import {
 import { and, eq, ne, sql, desc, getTableColumns } from "drizzle-orm";
 import { AssistMailBody, GetEmailResponse } from "@workspace/api-zod";
 import { z } from "zod";
-import { model, settings, MailError } from "./provider";
+import { model, settings, using, MailError } from "./provider";
 import { reserve } from "./quota";
 
 function json(raw: string) {
@@ -29,42 +29,65 @@ const answer = z.object({
 const choices = z.object({
   choices: z.array(z.string().trim().min(1).max(500)).min(1).max(3),
 });
+/**
+ * The part of a mail that says something. Web addresses lose all but their
+ * site, since the rest is long, costs the person money and often names them.
+ */
+const gist = (text: string) =>
+  text
+    .replace(
+      /\b((?:https?:\/\/|www\.)[^\s/?#<>"')\]]+)[/?#][^\s<>"')\]]+/gi,
+      "$1/…",
+    )
+    .replace(/[^\S\n]+/g, " ")
+    .replace(/ ?\n(?: ?\n)+ ?/g, "\n\n")
+    .trim()
+    .slice(0, 14000);
 export async function assist(owner: string, input: unknown) {
-  const { mode, text, instruction } = AssistMailBody.parse(input);
+  const { mode, text, instruction, gmail } = AssistMailBody.parse(input);
   if (!text.trim() || (mode === "write" && !instruction?.trim()))
     throw new MailError(400, "Enter a request.");
-  const run = await model(owner);
+  if (gmail && mode === "ask")
+    throw new MailError(400, "Questions work in the trial inbox only.");
+  const run = await model(owner, { gmail });
   if (mode === "summary")
     return {
       text: await run(
+        "read",
         "Summarize the message briefly with decisions, deadlines and actions. Use the language of the mail.",
-        { mail: text },
+        { mail: gist(text) },
       ),
     };
   if (mode === "write")
     return {
       text: await run(
+        "write",
         "Write or edit the plain text email body according to instruction. If editOnly exists return only its replacement. Never include subject, quotation or explanation.",
         { instruction, context: text },
       ),
     };
   if (mode === "replies") {
-    const [row] = await db
-      .select()
-      .from(t)
-      .where(
-        and(
-          eq(t.ownerId, owner),
-          eq(t.id, z.coerce.number().int().positive().parse(text)),
-          ne(t.folder, "trash"),
-        ),
-      );
+    // A trial message is named by its number. Gmail is not kept here, so its
+    // text comes along.
+    const [row] = gmail
+      ? [{ subject: undefined, body: text }]
+      : await db
+          .select()
+          .from(t)
+          .where(
+            and(
+              eq(t.ownerId, owner),
+              eq(t.id, z.coerce.number().int().positive().parse(text)),
+              ne(t.folder, "trash"),
+            ),
+          );
     if (!row) throw new MailError(404, "Message unavailable.");
     const result = choices.safeParse(
       json(
         await run(
+          "read",
           'Suggest three different short replies for review in the language of this mail. JSON only: {"choices":["..."]}',
-          { subject: row.subject, body: row.body.slice(0, 14000) },
+          { subject: row.subject, body: gist(row.body) },
         ),
       ),
     );
@@ -140,6 +163,7 @@ export async function assist(owner: string, input: unknown) {
   const result = answer.safeParse(
     json(
       await run(
+        "read",
         'Answer the question concisely using only evidence from messages. JSON only: {"answer":"...","sources":[numeric message ids supporting answer]}. If uncertain or unsupported use empty sources. No inline links or references.',
         { question, messages },
       ),
@@ -163,7 +187,7 @@ export async function assist(owner: string, input: unknown) {
 export async function automatic(owner: string) {
   const prefs = await settings(owner);
   const empty = { text: "" };
-  if (!prefs?.active || !(prefs.responses || prefs.followups)) return empty;
+  if (!using(prefs) || !(prefs?.responses || prefs?.followups)) return empty;
   const eligible = sql`${t.ownerId}=${owner} and ${t.receivedAt}>now()-interval '14 days' and
  ((${prefs.responses} and ${t.folder}='inbox' and ${t.category}='important' and ${t.snoozedUntil} is null and ${t.fromEmail} !~* 'no-?reply') or
  (${prefs.followups} and ${t.folder}='sent' and ${t.receivedAt}<now()-interval '48 hours'))
@@ -181,7 +205,7 @@ export async function automatic(owner: string) {
     .orderBy(desc(t.receivedAt))
     .limit(1);
   if (!mail) return empty;
-  const run = await model(owner, prefs);
+  const run = await model(owner, { expected: prefs });
   if (!(await reserve("auto:" + owner, 3, 86400))) return empty;
   const [claim] = await db
     .insert(draftAttempts)
@@ -191,6 +215,7 @@ export async function automatic(owner: string) {
   if (!claim) return empty;
   const sent = mail.folder === "sent";
   const body = await run(
+    "write",
     (sent
       ? "Write a brief follow-up to my unanswered request."
       : "Write a concise response to this incoming request.") +

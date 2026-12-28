@@ -1,0 +1,152 @@
+<img src="docs/images/banner.jpg" alt="ShreeMail. The fast, premium inbox for your Gmail. A Labrador in a bow tie holds an envelope." width="100%">
+
+**[Open ShreeMail](https://shreemail.onrender.com)** · [Try the demo](https://shreemail.onrender.com/demo) · [Run your own](#run-your-own) · [Privacy](https://shreemail.onrender.com/notices) · [MIT license](LICENSE)
+
+ShreeMail is a web inbox for the Gmail account you already have. One key for each decision, one message on the screen, and nothing else asking for your attention.
+
+## Fast
+
+<img src="docs/images/keys.gif" alt="An inbox handled with the keyboard: next, archive, star, open, reply, send with ten seconds to undo" width="100%">
+
+- **One key, one move.** Next, archive, star and reply, without reaching for the mouse.
+- **It shows at once.** Your change is on the screen before Gmail has answered, and is taken back if Gmail refuses.
+- **The next message is ready.** ShreeMail reads a little ahead, so opening one rarely means waiting.
+- **Ten seconds to change your mind.** Every message you send can be called back.
+
+## Premium
+
+<img src="docs/images/light-dark.png" alt="The same inbox in light and in dark" width="100%">
+
+- **Quiet on purpose.** Compact rows, a proper reading typeface, no ads and no badges.
+- **Yours to set.** Light or dark, four accent colors, text size and spacing.
+
+## AI, with your own key
+
+<img src="docs/images/ai.gif" alt="A message is summarized, a reply is suggested and rewritten, and nothing is sent until you send it" width="100%">
+
+- **Bring an OpenAI or Anthropic key.** It is tested before it is saved, and stored encrypted.
+- **Only when you press.** In your Gmail, AI reads nothing by itself. It never sends or deletes mail.
+- **Easy on your budget.** A small model reads, a stronger one is used only for writing.
+- **Clear when it fails.** Used-up credit, a refused key or a blocked model: you see the reason, and where to fix it.
+
+*All mail, people and AI answers in these pictures are invented.*
+
+## Private
+
+Your mail travels between **your browser and Google**. The server keeps your account, when and how long you use the app, your AI and trial inbox settings, and an encrypted key to your Gmail. It does not keep your Gmail messages.
+
+| | Goes through the ShreeMail server | Stored there |
+|---|---|---|
+| Reading, searching, sending | No | No |
+| What you use AI for | Yes, on its way to the provider you chose | No |
+| Your Gmail link and AI key | Yes | Yes, encrypted |
+
+Pictures in mail are not loaded, because they tell the sender that you opened it. [The privacy policy](https://shreemail.onrender.com/notices) says everything in full.
+
+## Keys
+
+| Key | In your Gmail |
+|---|---|
+| <kbd>J</kbd> <kbd>K</kbd> | Next, previous |
+| <kbd>Enter</kbd> <kbd>Esc</kbd> | Open, back |
+| <kbd>E</kbd> | Archive |
+| <kbd>S</kbd> | Star |
+| <kbd>R</kbd> <kbd>C</kbd> | Reply, compose |
+| <kbd>/</kbd> | Search all your mail |
+| <kbd>Ctrl</kbd> <kbd>J</kbd> | Write with AI, while composing |
+| <kbd>Ctrl</kbd> <kbd>Enter</kbd> | Send |
+| <kbd>Ctrl</kbd> <kbd>K</kbd> | All shortcuts, or commands while composing |
+
+On a Mac, use <kbd>⌘</kbd> instead of <kbd>Ctrl</kbd>.
+
+## Two inboxes
+
+- **Your Gmail**, as shown above.
+- **A trial inbox** with sample mail. It also has reminders, an Important and Other split, a command menu, and [connected assistants](docs/assistants.md) such as Claude and ChatGPT over MCP. Nothing in it touches your Gmail, and nothing sent from it is delivered.
+
+## Not there yet
+
+- Attachments are not shown. **Open in Gmail** under each message leads to them.
+- Mail is shown as text with links, without bold, italics or pictures.
+- One message at a time, not whole conversations. No reply to all.
+- A Gmail message you are writing is not saved as a draft.
+
+## Run your own
+
+You need [Node.js 24](https://nodejs.org) and [pnpm 10](https://pnpm.io/installation), on macOS, Linux or WSL.
+
+### See it in a minute
+
+```sh
+git clone https://github.com/ppv999/shreemail.git
+cd shreemail
+pnpm install
+pnpm dev
+```
+
+Open <http://localhost:3000/demo>. No account, no database, no keys. The server beside it reports that `DATABASE_URL` is missing, and the demo does not need it.
+
+### Use it with your Gmail
+
+1. **Database.** Create an empty PostgreSQL 16 database, for example with Docker:
+
+   ```sh
+   docker run --name shreemail-db -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=shreemail -p 5432:5432 -d postgres:16
+   ```
+
+2. **Google.** Make a client as described in [Setting up Google](docs/gmail.md#setting-up-google), with the redirect address `http://localhost:3000/api/gmail/oauth/callback`.
+
+3. **Settings.** Copy the example and fill it in. `openssl rand -hex 32` makes the `MAIL_VAULT_KEY`.
+
+   ```sh
+   cp .env.example .env
+   ```
+
+4. **Start.**
+
+   ```sh
+   pnpm db:push
+   pnpm build
+   pnpm start
+   ```
+
+   Open <http://localhost:3000>.
+
+### Settings
+
+| Name | What it is |
+|---|---|
+| `PORT` | Where the server listens |
+| `MCP_PUBLIC_ORIGIN` | The one address people open, such as `https://mail.example.com`. Signing in from any other is refused |
+| `DATABASE_URL` | PostgreSQL connection |
+| `MAIL_VAULT_KEY` | 64 hexadecimal characters that seal Gmail links and AI keys. Keep it: with another one, everybody has to connect again |
+| `GMAIL_OAUTH_CLIENT_ID`, `GMAIL_OAUTH_CLIENT_SECRET` | The Google client |
+| `ADMIN_EMAILS` | Who may open `/admin`, which lists the people who use your copy |
+| `GOOGLE_SITE_VERIFICATION` | Optional. The file name Google Search Console gives you |
+
+### Put it online
+
+[`render.yaml`](render.yaml) describes the whole service for [Render](https://render.com): one web service and one small database, on paid plans. Fork this repository, set `MCP_PUBLIC_ORIGIN` in the file to your own address, and create a Blueprint from your fork. Render asks for the secrets.
+
+Until Google has verified your copy, people see a warning when they sign in, and at most 100 can link their Gmail.
+
+## How it is built
+
+| Folder | What |
+|---|---|
+| `artifacts/mail-app` | The pages: React, Vite, Tailwind CSS, TanStack Query |
+| `artifacts/api-server` | The server: Express, one process for pages, API and assistants |
+| `lib/db` | The tables: PostgreSQL with Drizzle |
+| `lib/api-spec` | The API as OpenAPI. The code in `lib/api-zod` and `lib/api-client-react` is generated from it |
+
+More in [Signing in and Gmail](docs/gmail.md), [AI](docs/ai.md) and [Assistants](docs/assistants.md). To change something, start with [CONTRIBUTING.md](CONTRIBUTING.md). To report a weakness, see [SECURITY.md](SECURITY.md).
+
+## The name
+
+ShreeMail is named after Shree, a Labrador. The dog in the pictures was generated with AI and is not her.
+
+## License
+
+The code is under the [MIT license](LICENSE). The fonts Archivo, Newsreader and Google Sans are under the SIL Open Font License, included in `artifacts/mail-app/public/fonts`.
+
+ShreeMail is an independent project. It is not made or endorsed by Google. Gmail is a trademark of Google LLC.

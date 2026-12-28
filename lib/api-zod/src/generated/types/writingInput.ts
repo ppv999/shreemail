@@ -13,4 +13,6 @@ export interface WritingInput {
   text: string;
   /** @maxLength 1500 */
   instruction?: string;
+  /** The text comes from Gmail and not from the trial inbox */
+  gmail?: boolean;
 }

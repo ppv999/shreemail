@@ -7,11 +7,12 @@ import {
   text,
   timestamp,
 } from "drizzle-orm/pg-core";
+import { person } from "./people";
 
 export const emailsTable = pgTable(
   "emails",
   {
-    ownerId: text("owner_id"), // Null only for unassigned historical sample data.
+    ownerId: person("owner_id"), // Null only for unassigned historical sample data.
     id: serial("id").primaryKey(),
     folder: text("folder", { enum: ["inbox", "sent", "done", "trash"] })
       .notNull()

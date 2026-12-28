@@ -26,13 +26,12 @@ const scopes = [
   "offline_access",
 ];
 // Never derive an issuer from an arbitrary Host or forwarded header.
-const host =
+const host = process.env.MCP_PUBLIC_ORIGIN;
+const allowed =
   process.env.NODE_ENV === "production"
-    ? process.env.MCP_PUBLIC_ORIGIN
-    : process.env.REPLIT_DEV_DOMAIN
-      ? `https://${process.env.REPLIT_DEV_DOMAIN}`
-      : undefined;
-export const origin = host && /^https:\/\/[\w.-]+$/.test(host) ? host : "";
+    ? /^https:\/\/[\w.-]+$/
+    : /^(https:\/\/[\w.-]+|http:\/\/localhost(:\d+)?)$/;
+export const origin = host && allowed.test(host) ? host : "";
 export const resource = origin ? origin + "/api/mcp" : "";
 export const metadata =
   origin + "/.well-known/oauth-protected-resource/api/mcp";
@@ -149,7 +148,7 @@ export async function authenticate(token: string): Promise<Grant> {
       [hash(token), resource],
     )
   ).rows;
-  if (!g) throw new InvalidTokenError("Reconnect Swift Mail.");
+  if (!g) throw new InvalidTokenError("Reconnect ShreeMail.");
   return g;
 }
 const provider: OAuthServerProvider = {
@@ -321,7 +320,7 @@ oauth.use(
 oauth.get([discovery, discovery + "/api/mcp"], (_, res) =>
   res.json({
     resource,
-    resource_name: "Swift Mail trial",
+    resource_name: "ShreeMail trial",
     authorization_servers: [origin],
     scopes_supported: scopes,
     bearer_methods_supported: ["header"],

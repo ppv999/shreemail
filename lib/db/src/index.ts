@@ -11,6 +11,11 @@ if (!process.env.DATABASE_URL) {
 }
 
 export const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+// The pool replaces a connection the database drops. Without a listener, that
+// drop would end the whole process.
+pool.on("error", (err) =>
+  console.warn("Database connection lost:", err.message),
+);
 export const db = drizzle(pool, { schema });
 
 export * from "./schema";

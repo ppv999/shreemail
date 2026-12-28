@@ -1,15 +1,24 @@
-import { createContext, useContext, useEffect, useState } from "react";
 import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import {
+  assistMail,
   configureAI,
   discardDraft,
   generateAutomaticDraft,
-  useAssistMail,
   useGetAISettings,
   useListDrafts,
   type AIConfig,
   type AIState,
   type MailDraft,
   type Email,
+  type WritingInput,
+  type WritingResult,
 } from "@workspace/api-client-react";
 import { Window } from "./overlays";
 import { X } from "lucide-react";
@@ -21,15 +30,87 @@ const names = {
 };
 const titles = { ai: "Settings · AI", ask: "Ask Inbox", drafts: "Drafts" };
 export const Personal = createContext<{
+  /** Whose AI this is. What it answered is kept for nobody else. */
+  owner: string;
   setup: () => void;
-  reply: (email: Email, text: string) => void;
+  reply?: (email: Email, text: string) => void;
   state?: AIState;
+  /**
+   * In Gmail only: whether AI may have this text. Asks the person for a key and
+   * for their agreement first, where one is missing, unless what they pressed
+   * is not wanted any more.
+   */
+  allow?: (wanted: () => boolean) => Promise<boolean>;
 } | null>(null);
+type Failure = {
+  data?: { error?: string; fix?: { text: string; href: string } };
+} | null;
 export function problem(e: unknown) {
+  return (e as Failure)?.data?.error || "Request failed. Please try again.";
+}
+/** What went wrong, with the page where the person can put it right. */
+export function Trouble({ error }: { error: unknown }) {
+  const fix = (error as Failure)?.data?.fix;
   return (
-    (e as { data?: { error?: string } })?.data?.error ||
-    "Request failed. Please try again."
+    <>
+      {problem(error)}
+      {fix && (
+        <>
+          {" "}
+          <a
+            className="text-link"
+            href={fix.href}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {fix.text}
+          </a>
+        </>
+      )}
+    </>
   );
+}
+/** Answers of this visit, so that nobody pays for the same one twice. */
+const kept = new Map<string, Promise<WritingResult>>();
+type Answer = { data?: WritingResult; error?: unknown; isPending: boolean };
+const nothing: Answer = { isPending: false };
+/** Asks the person's provider. An answer with a name is kept for this visit. */
+export function useAI(name?: string) {
+  const { allow, owner } = useContext(Personal) ?? {};
+  const [answer, show] = useState(nothing);
+  /** The latest request. The answer to an earlier one is not shown. */
+  const latest = useRef(0);
+  // Closing a message takes back what was pressed for it.
+  useEffect(() => () => void latest.current++, []);
+  return {
+    ...answer,
+    async ask(input: WritingInput) {
+      const mine = ++latest.current;
+      const wanted = () => mine === latest.current;
+      const tell = (now: Answer) => wanted() && show(now);
+      const place = name && `${owner} ${name}`;
+      tell({ isPending: true });
+      try {
+        let job = place ? kept.get(place) : undefined;
+        if (!job) {
+          if (allow && !(await allow(wanted))) return void tell(nothing);
+          if (!wanted()) return;
+          job = assistMail(allow ? { ...input, gmail: true } : input);
+          if (place) {
+            kept.set(place, job);
+            job.catch(() => kept.delete(place));
+          }
+        }
+        tell({ data: await job, isPending: false });
+      } catch (error) {
+        tell({ error, isPending: false });
+      }
+    },
+    clear() {
+      latest.current++;
+      show(nothing);
+    },
+  };
 }
 export function usePersonal(owner: string, say: (s: string) => void) {
   const query = useGetAISettings({
@@ -69,6 +150,67 @@ export function usePersonal(owner: string, say: (s: string) => void) {
   }, [owner, state, say]);
   return query;
 }
+/** The person's keys, and what may be sent with them. */
+export function AISettings({
+  state,
+  failed,
+  reload,
+  gmail,
+  close,
+}: {
+  state?: AIState;
+  failed: boolean;
+  /** Hears whether a key has just been tested. */
+  reload: (tested?: boolean) => Promise<unknown>;
+  /** Opened from Gmail, where the trial inbox does not matter. */
+  gmail?: boolean;
+  close: () => void;
+}) {
+  return (
+    <Panel title={titles.ai} close={close}>
+      {state ? (
+        <Settings state={state} gmail={gmail} reload={reload} />
+      ) : failed ? (
+        <button className="text-link" onClick={() => void reload()}>
+          Settings unavailable · Retry
+        </button>
+      ) : (
+        "Loading…"
+      )}
+    </Panel>
+  );
+}
+export function Panel({
+  title,
+  description = "Your own AI provider",
+  close,
+  children,
+}: {
+  title: string;
+  description?: string;
+  close: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Window
+      title={title}
+      description={description}
+      onClose={close}
+      className="relative max-w-[560px]"
+    >
+      <button
+        aria-label="Close"
+        onClick={close}
+        className="icon-button absolute right-3 top-2"
+      >
+        <X size={17} />
+      </button>
+      <div className="pane-scroll space-y-4 p-5 text-sm leading-relaxed">
+        {children}
+      </div>
+    </Window>
+  );
+}
 export function Tools({
   tool,
   close,
@@ -84,67 +226,58 @@ export function Tools({
   pending: string[];
   query: ReturnType<typeof usePersonal>;
 }) {
+  if (tool === "ai")
+    return (
+      <AISettings
+        state={query.data}
+        failed={query.isError}
+        reload={() => query.refetch()}
+        close={close}
+      />
+    );
   return (
-    <Window
+    <Panel
       title={titles[tool]}
       description="Private trial mailbox"
-      onClose={close}
-      className="relative max-w-[560px]"
+      close={close}
     >
-      <button
-        aria-label="Close"
-        onClick={close}
-        className="icon-button absolute right-3 top-2"
-      >
-        <X size={17} />
-      </button>
-      <div className="pane-scroll space-y-4 p-5 text-sm leading-relaxed">
-        {tool === "drafts" ? (
-          <DraftList edit={edit} pending={pending} />
-        ) : tool === "ask" ? (
-          <Ask open={open} />
-        ) : query.data ? (
-          <Settings
-            state={query.data}
-            reload={async () => {
-              await query.refetch();
-            }}
-          />
-        ) : query.isError ? (
-          <button className="text-link" onClick={() => query.refetch()}>
-            Settings unavailable · Retry
-          </button>
-        ) : (
-          "Loading…"
-        )}
-      </div>
-    </Window>
+      {tool === "drafts" ? (
+        <DraftList edit={edit} pending={pending} />
+      ) : (
+        <Ask open={open} />
+      )}
+    </Panel>
   );
 }
 function Settings({
   state,
+  gmail,
   reload,
 }: {
   state: AIState;
-  reload: () => Promise<void>;
+  gmail?: boolean;
+  reload: (tested?: boolean) => Promise<unknown>;
 }) {
   const [editing, set] = useState<AIConfig["provider"]>();
   const [busy, wait] = useState(false);
-  const [notice, tell] = useState("");
+  const [notice, tell] = useState<ReactNode>("");
   async function change(input: AIConfig) {
+    const tested = input.action === "connect" || input.action === "check";
     wait(true);
     tell("");
     try {
       await configureAI(input);
       set(undefined);
-      await reload();
+      await reload(tested);
       tell(
-        input.action === "connect"
-          ? "Key verified and active."
-          : "Settings updated.",
+        tested ? (
+          <Accepted state={state} provider={input.provider} />
+        ) : (
+          "Settings updated."
+        ),
       );
     } catch (e) {
-      tell(problem(e));
+      tell(<Trouble error={e} />);
     } finally {
       wait(false);
     }
@@ -153,14 +286,15 @@ function Settings({
     <>
       <h2 className="text-xl font-semibold">Your AI provider</h2>
       <p>
-        Use your own API account. Your provider bills you directly, including
-        the short connection test. Chat subscriptions don’t cover API usage.
+        AI in ShreeMail runs on your own API key. OpenAI or Anthropic bills you
+        directly for it, including two very short requests that test the key. A
+        chat subscription is not an API key.
       </p>
       <p className="text-muted-foreground">
-        Connecting authorizes sending requested trial mail, drafts, quoted text
-        and prompts to the active provider. Inbox questions include matching
-        excerpts and addresses. Keys are encrypted on the server. Gmail stays
-        separate.
+        {gmail
+          ? "Before AI may work on your Gmail messages, ShreeMail asks you separately. "
+          : "Connecting authorizes sending what you ask about in the trial inbox to the active provider: requested mail, drafts, quoted text and prompts. Questions include matching excerpts and addresses. "}
+        Keys are encrypted on the server.
       </p>
       {!state.available && (
         <p role="status" className="border-l-2 pl-3">
@@ -186,6 +320,11 @@ function Settings({
                     : "Connected"}
             </span>
           </div>
+          <p className="text-xs text-muted-foreground">
+            {asked(state, provider)
+              .map(({ name, use }) => `${name} for ${use}`)
+              .join(" · ")}
+          </p>
           <div className="flex flex-wrap gap-4">
             {state.available && (
               <button
@@ -201,6 +340,14 @@ function Settings({
             )}
             {state[provider] && (
               <>
+                {state.available && (
+                  <button
+                    className="text-link"
+                    onClick={() => change({ provider, action: "check" })}
+                  >
+                    Test key
+                  </button>
+                )}
                 {state.available && state.active !== provider && (
                   <button
                     className="text-link"
@@ -250,39 +397,101 @@ function Settings({
         disabled={busy || !state.available || state.active === "none"}
         className="space-y-3 border-t pt-4 disabled:opacity-60"
       >
-        <h3 className="font-semibold">Automatic drafts</h3>
-        {(["responses", "followups"] as const).map((key) => (
-          <label key={key} className="flex items-center gap-3">
-            <input
-              type="checkbox"
-              checked={state[key]}
-              onChange={(e) => {
-                if (state.active !== "none")
-                  void change({
-                    action: "automate",
-                    provider: state.active,
-                    responses: state.responses,
-                    followups: state.followups,
-                    [key]: e.target.checked,
-                  });
-              }}
-            />
-            {key === "responses"
-              ? "Replies to important inbox messages"
-              : "Follow-ups after 48 hours without a reply"}
-          </label>
-        ))}
+        <h3 className="font-semibold">Gmail</h3>
+        <label className="flex items-center gap-3">
+          <input
+            type="checkbox"
+            checked={state.gmail}
+            onChange={(e) => {
+              if (state.active !== "none")
+                void change({
+                  action: "gmail",
+                  provider: state.active,
+                  gmail: e.target.checked,
+                });
+            }}
+          />
+          Use AI on my Gmail messages when I ask for it
+        </label>
         <p className="text-muted-foreground">
-          While this tab is visible, send eligible subjects and message text
-          from the past 14 days to your provider. Up to three attempts daily,
-          once per message. Review in Drafts. Nothing sends automatically.
-          Changing providers or keys turns this off.
+          <Terms state={state} /> Changing providers turns this off.
         </p>
       </fieldset>
+      {!gmail && (
+        <fieldset
+          disabled={busy || !state.available || state.active === "none"}
+          className="space-y-3 border-t pt-4 disabled:opacity-60"
+        >
+          <h3 className="font-semibold">Automatic drafts</h3>
+          {(["responses", "followups"] as const).map((key) => (
+            <label key={key} className="flex items-center gap-3">
+              <input
+                type="checkbox"
+                checked={state[key]}
+                onChange={(e) => {
+                  if (state.active !== "none")
+                    void change({
+                      action: "automate",
+                      provider: state.active,
+                      responses: state.responses,
+                      followups: state.followups,
+                      [key]: e.target.checked,
+                    });
+                }}
+              />
+              {key === "responses"
+                ? "Replies to important inbox messages"
+                : "Follow-ups after 48 hours without a reply"}
+            </label>
+          ))}
+          <p className="text-muted-foreground">
+            For the trial inbox only. While this tab is visible, send eligible
+            subjects and message text from the past 14 days to the active
+            provider. Up to three attempts daily, once per message. Review in
+            Drafts. Nothing sends automatically. Changing providers or keys
+            turns this off.
+          </p>
+        </fieldset>
+      )}
       <p className="text-xs text-muted-foreground">
-        6 AI requests per minute · 30 per day, including automatic drafts.
-        Disconnect to delete a saved key.
+        6 AI requests per minute · 30 per day
+        {!gmail && ", including automatic drafts"}. Disconnect to delete a saved
+        key.
       </p>
+    </>
+  );
+}
+const asked = (state: AIState, provider: AIState["active"]) =>
+  state.models.filter((model) => model.provider === provider);
+/** A key counts only when every model ShreeMail asks has answered. */
+export function Accepted({
+  state,
+  provider,
+}: {
+  state: AIState;
+  provider: AIState["active"];
+}) {
+  return (
+    <>
+      <strong>Accepted.</strong>{" "}
+      {asked(state, provider)
+        .map(({ name }) => name)
+        .join(" and ")}{" "}
+      both answered.
+    </>
+  );
+}
+/** What happens to Gmail text, said the same way wherever it is asked. */
+export function Terms({ state }: { state: AIState }) {
+  return (
+    <>
+      For a summary or for replies, ShreeMail sends the message to{" "}
+      {state.active === "none" ? "the active provider" : names[state.active]}{" "}
+      with your own key. For help with writing, it sends your instruction, your
+      draft and the message you are answering. ShreeMail keeps no copy of the
+      text or the answer. The provider can keep them for a limited time. In
+      Gmail, AI starts only when you ask, and it never sends or deletes mail for
+      you.
     </>
   );
 }
@@ -304,7 +513,7 @@ export function useProvider() {
 }
 function Ask({ open }: { open: (e: Email) => void }) {
   const provider = useProvider();
-  const ai = useAssistMail();
+  const ai = useAI();
   const [question, set] = useState("");
   if (!provider) return <Setup />;
   return (
@@ -314,7 +523,7 @@ function Ask({ open }: { open: (e: Email) => void }) {
         onSubmit={(e) => {
           e.preventDefault();
           if (question.trim() && !ai.isPending)
-            ai.mutate({ data: { mode: "ask", text: question } });
+            ai.ask({ mode: "ask", text: question });
         }}
       >
         <input
@@ -323,7 +532,7 @@ function Ask({ open }: { open: (e: Email) => void }) {
           disabled={ai.isPending}
           onChange={(e) => {
             set(e.target.value);
-            ai.reset();
+            ai.clear();
           }}
           maxLength={1000}
           placeholder="What did we agree on for the launch?"
@@ -339,11 +548,13 @@ function Ask({ open }: { open: (e: Email) => void }) {
         excluding Trash. Check answers against the sources.
       </p>
       <p role="status" className="whitespace-pre-wrap break-words">
-        {ai.isPending
-          ? "Searching your mail…"
-          : ai.isError
-            ? problem(ai.error)
-            : ai.data?.text}
+        {ai.isPending ? (
+          "Searching your mail…"
+        ) : ai.error ? (
+          <Trouble error={ai.error} />
+        ) : (
+          ai.data?.text
+        )}
       </p>
       {ai.data?.sources?.map((e) => (
         <button
@@ -357,21 +568,28 @@ function Ask({ open }: { open: (e: Email) => void }) {
     </>
   );
 }
-export function Replies({ email }: { email: Email }) {
-  const ctx = useContext(Personal);
-  const ai = useAssistMail();
-  if (!ctx || email.folder === "trash") return null;
+export function Replies({
+  id,
+  text,
+  pick,
+  disabled,
+}: {
+  id: string;
+  /** What the server needs to know the message by. */
+  text: () => string;
+  pick: (reply: string) => void;
+  disabled?: boolean;
+}) {
+  const ai = useAI(id + " replies");
   return (
     <div className="mt-2">
       <button
         type="button"
         data-reader-ai="replies"
         className="text-link"
-        disabled={ai.isPending}
+        disabled={disabled || ai.isPending}
         onClick={() =>
-          ai.data
-            ? ai.reset()
-            : ai.mutate({ data: { mode: "replies", text: String(email.id) } })
+          ai.data ? ai.clear() : ai.ask({ mode: "replies", text: text() })
         }
       >
         {ai.isPending
@@ -380,13 +598,17 @@ export function Replies({ email }: { email: Email }) {
             ? "Hide replies"
             : "Suggest replies"}
       </button>
-      {ai.isError && <p>{problem(ai.error)}</p>}
+      {ai.error !== undefined && (
+        <p>
+          <Trouble error={ai.error} />
+        </p>
+      )}
       {ai.data?.choices?.map((text, i) => (
         <button
           key={i}
           type="button"
           className="mt-2 block w-full border-l-2 p-2 text-left hover:bg-secondary"
-          onClick={() => ctx.reply(email, text)}
+          onClick={() => pick(text)}
         >
           {text}
         </button>

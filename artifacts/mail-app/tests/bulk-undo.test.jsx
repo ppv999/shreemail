@@ -34,7 +34,7 @@ test("bulk archive rolls back one rejected message and Z restores only the two s
     },
   );
   vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(360);
-  localStorage.setItem("swift.panel", "hidden");
+  localStorage.setItem("shreemail.panel", "hidden");
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   const client = new QueryClient({
@@ -151,7 +151,7 @@ test("bulk archive rolls back one rejected message and Z restores only the two s
     act(() => root.unmount());
     host.remove();
     client.clear();
-    localStorage.removeItem("swift.panel");
+    localStorage.removeItem("shreemail.panel");
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     vi.useRealTimers();

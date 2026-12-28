@@ -1,5 +1,6 @@
+import { AllDone } from "./all-done";
 import { Summary } from "./assist";
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import {
   ArrowLeft,
   Check,
@@ -35,6 +36,10 @@ interface ReaderProps {
   vip: boolean;
   onVip: () => void;
   email: Email;
+  /** Only the start of the text is here; the rest is on its way. */
+  loading: boolean;
+  failed: boolean;
+  onRetry: () => void;
   position: number;
   total: number;
   onAction: (action: ActionId, email: Email) => void;
@@ -48,6 +53,9 @@ export function Reader({
   vip,
   onVip,
   email,
+  loading,
+  failed,
+  onRetry,
   position,
   total,
   onAction,
@@ -56,7 +64,8 @@ export function Reader({
   onOpenOther,
 }: ReaderProps) {
   const scroller = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  // Before the paint, so the next message never flashes at the old position.
+  useLayoutEffect(() => {
     if (scroller.current) scroller.current.scrollTop = 0;
   }, [email.id]);
 
@@ -178,7 +187,7 @@ export function Reader({
                 <span className="ml-2 text-[14px] text-muted-foreground">
                   {email.fromEmail}
                 </span>
-                {email.fromEmail !== "you@inklavane.example" && (
+                {email.fromEmail !== "you@shreemail.example" && (
                   <button
                     className="text-link ml-3 min-h-7 text-sm font-medium"
                     aria-pressed={vip}
@@ -224,15 +233,31 @@ export function Reader({
                 Saved to Sent. Trial messages aren’t delivered.
               </p>
             )}
-            <Summary key={"summary" + email.id} email={email} />
+            <div inert={loading}>
+              <Summary key={"summary" + email.id} email={email} />
+            </div>
             <div
-              data-testid="text-body"
+              data-testid={loading ? undefined : "text-body"}
               className="prose-mail mt-8 max-w-[66ch] select-text whitespace-pre-wrap break-words md:text-[19px]"
             >
               {email.body}
             </div>
+            {failed ? (
+              <button role="alert" className="btn mt-6" onClick={onRetry}>
+                Could not load message. Retry
+              </button>
+            ) : (
+              loading && (
+                <p
+                  role="status"
+                  className="late mt-3 text-sm text-muted-foreground"
+                >
+                  Loading full message…
+                </p>
+              )
+            )}
 
-            <div className="mt-10 max-w-[680px]">
+            <div className={cn("mt-10 max-w-[680px]", loading && "invisible")}>
               <div className="flex gap-2">
                 {(
                   [
@@ -336,35 +361,22 @@ export function ZeroState({
     (other === "other" ? summary?.otherCount : summary?.importantCount) ?? 0;
   const name = (c: Category) => (c === "important" ? "Important" : "Other");
   return (
-    <div
-      data-testid="status-inbox-zero"
-      className="relative flex min-h-0 flex-1 flex-col overflow-hidden pl-[52px] pr-6 pt-[5dvh] md:pl-16"
-    >
-      <img
-        src={`${import.meta.env.BASE_URL}images/swift-wing.jpg`}
-        alt=""
-        className="horizon absolute inset-x-0 bottom-0 h-[78%] w-full object-cover object-center"
-      />
-      <div className="relative">
-        <h2 className="display text-[42px] md:text-[clamp(52px,7vw,104px)]">
-          {left > 0 ? `${name(category)} is clear` : "Inbox zero"}
-        </h2>
-        <p className="prose-mail mt-4">
-          {left > 0
-            ? `${left} ${left === 1 ? "message is" : "messages are"} still waiting in ${name(other)}.`
-            : "Everything has been dealt with."}
-        </p>
-        {left > 0 && (
-          <button
-            type="button"
-            onClick={() => onCategory(other)}
-            data-testid="button-other-split"
-            className="btn mt-6"
-          >
-            Go to {name(other)} <Key>Tab</Key>
-          </button>
-        )}
-      </div>
-    </div>
+    <AllDone title={left > 0 ? `${name(category)} is clear.` : undefined}>
+      <p>
+        {left > 0
+          ? `${left} ${left === 1 ? "message is" : "messages are"} still waiting in ${name(other)}.`
+          : "Every message has been dealt with."}
+      </p>
+      {left > 0 && (
+        <button
+          type="button"
+          onClick={() => onCategory(other)}
+          data-testid="button-other-split"
+          className="btn"
+        >
+          Go to {name(other)} <Key>Tab</Key>
+        </button>
+      )}
+    </AllDone>
   );
 }

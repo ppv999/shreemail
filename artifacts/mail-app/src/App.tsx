@@ -1,24 +1,37 @@
-import { useAuth, UserProfile } from "@clerk/react";
-import { Accounts, Login, AccountControls } from "./account";
-import Notices from "@/pages/notices";
-import Welcome, { Demo } from "@/pages/welcome";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { getGmail } from "@workspace/api-client-react";
+import { AccountControls } from "./account";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { Provider as TooltipProvider } from "@radix-ui/react-tooltip";
 import { inboxPrefetch } from "@/hooks/use-mailbox";
-const Connect = lazy(() => import("./pages/connect"));
-const MailPage = lazy(() => import("./pages/mail"));
+import { useTimeSpent } from "@/hooks/use-time-spent";
+import { remember, remembered } from "@/lib/linked";
+import { part } from "@/lib/part";
+import { useOver, usePerson } from "@/lib/session";
+import { restart } from "@/lib/unsent";
+import { Shell } from "@/components/shell";
+const Connect = part(() => import("./pages/connect"));
+const MailPage = part(() => import("./pages/mail"));
+const Welcome = part(() => import("./pages/welcome"));
+const Demo = part(() =>
+  import("./pages/welcome").then((page) => ({ default: page.Demo })),
+);
+const Notices = part(() => import("./pages/notices"));
+const SignIn = part(() => import("./pages/sign-in"));
+const AccountPage = part(() => import("./pages/account"));
+const Admin = part(() => import("./pages/admin"));
 import NotFound from "@/pages/not-found";
 import {
-  Link,
   Redirect,
   Route,
   Switch,
   useLocation,
+  useRoute,
+  useSearchParams,
   Router as WouterRouter,
 } from "wouter";
-const GmailSetup = lazy(() => import("./pages/gmail"));
+const GmailPage = part(() => import("./pages/gmail"));
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, "");
 function PrivateRoutes({ owner }: { owner: string }) {
   const [client] = useState(
@@ -36,6 +49,7 @@ function PrivateRoutes({ owner }: { owner: string }) {
   return (
     <QueryClientProvider client={client}>
       <Switch>
+        <Route path="/gmail" />
         <Route path="/connect/:id">
           {(params) => (
             <Suspense fallback="Opening connection…">
@@ -43,36 +57,14 @@ function PrivateRoutes({ owner }: { owner: string }) {
             </Suspense>
           )}
         </Route>
-        <Route path="/account/*?">
-          <main className="pane-scroll h-dvh p-5">
-            <div className="mx-auto max-w-4xl">
-              <Link href="/inbox" className="mb-5 inline-flex text-link">
-                ← Back to inbox
-              </Link>
-              <UserProfile routing="path" path={`${basePath}/account`} />
-            </div>
-          </main>
-        </Route>
-        <Route path="/gmail">
-          <Suspense
-            fallback={
-              <p role="status" className="p-8">
-                Loading Gmail setup…
-              </p>
-            }
-          >
-            <GmailSetup />
-          </Suspense>
-        </Route>
+        <Route path="/account" component={AccountPage} />
+        <Route path="/admin" component={Admin} />
         <Route path="/inbox">
-          <Suspense
-            fallback={
-              <p className="p-8" role="status">
-                Opening inbox…
-              </p>
-            }
-          >
-            <MailPage owner={owner} account={<AccountControls />} />
+          <Suspense fallback={<Shell label="Opening inbox…" />}>
+            <MailPage
+              owner={owner}
+              account={<AccountControls owner={owner} />}
+            />
           </Suspense>
         </Route>
         <Route component={NotFound} />
@@ -80,77 +72,106 @@ function PrivateRoutes({ owner }: { owner: string }) {
     </QueryClientProvider>
   );
 }
+const Nothing = () => null;
+/**
+ * Once opened, Gmail stays loaded behind every other screen: a message still
+ * waiting to be sent goes out, what is half written stays, and coming back is
+ * instant.
+ */
+function GmailBehind({ owner }: { owner: string }) {
+  const [active] = useRoute("/gmail");
+  const opened = useRef(false);
+  opened.current ||= active;
+  if (!opened.current) return null;
+  return (
+    <ErrorBoundary
+      resetKey={active}
+      FallbackComponent={active ? undefined : Nothing}
+    >
+      <Suspense fallback={active && <Shell label="Opening Gmail…" />}>
+        <GmailPage owner={owner} active={active} />
+      </Suspense>
+    </ErrorBoundary>
+  );
+}
+/** Someone who linked Gmail starts there, everyone else in the trial inbox. */
+function Home({ owner }: { owner: string }) {
+  const [linked, setLinked] = useState(() => remembered(owner));
+  useEffect(() => {
+    if (linked) return;
+    getGmail()
+      .then((found) => remember(owner, found))
+      .catch(() => {})
+      .finally(() => setLinked(remembered(owner) ?? "none"));
+  }, []);
+  if (!linked) return <Shell label="Opening ShreeMail…" />;
+  return <Redirect to={linked === "none" ? "/inbox" : "/gmail"} replace />;
+}
+/** Where a sign-in goes on to: an assistant's request, or the mailbox. */
+function Onward() {
+  const [search] = useSearchParams();
+  const to = search.get("to") ?? "";
+  return <Redirect to={request.test(to) ? to : "/"} replace />;
+}
+const request = /^\/connect\/[a-f0-9-]{36}$/;
 function Routes() {
   const [location] = useLocation();
-  const { isLoaded, userId } = useAuth();
-  const [slow, setSlow] = useState(false);
-  useEffect(() => {
-    if (isLoaded) return;
-    const timer = setTimeout(() => setSlow(true), 10000);
-    return () => clearTimeout(timer);
-  }, [isLoaded]);
+  const person = usePerson();
+  const over = useOver();
+  useTimeSpent(over ? undefined : person);
   return (
-    <ErrorBoundary resetKey={location}>
-      <Switch>
-        <Route path="/">
-          {userId ? <Redirect to="/inbox" /> : <Welcome />}
-        </Route>
-        <Route path="/demo" component={Demo} />
-        <Route path="/notices" component={Notices} />
-        {!isLoaded ? (
-          <Route>
-            <div
-              role="status"
-              className="grid h-dvh place-content-center text-center"
-            >
-              {slow ? (
-                <>
-                  <p>Could not load sign-in.</p>
-                  <button
-                    className="btn-line mt-4"
-                    onClick={() => window.location.reload()}
-                  >
-                    Try again
-                  </button>
-                </>
+    // The page takes what the bar below it leaves, so it is never covered.
+    <div className="flex h-dvh flex-col">
+      {person && <GmailBehind key={person} owner={person} />}
+      <ErrorBoundary resetKey={location}>
+        <Suspense fallback={<div className="h-dvh bg-background" />}>
+          <Switch>
+            <Route path="/">
+              {person ? <Home key={person} owner={person} /> : <Welcome />}
+            </Route>
+            <Route path="/demo" component={Demo} />
+            <Route path="/notices" component={Notices} />
+            <Route path="/sign-in">{person ? <Onward /> : <SignIn />}</Route>
+            <Route path="/sign-up">
+              <Redirect to="/sign-in" replace />
+            </Route>
+            <Route>
+              {person ? (
+                <PrivateRoutes key={person} owner={person} />
               ) : (
-                "Opening Swift Mail…"
+                <Redirect
+                  to={
+                    "/sign-in" +
+                    (request.test(location) ? "?to=" + location : "")
+                  }
+                  replace
+                />
               )}
-            </div>
-          </Route>
-        ) : null}
-        <Route path="/sign-in/*?">
-          {userId ? <Redirect to="/inbox" /> : <Login />}
-        </Route>
-        <Route path="/sign-up/*?">
-          {userId ? <Redirect to="/inbox" /> : <Login register />}
-        </Route>
-        <Route>
-          {userId ? (
-            <PrivateRoutes key={userId} owner={userId} />
-          ) : (
-            <Redirect
-              to={
-                /^\/connect\/[a-f0-9-]{36}$/.test(location)
-                  ? "/sign-in?redirect_url=" +
-                    encodeURIComponent(basePath + location)
-                  : "/sign-in"
-              }
-            />
-          )}
-        </Route>
-      </Switch>
-    </ErrorBoundary>
+            </Route>
+          </Switch>
+        </Suspense>
+      </ErrorBoundary>
+      {over && (
+        // Below the page, not in its place: something is still unsent.
+        <div
+          role="status"
+          className="order-last flex shrink-0 items-center justify-center gap-4 border-t bg-popover p-3 text-sm text-popover-foreground"
+        >
+          <p>You are signed out. Copy what you need, then sign in again.</p>
+          <button className="btn-line" onClick={restart}>
+            Sign in
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 export default function App() {
   return (
     <WouterRouter base={basePath}>
-      <Accounts>
-        <TooltipProvider delayDuration={250} skipDelayDuration={400}>
-          <Routes />
-        </TooltipProvider>
-      </Accounts>
+      <TooltipProvider delayDuration={250} skipDelayDuration={400}>
+        <Routes />
+      </TooltipProvider>
     </WouterRouter>
   );
 }

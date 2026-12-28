@@ -1,6 +1,6 @@
 {
-  "name": "Swift Mail",
-  "short_name": "Swift Mail",
+  "name": "ShreeMail",
+  "short_name": "ShreeMail",
   "description": "A browser-based inbox for reading, replying and organising email.",
   "start_url": "./",
   "scope": "./",

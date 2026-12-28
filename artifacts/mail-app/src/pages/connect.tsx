@@ -1,12 +1,12 @@
 import { useState, useEffect } from "react";
 import {
   assistantConsent,
+  useGetAccount,
   type ConsentResult,
 } from "@workspace/api-client-react";
-import { useUser } from "@clerk/react";
 import { permissions } from "@/components/mail/connections";
 export default function Connect({ id }: { id: string }) {
-  const { user } = useUser();
+  const { data: account } = useGetAccount();
   const [data, set] = useState<ConsentResult>();
   const [chosen, choose] = useState(["mail.read"]);
   const [error, tell] = useState("");
@@ -35,7 +35,7 @@ export default function Connect({ id }: { id: string }) {
   return (
     <main className="pane-scroll h-dvh">
       <article className="mx-auto max-w-lg space-y-5 px-5 py-12 text-sm leading-relaxed">
-        <div className="display text-xl">Swift Mail</div>
+        <div className="display text-xl">ShreeMail</div>
         {error ? (
           <p role="alert">{error}</p>
         ) : !data ? (
@@ -45,7 +45,7 @@ export default function Connect({ id }: { id: string }) {
             <h1 className="text-2xl font-semibold">
               Allow {data.name} to access your trial inbox?
             </h1>
-            <p>{user?.primaryEmailAddress?.emailAddress}</p>
+            <p className="min-h-6">{account?.email}</p>
             <p>
               Only continue if you started this request. The assistant can
               retain shared information. Email content can contain misleading

@@ -13,6 +13,8 @@ export interface AIConfig {
   action: AIConfigAction;
   /** @maxLength 512 */
   secret?: string;
+  /** Whether Gmail text may go to this provider on request */
+  gmail?: boolean;
   responses?: boolean;
   followups?: boolean;
 }

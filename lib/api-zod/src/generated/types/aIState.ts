@@ -5,6 +5,7 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { AIModel } from './aIModel';
 import type { AIStateActive } from './aIStateActive';
 
 export interface AIState {
@@ -14,4 +15,7 @@ export interface AIState {
   anthropic: boolean;
   responses: boolean;
   followups: boolean;
+  /** The person allowed this provider to get Gmail text on request */
+  gmail: boolean;
+  models: AIModel[];
 }

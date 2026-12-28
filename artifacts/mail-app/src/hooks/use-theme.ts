@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 
 export type Theme = 'system' | 'light' | 'dark';
 
@@ -9,7 +9,7 @@ export const THEMES: { id: Theme; label: string }[] = [
 ];
 
 // Also read by the inline script in index.html, which runs before first paint.
-const STORAGE_KEY = 'swift-mail-theme';
+const STORAGE_KEY = 'shreemail-theme';
 
 function stored(): Theme {
   try {
@@ -20,8 +20,18 @@ function stored(): Theme {
   }
 }
 
+// Shared, so the trial inbox and Gmail always agree.
+let current = stored();
+const listeners = new Set<() => void>();
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
 export function useTheme(): [Theme, (theme: Theme) => void] {
-  const [theme, setState] = useState<Theme>(stored);
+  const theme = useSyncExternalStore(subscribe, () => current);
 
   useEffect(() => {
     const system = window.matchMedia('(prefers-color-scheme: dark)');
@@ -37,14 +47,15 @@ export function useTheme(): [Theme, (theme: Theme) => void] {
     return () => system.removeEventListener('change', paint);
   }, [theme]);
 
-  const setTheme = useCallback((next: Theme) => {
-    setState(next);
-    try {
-      localStorage.setItem(STORAGE_KEY, next);
-    } catch {
-      // Storage can be blocked; the choice still holds until the app closes.
-    }
-  }, []);
-
   return [theme, setTheme];
+}
+
+function setTheme(next: Theme) {
+  current = next;
+  listeners.forEach((notify) => notify());
+  try {
+    localStorage.setItem(STORAGE_KEY, next);
+  } catch {
+    // Storage can be blocked; the choice still holds until the app closes.
+  }
 }
