@@ -56,9 +56,11 @@ const page = {
 export const files = html
   ? express.static(root, {
       index: false,
+      // The privacy policy is a page of its own.
+      extensions: ["html"],
       setHeaders: (res, name) =>
         void res.set(
-          name === file
+          name.endsWith(".html")
             ? page
             : {
                 "Cache-Control": name.startsWith(

@@ -183,7 +183,7 @@ export function Login({ register = false }: { register?: boolean }) {
                 Try the demo
               </Link>
               <Link className="text-link py-1" href="/notices">
-                Trial terms and privacy
+                Privacy policy and terms
               </Link>
             </div>
           </footer>

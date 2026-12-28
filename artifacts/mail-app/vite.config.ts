@@ -1,3 +1,4 @@
+import { readFileSync, writeFileSync } from 'fs';
 import path from 'path';
 import { clerkJSScriptUrl } from '@clerk/shared/loadClerkJsScript';
 import { parsePublishableKey } from '@clerk/shared/keys';
@@ -33,7 +34,6 @@ if (!basePath) {
 const pages: Record<string, string> = {
   '/': 'welcome',
   '/demo': 'welcome',
-  '/notices': 'notices',
   '/inbox': 'mail',
   '/gmail': 'gmail',
 };
@@ -107,11 +107,49 @@ function startEarly(base: string): Plugin {
   };
 }
 
+/**
+ * Writes the privacy policy as a page without scripts. Google, search engines
+ * and anybody who blocks them can read it.
+ */
+function plainPolicy(base: string): Plugin {
+  const title = 'Privacy policy and terms · ShreeMail';
+  const about =
+    'How ShreeMail accesses, uses, stores, shares, protects and deletes data, including Google user data.';
+  return {
+    name: 'plain-policy',
+    apply: 'build',
+    writeBundle({ dir }, bundle) {
+      const app = bundle['index.html'];
+      if (app?.type !== 'asset') throw new Error('The page is missing.');
+      const policy = readFileSync(
+        path.resolve(import.meta.dirname, 'src/pages/notices.html'),
+        'utf8',
+      ).replaceAll('%BASE_URL%', base);
+      let page = String(app.source);
+      const put = (place: RegExp, text: string) => {
+        if (!place.test(page)) throw new Error(`No ${place} in the page.`);
+        page = page.replace(place, () => text);
+      };
+      put(/<title>.*?<\/title>/, `<title>${title}</title>`);
+      put(/<meta name="description"[^>]*>/, `<meta name="description" content="${about}" />`);
+      put(/<body>[\s\S]*<\/body>/, `<body>\n${policy}</body>`);
+      // It needs none of the app. Only the choice of light or dark stays.
+      page = page
+        .replace(/\s*<script\b[\s\S]*?<\/script>/g, (script) =>
+          script.includes('shreemail-theme') ? script : '',
+        )
+        .replace(/\s*<link rel="(modulepreload|preconnect)"[^>]*>/g, '');
+      writeFileSync(path.join(dir!, 'notices.html'), page);
+    },
+  };
+}
+
 export default defineConfig({
   base: basePath,
   plugins: [
     react(),
     startEarly(basePath),
+    plainPolicy(basePath),
     tailwindcss({ optimize: false }),
   ],
   resolve: {

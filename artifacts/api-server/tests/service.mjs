@@ -80,6 +80,16 @@ try {
     assert.doesNotMatch(answer.seen("cache-control"), /public/, path);
   }
 
+  // The privacy policy can be read without any script of the app.
+  const policy = await get("/notices");
+  assert.equal(policy.status, 200);
+  assert.match(policy.seen("content-type"), /^text\/html/);
+  assert.equal(policy.seen("cache-control"), "no-cache");
+  assert.match(policy.seen("content-security-policy"), /object-src 'none'/);
+  assert.match(policy.body, /<title>Privacy policy/);
+  assert.match(policy.body, /<h2>Google user data that ShreeMail accesses/);
+  assert.doesNotMatch(policy.body, /<script [^>]|modulepreload|%BASE_URL%/);
+
   const proof = await get("/google0123456789abcdef.html");
   assert.equal(proof.status, 200);
   assert.match(proof.seen("content-type"), /^text\/html/);

@@ -409,7 +409,7 @@ function Closing() {
           <span className="display text-[15px]">ShreeMail</span>
         </span>
         <Link className="text-link py-1 hover:text-foreground" href="/notices">
-          Trial terms and privacy
+          Privacy policy and terms
         </Link>
         <Link className="text-link py-1 hover:text-foreground" href="/sign-in">
           Sign in

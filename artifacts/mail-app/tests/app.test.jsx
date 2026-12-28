@@ -164,7 +164,7 @@ test("a message on its way is sent from every page, also from public ones", asyn
   await write("Tomorrow at ten.");
   await act(async () => $("form textarea").form.requestSubmit());
   await go("/notices");
-  expect($("h1").textContent).toBe("Trial terms and privacy");
+  expect($("h1").textContent).toBe("Privacy policy and terms");
   expect($('[aria-label="Outbox"]').textContent).toContain("Plan");
   await tick(10_000);
   expect(sent()).toHaveLength(1);
