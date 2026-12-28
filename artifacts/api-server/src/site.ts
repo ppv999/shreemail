@@ -9,9 +9,8 @@ const root = path.resolve(import.meta.dirname, "../../mail-app/dist/public");
 const file = path.join(root, "index.html");
 const html = existsSync(file) ? readFileSync(file, "utf8") : undefined;
 export const built = !!html;
-const clerk = parsePublishableKey(
-  process.env.CLERK_PUBLISHABLE_KEY,
-)?.frontendApi;
+const key = parsePublishableKey(process.env.CLERK_PUBLISHABLE_KEY);
+const clerk = key ? `https://${key.frontendApi}` : "";
 
 // Scripts come only from this site and from Clerk (its list of addresses:
 // clerk.com/docs/guides/secure/best-practices/csp-headers), and mail can only
@@ -23,10 +22,10 @@ const inline = [...(html ?? "").matchAll(/<script>([\s\S]*?)<\/script>/g)].map(
 );
 const policy = [
   "default-src 'self'",
-  `script-src 'self' ${inline.join(" ")} https://${clerk} https://challenges.cloudflare.com https://*.protect.clerk.com`,
+  `script-src 'self' ${inline.join(" ")} ${clerk} https://challenges.cloudflare.com https://*.protect.clerk.com`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: https://img.clerk.com",
-  `connect-src 'self' https://${clerk} https://*.protect.clerk.com:* https://gmail.googleapis.com`,
+  `connect-src 'self' ${clerk} https://*.protect.clerk.com:* https://gmail.googleapis.com`,
   "worker-src 'self' blob:",
   "frame-src https://challenges.cloudflare.com https://*.protect.clerk.com",
   "frame-ancestors 'none'",

@@ -31,6 +31,12 @@ type Changes = {
   nextPageToken?: string;
 };
 type Answer = { status: number; data?: unknown };
+/** Labels to put on a message and to take off it. */
+type Change = { add?: string[]; remove?: string[] };
+const changed = (labels: string[], { add = [], remove = [] }: Change) =>
+  labels
+    .filter((label) => !remove.includes(label))
+    .concat(add.filter((label) => !labels.includes(label)));
 
 export type Message = ReturnType<typeof preview>;
 function preview(m: Item) {
@@ -239,7 +245,12 @@ export function gmailClient(
   >();
   // Headers never change, so each is fetched once. Labels follow Gmail's history.
   const known = new Map<string, Message>();
-  const writes = new Map<string, Promise<unknown>>();
+  // Messages with changes on their way: the labels Gmail has for them, and
+  // what was done here since, in order.
+  const writes = new Map<
+    string,
+    { labels?: string[]; changes: Set<Change>; last: Promise<unknown> }
+  >();
   const spent: { at: number; units: number }[] = [];
   let history = "";
   let catching: Promise<boolean | "all"> | undefined;
@@ -395,20 +406,14 @@ export function gmailClient(
     return row;
   }
   const current = (row: Message) => known.get(row.id) ?? row;
-  /** Changes labels here at once, and returns the way back. */
-  function relabel(id: string, add: string[], remove: string[]) {
+  function show(id: string, labels: string[]) {
     const row = known.get(id);
-    const added = add.filter((label) => !row?.labels.includes(label));
-    const removed = remove.filter((label) => row?.labels.includes(label));
-    if (!row || !(added.length || removed.length)) return () => {};
-    known.set(id, {
-      ...row,
-      labels: row.labels
-        .filter((label) => !removed.includes(label))
-        .concat(added),
-    });
-    return () => void relabel(id, removed, added);
+    // An unchanged row stays the same one, so it isn't drawn again.
+    if (row && labels.join() !== row.labels.join())
+      known.set(id, { ...row, labels });
   }
+  const relabel = (id: string, change: Change) =>
+    show(id, changed(known.get(id)?.labels ?? [], change));
   async function catchUp() {
     if (!history) {
       const [profile] = await get<Changes>(["profile"], price.profile);
@@ -416,7 +421,7 @@ export function gmailClient(
       return false;
     }
     edited = new Set(writes.keys());
-    let changed = false,
+    let news = false,
       token = "";
     for (let page = 0; page < 5; page++) {
       const query = new URLSearchParams({
@@ -428,17 +433,18 @@ export function gmailClient(
       const [found] = await get<Changes>(["history?" + query], price.history);
       if (!found) break;
       for (const record of found.history ?? []) {
-        changed = true;
+        news = true;
         for (const { message, labelIds } of record.labelsAdded ?? [])
-          if (!edited.has(message.id)) relabel(message.id, labelIds, []);
+          if (!edited.has(message.id)) relabel(message.id, { add: labelIds });
         for (const { message, labelIds } of record.labelsRemoved ?? [])
-          if (!edited.has(message.id)) relabel(message.id, [], labelIds);
+          if (!edited.has(message.id))
+            relabel(message.id, { remove: labelIds });
       }
       token = found.nextPageToken ?? "";
       if (token) continue;
       history = found.historyId;
-      if (changed) invalidateLists();
-      return changed;
+      if (news) invalidateLists();
+      return news;
     }
     // Away too long to catch up change by change: read everything again.
     history = "";
@@ -610,10 +616,18 @@ export function gmailClient(
       if (access !== "modify")
         return Promise.reject(Error("Read-only connection."));
       if (row && !known.has(id)) keep(row);
-      const undo = relabel(id, addLabelIds, removeLabelIds);
+      const line = writes.get(id) ?? {
+        labels: known.get(id)?.labels,
+        changes: new Set(),
+        last: Promise.resolve(),
+      };
+      const change = { add: addLabelIds, remove: removeLabelIds };
+      writes.set(id, line);
+      line.changes.add(change);
+      relabel(id, change);
       edited.add(id);
       invalidateLists();
-      const change = () =>
+      const write = () =>
         post(
           message(id) + "/modify",
           { addLabelIds, removeLabelIds },
@@ -621,17 +635,27 @@ export function gmailClient(
           3,
         );
       // One change after another for each message, so the last one stays last.
-      const job = (writes.get(id) ?? Promise.resolve())
-        .then(change, change)
-        .catch((error) => {
-          undo();
-          throw error;
-        })
+      const job = line.last
+        .then(write, write)
+        .then(
+          (done) => {
+            line.labels &&= changed(line.labels, change);
+            line.changes.delete(change);
+            return done;
+          },
+          (error) => {
+            // Back to what Gmail has, with what was done here since on top.
+            line.changes.delete(change);
+            if (line.labels)
+              show(id, [...line.changes].reduce(changed, line.labels));
+            throw error;
+          },
+        )
         .finally(() => {
           invalidateLists();
-          if (writes.get(id) === job) writes.delete(id);
+          if (line.last === job) writes.delete(id);
         });
-      writes.set(id, job);
+      line.last = job;
       return job;
     },
     async send(to: string, subject: string, text: string, reply?: Message) {

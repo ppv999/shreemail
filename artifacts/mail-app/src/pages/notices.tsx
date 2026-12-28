@@ -77,7 +77,8 @@ export default function Notices() {
           addresses. Automatic drafts share eligible trial messages while your
           inbox is visible only if you opt in. Check all results. Nothing is
           sent automatically. Limits are six requests per minute and 30 daily,
-          including up to three automatic attempts. Failed requests may count.
+          including up to three automatic attempts. Swift Mail’s own key also
+          stops at 500 daily for everybody together. Failed requests may count.
           Disconnect in Settings → AI to delete a key.
         </p>
         <h2>Gmail access is separate from the trial</h2>

@@ -55,6 +55,13 @@ export function GmailCompose({
       onSubmit={(e) => {
         e.preventDefault();
         if (!online || sent.current) return;
+        if (!values.current.text.trim()) {
+          // Spaces alone: the browser asks for a message, as for an empty one.
+          area.current!.value = "";
+          change({ text: "" });
+          area.current!.reportValidity();
+          return;
+        }
         sent.current = onSend(values.current);
       }}
     >

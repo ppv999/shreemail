@@ -719,6 +719,18 @@ test("a message written while the link became read only stays on screen", async 
   expect(sent()).toHaveLength(0);
 });
 
+test("a message of spaces alone is not sent, and the screen stays", async () => {
+  await open({ count: 1 });
+  await write("alex@example.invalid", "Plan", "  \n ");
+  await send();
+  expect($('[aria-label="Subject"]').value).toBe("Plan");
+  expect($('textarea[aria-label="Message"]').validity.valueMissing).toBe(true);
+  await write("alex@example.invalid", "Plan", "Tomorrow at ten.");
+  await send();
+  await tick(10_000);
+  expect(sent()).toHaveLength(1);
+});
+
 test("what is written when the link ends can still be copied", async () => {
   await open({ count: 1 });
   await write("alex@example.invalid", "Plan", "Tomorrow at ten.");

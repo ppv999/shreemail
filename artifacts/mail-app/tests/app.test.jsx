@@ -170,7 +170,9 @@ test("a sign-in service that is late never takes the page away", async () => {
   await open("/gmail");
   await write("Tomorrow at");
   await tick(10_000);
-  expect(status().join()).toContain("Could not load sign-in.");
+  // One bar below the page, nothing in its place.
+  const late = status().filter((text) => text.includes("Could not load"));
+  expect(late).toEqual(["Could not load sign-in.Try again"]);
   expect(button("Try again")).toBeDefined();
   expect(written()).toBe("Tomorrow at");
   // It goes by itself once the service is there.

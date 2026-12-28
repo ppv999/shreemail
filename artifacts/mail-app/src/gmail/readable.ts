@@ -18,7 +18,7 @@ function split(text: string): Piece[] {
     while (".,;:!?]}".includes(found[end - 1])) end--;
     let href = found.slice(0, end);
     if (href.endsWith(")") && !href.includes("(")) href = href.slice(0, -1);
-    if (!site(href)) continue;
+    if (goal(href) === undefined) continue;
     if (index > from) pieces.push(text.slice(from, index));
     pieces.push({
       href,
@@ -46,28 +46,44 @@ export const size = (body: Body) =>
         0,
       );
 
-/** Where a link leads, if it is one that may be opened from a message. */
-function site(href: string) {
+/** The site or the person a link leads to, if it may be opened from here. */
+function goal(href: string) {
   try {
-    const { protocol, hostname } = new URL(href);
-    if (/^(https?|mailto):$/.test(protocol)) return { hostname };
+    const { protocol, hostname, pathname } = new URL(href);
+    if (/^https?:$/.test(protocol)) return hostname.replace(/^www\./, "");
+    if (protocol === "mailto:") return pathname.replace("%40", "@");
   } catch {
     /* Not an address. */
   }
   return;
 }
-const named =
-  /^(?:https?:\/\/)?(?:www\.)?((?:[a-z\d-]+\.)+[a-z]{2,})(?:[/:?#@]|$)/i;
-/** The words of a link, with its real site when they name a different one. */
+const name = /((?:[\p{L}\p{N}-]+\.)+(?:\p{L}{2,}|xn--[a-z\d-]+))/iu.source;
+// A web address anywhere in the words, or nothing but a site or an address.
+const names = [
+  `(?:https?://|\\bwww\\.)(?:www\\.)?${name}`,
+  `^${name}(?:[/:?#]|$)`,
+  `^[^\\s/@]+@${name}$`,
+].map((form) => new RegExp(form, "iu"));
+/**
+ * The words of a link, with where it leads when they name another place. The
+ * browser writes foreign letters in a site as "xn--", so those always show it.
+ */
 function honest(text: string, href: string) {
-  const said = named.exec(text.slice(0, 300))?.[1].toLowerCase();
-  const real = site(href)?.hostname.replace(/^www\./, "");
+  const real = goal(href);
+  if (!real || !/[.\uFF0E\u2024]/.test(text)) return text;
+  const words = text
+    .slice(0, 300)
+    .normalize("NFKC")
+    .replace(/\p{DI}/gu, "");
+  const said = names
+    .map((form) => form.exec(words)?.[1].toLowerCase())
+    .find((found) => found);
+  const site = real.slice(real.lastIndexOf("@") + 1).toLowerCase();
   return !said ||
-    !real ||
-    `.${said}`.endsWith(`.${real}`) ||
-    `.${real}`.endsWith(`.${said}`)
+    `.${said}`.endsWith(`.${site}`) ||
+    `.${site}`.endsWith(`.${said}`)
     ? text
-    : `${text} (${real})`;
+    : `${text} (${real.length > 72 ? "…" + real.slice(-64) : real})`;
 }
 
 const paragraphs = new Set(
@@ -304,7 +320,11 @@ export function readable(html: string): Body {
       hidden,
       exact: spaces ? spaces.startsWith("pre") : parent.exact || tag === "pre",
       link:
-        tag !== "a" ? parent.link : site(target) ? { href: target } : undefined,
+        tag !== "a"
+          ? parent.link
+          : goal(target) === undefined
+            ? undefined
+            : { href: target },
       block: gap(tag) ? open.length : parent.block,
     });
   }

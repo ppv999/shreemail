@@ -385,6 +385,31 @@ test("a change shows at once and is undone when Gmail refuses", async (t) => {
   assert.ok(gmail.box.get("m0").labels.includes("STARRED"));
 });
 
+test("several changes to one message leave what Gmail has, whichever are refused", async (t) => {
+  // Star on and off again, then archive. Each of the three may be refused.
+  for (let refused = 0; refused < 8; refused++) {
+    const { gmail, api } = mailbox(t);
+    const [m] = (await api.list("in:inbox")).rows;
+    let sent = 0;
+    gmail.refuse = ({ method }) =>
+      method === "POST" && refused & (1 << sent++) ? 400 : undefined;
+    const done = [
+      api.labels("m0", ["STARRED"], []),
+      api.labels("m0", [], ["STARRED"]),
+      api.labels("m0", [], ["INBOX"]),
+    ];
+    assert.deepEqual(api.current(m).labels, ["UNREAD"]);
+    await Promise.allSettled(done);
+    assert.equal(sent, 3);
+    assert.deepEqual(
+      [...api.current(m).labels].sort(),
+      [...gmail.box.get("m0").labels].sort(),
+      `refused: ${refused.toString(2)}`,
+    );
+    t.mock.restoreAll();
+  }
+});
+
 test("changes to one message arrive in order, and history never undoes them", async (t) => {
   // One label the message has, and one it lacks.
   for (const label of ["UNREAD", "STARRED"]) {
@@ -540,8 +565,33 @@ test("a link that names another site shows where it really leads", () => {
   assert.equal(read("evil.example", real), "evil.example");
   assert.equal(read("www.evil.example/a", real), "www.evil.example/a");
   assert.equal(
-    read("me@bank.example", "mailto:me@bank.example"),
-    "me@bank.example",
+    read("Now to https://bank.example/login", real),
+    "Now to https://bank.example/login (login.evil.example)",
+  );
+  // Characters nobody sees, or that only look like a dot or a letter.
+  for (const words of [
+    "https://bank\u00AD.example/",
+    "https://bank\uFF0Eexample/",
+    "b\u0430nk.example",
+  ])
+    assert.equal(read(words, real), `${words} (login.evil.example)`);
+  assert.equal(
+    read("b\u0430nk.example", "https://b\u0430nk.example/"),
+    "b\u0430nk.example (xn--bnk-6cd.example)",
+  );
+  // An address for a letter names its place too.
+  const mail = "mailto:thief@evil.example?subject=Hello";
+  for (const words of ["https://bank.example/login", "help@bank.example"])
+    assert.equal(read(words, mail), `${words} (thief@evil.example)`);
+  assert.equal(read("Write to us", mail), "Write to us");
+  assert.equal(read("evil.example", mail), "evil.example");
+  assert.equal(
+    read("first.last@bank.example", "mailto:first.last@bank.example"),
+    "first.last@bank.example",
+  );
+  assert.equal(
+    read("bank.example", `https://${"a".repeat(90)}.evil.example/`),
+    `bank.example (…${"a".repeat(51)}.evil.example)`,
   );
   assert.equal(
     flat(linked("Pay at https://bank.example@evil.example/")),
