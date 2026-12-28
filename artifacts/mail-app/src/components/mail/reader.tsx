@@ -187,7 +187,7 @@ export function Reader({
                 <span className="ml-2 text-[14px] text-muted-foreground">
                   {email.fromEmail}
                 </span>
-                {email.fromEmail !== "you@inklavane.example" && (
+                {email.fromEmail !== "you@shreemail.example" && (
                   <button
                     className="text-link ml-3 min-h-7 text-sm font-medium"
                     aria-pressed={vip}

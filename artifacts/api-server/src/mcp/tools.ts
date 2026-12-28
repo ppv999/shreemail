@@ -65,7 +65,7 @@ function paginate(
 }
 export function tools(g: Grant) {
   const server = new Server(
-    { name: "inklavane-mail", version: "1.0.0" },
+    { name: "shreemail", version: "1.0.0" },
     {
       capabilities: { tools: {} },
       instructions:

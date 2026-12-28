@@ -13,7 +13,7 @@ await build({
     resolveDir: process.cwd(),
     loader: "ts",
   },
-  define: { "process.env.REPLIT_DEV_DOMAIN": '"shreemail.example"' },
+  define: { "process.env.MCP_PUBLIC_ORIGIN": '"https://shreemail.example"' },
   bundle: true,
   platform: "node",
   outfile: file,
@@ -74,7 +74,7 @@ global.fetch = async (url, init) => {
   const hour = { access_token: "hour-" + randomUUID(), expires_in: 3599 };
   if (form.grant_type === "refresh_token") {
     renewals++;
-    await new Promise((done) => setTimeout(done, 20));
+    await new Promise((done) => setTimeout(done, 200));
     return keys.has(form.refresh_token)
       ? Response.json({ ...hour, scope: keys.get(form.refresh_token) })
       : Response.json({ error: "invalid_grant" }, { status: 400 });

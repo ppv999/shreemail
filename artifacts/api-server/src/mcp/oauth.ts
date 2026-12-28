@@ -26,12 +26,7 @@ const scopes = [
   "offline_access",
 ];
 // Never derive an issuer from an arbitrary Host or forwarded header.
-const host =
-  process.env.NODE_ENV === "production"
-    ? process.env.MCP_PUBLIC_ORIGIN
-    : process.env.REPLIT_DEV_DOMAIN
-      ? `https://${process.env.REPLIT_DEV_DOMAIN}`
-      : undefined;
+const host = process.env.MCP_PUBLIC_ORIGIN;
 export const origin = host && /^https:\/\/[\w.-]+$/.test(host) ? host : "";
 export const resource = origin ? origin + "/api/mcp" : "";
 export const metadata =

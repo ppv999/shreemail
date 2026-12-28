@@ -16,7 +16,7 @@ await build({
     resolveDir: process.cwd(),
     loader: "ts",
   },
-  define: { "process.env.REPLIT_DEV_DOMAIN": '"ink.example"' },
+  define: { "process.env.MCP_PUBLIC_ORIGIN": '"https://shreemail.example"' },
   bundle: true,
   platform: "node",
   outfile: file,
@@ -43,7 +43,7 @@ app.use(
 const listener = app.listen(0, "127.0.0.1");
 await new Promise((done) => listener.once("listening", done));
 const base = "http://127.0.0.1:" + listener.address().port;
-const origin = "https://ink.example",
+const origin = "https://shreemail.example",
   resource = origin + "/api/mcp";
 const clients = [],
   registrations = [];

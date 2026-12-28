@@ -1,7 +1,7 @@
 import { sql, eq } from "drizzle-orm";
 import { db, emailsTable } from "@workspace/db";
 
-export const ME = { name: "You", email: "you@inklavane.example" };
+export const ME = { name: "You", email: "you@shreemail.example" };
 
 type Sample = [
   name: string,

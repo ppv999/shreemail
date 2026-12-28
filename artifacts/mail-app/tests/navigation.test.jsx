@@ -1153,7 +1153,7 @@ test("connected assistants shows exact trial send, countdown, cancellation and r
   const fallback = global.fetch;
   const actions = [];
   const state = {
-    url: "https://ink.example/api/mcp",
+    url: "https://shreemail.example/api/mcp",
     preview: true,
     grants: [
       {

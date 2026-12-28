@@ -53,7 +53,7 @@ export const Activity = memo(function Activity({
   current?: Email;
 }) {
   const address =
-    current?.fromEmail === "you@inklavane.example"
+    current?.fromEmail === "you@shreemail.example"
       ? current.toEmail
       : current?.fromEmail;
   const { data, isError, dataUpdatedAt } = useActivity(
@@ -159,7 +159,7 @@ const Recent = memo(function Recent({
       mail
         .filter(
           (e) =>
-            e.fromEmail !== "you@inklavane.example" &&
+            e.fromEmail !== "you@shreemail.example" &&
             e.folder !== "trash" &&
             e.folder !== "sent",
         )
