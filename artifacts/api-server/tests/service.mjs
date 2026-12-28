@@ -20,6 +20,7 @@ const service = spawn(process.execPath, ["dist/index.mjs"], {
     LOG_LEVEL: "silent",
     PORT: String(port),
     MCP_PUBLIC_ORIGIN: "https://shreemail.example",
+    GOOGLE_SITE_VERIFICATION: "google0123456789abcdef.html",
     CLERK_PUBLISHABLE_KEY: "pk_test_" + btoa("shreemail.clerk.accounts.dev$"),
     CLERK_SECRET_KEY: "sk_test_fixture",
   },
@@ -67,6 +68,7 @@ try {
   for (const [path, status, type] of [
     ["/assets/gone.js", 404, /^text\/plain/],
     ["/.env", 404, /^text\/plain/],
+    ["/googlefedcba9876543210.html", 404, /^text\/plain/],
     ["/.well-known/gone", 404, /^application\/json/],
     ["/api/emails", 401, /^application\/json/],
     ["/api/gone", 401, /^application\/json/],
@@ -77,6 +79,14 @@ try {
     assert.match(answer.seen("content-type"), type, path);
     assert.doesNotMatch(answer.seen("cache-control"), /public/, path);
   }
+
+  const proof = await get("/google0123456789abcdef.html");
+  assert.equal(proof.status, 200);
+  assert.match(proof.seen("content-type"), /^text\/html/);
+  assert.equal(
+    proof.body,
+    "google-site-verification: google0123456789abcdef.html",
+  );
 
   // Limits count the visitor, not the proxies in front, whatever they claim.
   const register = async (from) =>

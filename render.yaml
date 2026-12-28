@@ -54,6 +54,10 @@ projects:
               # The app's own AI key, for people who have not added their own.
               - key: OPENAI_API_KEY
                 sync: false
+              # The name of the file Google Search Console gave the owner of this
+              # address. It proves who owns it, so another copy needs its own.
+              - key: GOOGLE_SITE_VERIFICATION
+                sync: false
         databases:
           - name: shreemail-db
             databaseName: shreemail
