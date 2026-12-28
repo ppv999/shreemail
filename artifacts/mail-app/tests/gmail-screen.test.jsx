@@ -1,4 +1,4 @@
-import { act } from "react";
+import { act, Profiler } from "react";
 import { createRoot } from "react-dom/client";
 import { Provider as TooltipProvider } from "@radix-ui/react-tooltip";
 import { changeGmail, getGmail } from "@workspace/api-client-react";
@@ -16,7 +16,7 @@ vi.mock("@workspace/api-client-react", async (original) => ({
   changeGmail: vi.fn(),
 }));
 
-let root, gmail;
+let root, gmail, draws;
 const $ = (selector) => document.querySelector(selector);
 const button = (text) =>
   [...document.querySelectorAll("button")].find((b) => b.textContent === text);
@@ -78,7 +78,9 @@ const draw = (active = true) =>
   act(async () =>
     root.render(
       <TooltipProvider>
-        <GmailPage owner="user_1" active={active} />
+        <Profiler id="page" onRender={() => draws++}>
+          <GmailPage owner="user_1" active={active} />
+        </Profiler>
       </TooltipProvider>,
     ),
   );
@@ -496,7 +498,9 @@ test("typing a message does not draw the page again, and nothing typed is lost",
   expect($("form h1").textContent).toBe("Reply");
   expect($('[aria-label="To"]').value).toBe("sender@example.invalid");
   expect($('[aria-label="Subject"]').value).toBe("Re: Subject m0");
+  draws = 0;
   type('textarea[aria-label="Message"]', "Thank you.");
+  expect(draws).toBe(0);
   const leaving = new Event("beforeunload", { cancelable: true });
   window.dispatchEvent(leaving);
   expect(leaving.defaultPrevented).toBe(true);

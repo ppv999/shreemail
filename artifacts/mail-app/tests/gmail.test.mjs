@@ -118,7 +118,7 @@ test("archive and reply use expected endpoints and MIME", async (t) => {
 
 test("a refused key is replaced once, and a second refusal ends the session", async (t) => {
   const asked = [];
-  const given = ["old", "good"];
+  const given = ["old", "good", "newer"];
   const { gmail, api, ended } = mailbox(t, {
     keys: (refused) => {
       asked.push(refused);
@@ -128,7 +128,10 @@ test("a refused key is replaced once, and a second refusal ends the session", as
   // Google refuses inside the bundle, or the whole request when it stands alone.
   assert.equal((await api.list("in:inbox")).rows.length, 1);
   assert.deepEqual(asked.slice(0, 2), [undefined, "old"]);
+  gmail.keys = new Set(["newer"]);
   await api.labels("m0", [], ["UNREAD"]);
+  assert.equal(asked.at(-1), "good");
+  assert.ok(!gmail.box.get("m0").labels.includes("UNREAD"));
   assert.equal(ended(), 0);
   gmail.keys.clear();
   await assert.rejects(api.read("m0"), /expired/);
@@ -365,23 +368,35 @@ test("a change shows at once and is undone when Gmail refuses", async (t) => {
 });
 
 test("changes to one message arrive in order, and history never undoes them", async (t) => {
-  const { gmail, api } = mailbox(t);
-  const [m] = (await api.list("in:inbox")).rows;
-  const starred = () => api.current(m).labels.includes("STARRED");
-  const first = Promise.withResolvers();
-  gmail.refuse = ({ body }) =>
-    body?.addLabelIds.length ? first.promise : undefined;
-  const on = api.labels("m0", ["STARRED"], []);
-  const off = api.labels("m0", [], ["STARRED"]);
-  assert.equal(starred(), false);
-  first.resolve();
-  await on;
-  // Gmail's history knows about the first change only.
-  await Promise.all([api.sync(), off]);
-  assert.equal(starred(), false);
-  assert.ok(!gmail.box.get("m0").labels.includes("STARRED"));
-  await api.sync();
-  assert.equal(starred(), false);
+  // One label the message has, and one it lacks.
+  for (const label of ["UNREAD", "STARRED"]) {
+    const { gmail, api } = mailbox(t);
+    const [m] = (await api.list("in:inbox")).rows;
+    const before = m.labels.includes(label);
+    const here = () => api.current(m).labels.includes(label);
+    const there = () => gmail.box.get("m0").labels.includes(label);
+    const set = (on) =>
+      on ? api.labels("m0", [label], []) : api.labels("m0", [], [label]);
+    const held = Promise.withResolvers();
+    let changes = 0;
+    gmail.refuse = ({ method }) =>
+      method === "POST" && !changes++ ? held.promise : undefined;
+    const first = set(!before);
+    const second = set(before);
+    assert.equal(here(), before);
+    for (let i = 0; i < 5; i++) await settle();
+    assert.equal(changes, 1, "the second waits for the first");
+    held.resolve();
+    await first;
+    assert.equal(there(), !before);
+    // Gmail's history knows about the first change only.
+    await Promise.all([api.sync(), second]);
+    assert.equal(here(), before);
+    assert.equal(there(), before);
+    await api.sync();
+    assert.equal(here(), before);
+    t.mock.restoreAll();
+  }
 });
 
 test("a message deleted elsewhere leaves the list without an error", async (t) => {
