@@ -6,8 +6,8 @@
 
 @custom-variant dark (&:is(.dark *));
 /* Room for a photograph and words side by side. */
-@custom-variant wide (@media (min-width: 600px) and (min-aspect-ratio: 5/4));
-@custom-variant max-wide (@media not ((min-width: 600px) and (min-aspect-ratio: 5/4)));
+@custom-variant wide (@media ((min-width: 768px) and (min-aspect-ratio: 5/4)) or ((min-width: 600px) and (min-aspect-ratio: 3/2)));
+@custom-variant max-wide (@media not (((min-width: 768px) and (min-aspect-ratio: 5/4)) or ((min-width: 600px) and (min-aspect-ratio: 3/2))));
 
 @theme inline {
   --color-background: hsl(var(--background));
@@ -464,7 +464,11 @@
     /* Without the second part Firefox takes the lag for a jump and scrolls after it. */
     .layers { view-timeline: --layers; overflow-anchor: none; }
     .layer { animation: lag 1ms linear both; animation-timeline: --layers; animation-range: exit-crossing; }
-    .headline { animation: unroll 700ms cubic-bezier(0.3, 0, 0.2, 1) backwards, lag 1ms linear both, ink 1ms linear both; animation-timeline: auto, --layers, --layers; animation-range: normal, exit-crossing, exit-crossing; }
+    .headline { animation: unroll 700ms cubic-bezier(0.3, 0, 0.2, 1) backwards, lag 1ms linear both; animation-timeline: auto, --layers; animation-range: normal, exit-crossing; }
+    /* Repaints the letters on every step, so only where they have a picture. */
+    @variant wide {
+      .headline { animation: unroll 700ms cubic-bezier(0.3, 0, 0.2, 1) backwards, lag 1ms linear both, ink 1ms linear both; animation-timeline: auto, --layers, --layers; animation-range: normal, exit-crossing, exit-crossing; }
+    }
   }
 
   [cmdk-item] { position: relative; display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 20px; }

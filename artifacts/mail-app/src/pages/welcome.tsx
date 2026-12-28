@@ -43,7 +43,7 @@ function Hero() {
           <span className="display text-[19px]">ShreeMail</span>
         </span>
         <a href={CODE} data-testid="link-code" className={TOP_LINK}>
-          <span className="max-lg:hidden">Open source on&nbsp;</span>GitHub
+          <span className="max-xl:hidden">Open source on&nbsp;</span>GitHub
         </a>
         <Link href="/sign-in" data-testid="link-sign-in" className={TOP_LINK}>
           Sign in
