@@ -6,8 +6,8 @@
 
 @custom-variant dark (&:is(.dark *));
 /* Room for a photograph and words side by side. */
-@custom-variant wide (@media (min-width: 768px) and (min-aspect-ratio: 1/1));
-@custom-variant max-wide (@media not ((min-width: 768px) and (min-aspect-ratio: 1/1)));
+@custom-variant wide (@media (min-width: 600px) and (min-aspect-ratio: 5/4));
+@custom-variant max-wide (@media not ((min-width: 600px) and (min-aspect-ratio: 5/4)));
 
 @theme inline {
   --color-background: hsl(var(--background));

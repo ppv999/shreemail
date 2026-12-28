@@ -16,7 +16,8 @@ export function AllDone({
     >
       <Photo
         name="asleep"
-        className="-z-10 object-contain object-bottom wide:object-cover wide:object-right"
+        tall="not ((min-width: 768px) and (min-aspect-ratio: 1/1))"
+        className="-z-10 object-contain object-bottom md:[@media(min-aspect-ratio:1/1)]:object-cover md:[@media(min-aspect-ratio:1/1)]:object-right"
       />
       <h2 className="display max-w-[9ch] text-[min(13vw,14dvh)] md:text-[clamp(44px,6.2vw,96px)]">
         {title}

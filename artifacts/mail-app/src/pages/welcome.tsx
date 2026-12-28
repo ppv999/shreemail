@@ -43,7 +43,7 @@ function Hero() {
           <span className="display text-[19px]">ShreeMail</span>
         </span>
         <a href={CODE} data-testid="link-code" className={TOP_LINK}>
-          <span className="max-md:hidden">Open source on&nbsp;</span>GitHub
+          <span className="max-lg:hidden">Open source on&nbsp;</span>GitHub
         </a>
         <Link href="/sign-in" data-testid="link-sign-in" className={TOP_LINK}>
           Sign in
@@ -63,16 +63,14 @@ function Hero() {
 
       <div className="relative flex flex-col gap-5 px-5 pb-6 pt-6 md:px-10 md:pb-10 wide:mt-auto wide:pt-0">
         <div>
-          <p className="text-balance text-[18px] font-semibold leading-snug md:text-[20px]">
-            A quick, quiet,{" "}
-            <span className="whitespace-nowrap">open-source</span> inbox for
-            your Gmail.
+          <p className="text-[min(18px,4.7vw)] font-semibold leading-snug max-md:wide:text-[15px] md:text-[20px]">
+            The fast, premium inbox for your Gmail.
           </p>
           <p className="mt-1 text-[14px] text-muted-foreground md:text-[15px]">
-            Try five sample emails first. Nothing is sent.
+            Open source. Try five sample emails first.
           </p>
         </div>
-        <div className="grid grid-cols-2 gap-2 md:flex">
+        <div className="grid grid-cols-2 gap-2 md:flex wide:flex">
           <Link
             href="/demo"
             data-testid="link-demo"
@@ -110,28 +108,35 @@ function Hundreds() {
       <h2 className="display max-w-[9ch] text-[13.5vw] wide:text-[min(6.6vw,13dvh)]">
         Hundreds arrive. A&nbsp;few matter.
       </h2>
-      <dl className="max-w-[430px]">
-        {HABITS.map(([keys, name, rest]) => (
-          <div
-            key={name}
-            className="flex items-center gap-4 border-t border-foreground/25 py-3 text-[16px] md:text-[17px]"
-          >
-            <dt className="flex w-[62px] shrink-0 gap-1.5 pointer-coarse:hidden">
-              {keys.map((k) => (
-                <Key
-                  key={k}
-                  className="!h-7 !min-w-7 !rounded-[4px] bg-background !text-[14px]"
-                >
-                  {k}
-                </Key>
-              ))}
-            </dt>
-            <dd className="text-foreground/80">
-              <strong className="text-foreground">{name}</strong> {rest}
-            </dd>
-          </div>
-        ))}
-      </dl>
+      <div className="max-w-[430px]">
+        <h3 className="pb-4 text-[min(20px,5vw)] font-bold md:text-[22px]">
+          Fast, because every move is one{" "}
+          <span className="pointer-coarse:hidden">key.</span>
+          <span className="hidden pointer-coarse:inline">tap.</span>
+        </h3>
+        <dl>
+          {HABITS.map(([keys, name, rest]) => (
+            <div
+              key={name}
+              className="flex items-center gap-4 border-t border-foreground/25 py-3 text-[16px] md:text-[17px]"
+            >
+              <dt className="flex w-[62px] shrink-0 gap-1.5 pointer-coarse:hidden">
+                {keys.map((k) => (
+                  <Key
+                    key={k}
+                    className="!h-7 !min-w-7 !rounded-[4px] bg-background !text-[14px]"
+                  >
+                    {k}
+                  </Key>
+                ))}
+              </dt>
+              <dd className="text-foreground/80">
+                <strong className="text-foreground">{name}</strong> {rest}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </div>
     </section>
   );
 }
@@ -345,19 +350,19 @@ export function Demo() {
 
 const PROMISES: [string, ReactNode][] = [
   [
-    "Your mail stays in Gmail",
-    "Your browser reads it straight from Google. ShreeMail does not store it.",
+    "Fast",
+    "The next message is fetched before you ask for it, and what you do shows at once.",
   ],
   [
-    "Senders are not told",
-    "Pictures inside messages are not loaded, so tracking pictures cannot report that you opened one.",
+    "Premium",
+    "Set like a good book, by day and by night. Choose the font, the text size, the spacing and one accent color.",
   ],
   [
-    "Read it your way",
-    "Choose the font, the text size, the spacing and one accent color.",
+    "Private",
+    "Your browser reads your mail straight from Google. ShreeMail does not store it, and does not load pictures that could report that you opened a message.",
   ],
   [
-    "It is open source",
+    "Open source",
     <>
       Read the code, change it or run your own copy, under the MIT license.{" "}
       <a className="text-link hover:text-foreground" href={CODE}>

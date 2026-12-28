@@ -13,7 +13,7 @@ const TALL = { fetch: 800, hundreds: 700, asleep: 860 };
 export function Photo({
   name,
   // Wherever the `wide` styles do not apply.
-  tall = "not ((min-width: 768px) and (min-aspect-ratio: 1/1))",
+  tall = "not ((min-width: 600px) and (min-aspect-ratio: 5/4))",
   alt = "",
   first,
   className,
