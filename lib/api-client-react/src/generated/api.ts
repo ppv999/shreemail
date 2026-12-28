@@ -39,6 +39,8 @@ import type {
   EmailInput,
   EmailUpdate,
   GetMailPageParams,
+  GmailChange,
+  GmailState,
   HealthStatus,
   ListEmailsParams,
   MailDraft,
@@ -1140,6 +1142,168 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
         TContext
       > => {
       return useMutation(getAssistantConsentMutationOptions(options), queryClient);
+    }
+
+export const getGetGmailUrl = () => {
+
+
+
+
+  return `/api/gmail`
+}
+
+export const getGmail = async ( options?: Parameters<typeof customFetch>[1]): Promise<GmailState> => {
+
+  return customFetch<GmailState>(getGetGmailUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetGmailQueryKey = () => {
+    return [
+    `/api/gmail`
+    ] as const;
+    }
+
+
+export const getGetGmailQueryOptions = <TData = Awaited<ReturnType<typeof getGmail>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getGmail>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetGmailQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getGmail>>> = ({ signal }) => getGmail({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getGmail>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetGmailQueryResult = NonNullable<Awaited<ReturnType<typeof getGmail>>>
+export type GetGmailQueryError = ErrorType<unknown>
+
+
+export function useGetGmail<TData = Awaited<ReturnType<typeof getGmail>>, TError = ErrorType<unknown>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getGmail>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getGmail>>,
+          TError,
+          Awaited<ReturnType<typeof getGmail>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetGmail<TData = Awaited<ReturnType<typeof getGmail>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getGmail>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getGmail>>,
+          TError,
+          Awaited<ReturnType<typeof getGmail>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetGmail<TData = Awaited<ReturnType<typeof getGmail>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getGmail>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetGmail<TData = Awaited<ReturnType<typeof getGmail>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getGmail>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetGmailQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getChangeGmailUrl = () => {
+
+
+
+
+  return `/api/gmail`
+}
+
+export const changeGmail = async (gmailChange: GmailChange, options?: Parameters<typeof customFetch>[1]): Promise<GmailState> => {
+
+  return customFetch<GmailState>(getChangeGmailUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(gmailChange)
+  }
+);}
+
+
+
+
+
+export const getChangeGmailMutationKey = () => ['changeGmail'] as const;
+
+export const getChangeGmailMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changeGmail>>, TError,ChangeGmailMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof changeGmail>>, TError,ChangeGmailMutationVariables, TContext> => {
+
+const mutationKey = getChangeGmailMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof changeGmail>>, ChangeGmailMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  changeGmail(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ChangeGmailMutationResult = NonNullable<Awaited<ReturnType<typeof changeGmail>>>
+    export type ChangeGmailMutationBody = BodyType<GmailChange>
+    export type ChangeGmailMutationError = ErrorType<unknown>
+    export type ChangeGmailMutationVariables = {data: BodyType<GmailChange>}
+
+    export const useChangeGmail = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changeGmail>>, TError,ChangeGmailMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof changeGmail>>,
+        TError,
+        ChangeGmailMutationVariables,
+        TContext
+      > => {
+      return useMutation(getChangeGmailMutationOptions(options), queryClient);
     }
 
 export const getGetAISettingsUrl = () => {

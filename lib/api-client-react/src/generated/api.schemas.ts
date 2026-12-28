@@ -5,6 +5,53 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+export type GmailStateAccess = typeof GmailStateAccess[keyof typeof GmailStateAccess];
+
+
+export const GmailStateAccess = {
+  readonly: 'readonly',
+  modify: 'modify',
+} as const;
+
+export interface GmailState {
+  /** The app is set up with Google */
+  available: boolean;
+  linked: boolean;
+  address?: string;
+  access?: GmailStateAccess;
+  /** Lets this browser use Gmail for up to an hour */
+  token?: string;
+  /** How long the token still works */
+  seconds?: number;
+  /** Google's page for starting a link */
+  url?: string;
+  /** Google confirmed that access has ended */
+  revoked?: boolean;
+}
+
+export type GmailChangeAction = typeof GmailChangeAction[keyof typeof GmailChangeAction];
+
+
+export const GmailChangeAction = {
+  start: 'start',
+  finish: 'finish',
+  renew: 'renew',
+  unlink: 'unlink',
+} as const;
+
+export type GmailChangeAccess = typeof GmailChangeAccess[keyof typeof GmailChangeAccess];
+
+
+export const GmailChangeAccess = {
+  readonly: 'readonly',
+  modify: 'modify',
+} as const;
+
+export interface GmailChange {
+  action: GmailChangeAction;
+  access?: GmailChangeAccess;
+}
+
 export interface AssistantGrant {
   id: string;
   name: string;

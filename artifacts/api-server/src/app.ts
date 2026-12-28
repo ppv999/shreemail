@@ -4,6 +4,7 @@ import { clerkMiddleware } from "@clerk/express";
 import pinoHttp from "pino-http";
 import { origin } from "./mcp/oauth";
 import router from "./routes";
+import { arrival } from "./routes/gmail";
 import { files, headers, pages } from "./site";
 import { logger } from "./lib/logger";
 
@@ -31,7 +32,7 @@ app.use(
   }),
 );
 app.use(express.json({ limit: "192kb" }));
-app.use(remote);
+app.use(remote, arrival);
 // Pages carry no session, so only the API pays for checking one.
 app.use(
   "/api",

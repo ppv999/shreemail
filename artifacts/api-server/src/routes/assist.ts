@@ -1,4 +1,10 @@
-import { Router, type IRouter, type RequestHandler } from "express";
+import {
+  Router,
+  type IRouter,
+  type Request,
+  type RequestHandler,
+  type Response,
+} from "express";
 import { ConfigureAIBody } from "@workspace/api-zod";
 import { ZodError } from "zod";
 import { configure, status, MailError } from "../lib/provider";
@@ -6,12 +12,17 @@ import { listDrafts, saveDraft, discardDraft } from "../lib/drafts";
 import { assist, automatic } from "../lib/mail-ai";
 const router: IRouter = Router();
 // Never forward provider payloads, request bodies or validation details.
-function handle(
-  action: (owner: string, input: unknown) => Promise<unknown>,
+export function handle(
+  action: (
+    owner: string,
+    input: unknown,
+    req: Request,
+    res: Response,
+  ) => Promise<unknown>,
 ): RequestHandler {
   return async (req, res) => {
     try {
-      res.json(await action(res.locals.owner, req.body));
+      res.json(await action(res.locals.owner, req.body, req, res));
     } catch (error) {
       if (error instanceof ZodError)
         res

@@ -4,6 +4,7 @@ import assist from "./assist";
 import { Router, type IRouter } from "express";
 import healthRouter from "./health";
 import emailsRouter from "./emails";
+import gmail from "./gmail";
 
 const router: IRouter = Router();
 
@@ -33,6 +34,7 @@ router.use((req, res, next) => {
 });
 router.use(assistants);
 router.use(assist);
+router.use(gmail);
 router.use(emailsRouter);
 
 export default router;

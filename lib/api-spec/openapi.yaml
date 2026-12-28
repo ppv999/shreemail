@@ -204,6 +204,28 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ConsentResult" }
+  /gmail:
+    get:
+      operationId: getGmail
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GmailState" }
+    post:
+      operationId: changeGmail
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GmailChange" }
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GmailState" }
   /ai/settings:
     get:
       operationId: getAISettings
@@ -291,6 +313,24 @@ paths:
         "502": { description: Service unavailable }
 components:
   schemas:
+    GmailState:
+      type: object
+      required: [available, linked]
+      properties:
+        available: { type: boolean, description: The app is set up with Google }
+        linked: { type: boolean }
+        address: { type: string }
+        access: { type: string, enum: [readonly, modify] }
+        token: { type: string, description: Lets this browser use Gmail for up to an hour }
+        seconds: { type: integer, description: How long the token still works }
+        url: { type: string, description: Google's page for starting a link }
+        revoked: { type: boolean, description: Google confirmed that access has ended }
+    GmailChange:
+      type: object
+      required: [action]
+      properties:
+        action: { type: string, enum: [start, finish, renew, unlink] }
+        access: { type: string, enum: [readonly, modify] }
     AssistantState:
       type: object
       required: [url, preview, grants, events, requests, profile]

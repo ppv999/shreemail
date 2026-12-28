@@ -340,6 +340,35 @@ export const AssistantConsentResponse = zod.object({
 })
 
 
+export const GetGmailResponse = zod.object({
+  "available": zod.boolean().describe('The app is set up with Google'),
+  "linked": zod.boolean(),
+  "address": zod.string().optional(),
+  "access": zod.enum(['readonly', 'modify']).optional(),
+  "token": zod.string().optional().describe('Lets this browser use Gmail for up to an hour'),
+  "seconds": zod.int().optional().describe('How long the token still works'),
+  "url": zod.string().optional().describe('Google\'s page for starting a link'),
+  "revoked": zod.boolean().optional().describe('Google confirmed that access has ended')
+})
+
+
+export const ChangeGmailBody = zod.object({
+  "action": zod.enum(['start', 'finish', 'renew', 'unlink']),
+  "access": zod.enum(['readonly', 'modify']).optional()
+})
+
+export const ChangeGmailResponse = zod.object({
+  "available": zod.boolean().describe('The app is set up with Google'),
+  "linked": zod.boolean(),
+  "address": zod.string().optional(),
+  "access": zod.enum(['readonly', 'modify']).optional(),
+  "token": zod.string().optional().describe('Lets this browser use Gmail for up to an hour'),
+  "seconds": zod.int().optional().describe('How long the token still works'),
+  "url": zod.string().optional().describe('Google\'s page for starting a link'),
+  "revoked": zod.boolean().optional().describe('Google confirmed that access has ended')
+})
+
+
 export const GetAISettingsResponse = zod.object({
   "available": zod.boolean(),
   "active": zod.enum(['openai', 'anthropic', 'none']),

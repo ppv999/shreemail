@@ -15,7 +15,7 @@ export class MailError extends Error {
     super(message);
   }
 }
-function vault() {
+export function vault() {
   const raw = process.env.MAIL_VAULT_KEY;
   if (!raw || !/^[0-9a-f]{64}$/i.test(raw)) return null;
   return Buffer.from(raw, "hex");
@@ -25,14 +25,14 @@ function storageKey() {
   if (!key) throw new MailError(503, "Secure key storage is not configured.");
   return key;
 }
-function seal(owner: string, provider: Provider, secret: string) {
+export function seal(owner: string, purpose: string, secret: string) {
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", storageKey(), iv);
-  cipher.setAAD(Buffer.from(JSON.stringify([owner, provider])));
+  cipher.setAAD(Buffer.from(JSON.stringify([owner, purpose])));
   const data = Buffer.concat([cipher.update(secret, "utf8"), cipher.final()]);
   return Buffer.concat([iv, cipher.getAuthTag(), data]).toString("base64");
 }
-function open(owner: string, provider: Provider, ciphertext: string) {
+export function open(owner: string, purpose: string, ciphertext: string) {
   const data = Buffer.from(ciphertext, "base64");
   const decipher = createDecipheriv(
     "aes-256-gcm",
@@ -40,7 +40,7 @@ function open(owner: string, provider: Provider, ciphertext: string) {
     data.subarray(0, 12),
   );
   decipher.setAuthTag(data.subarray(12, 28));
-  decipher.setAAD(Buffer.from(JSON.stringify([owner, provider])));
+  decipher.setAAD(Buffer.from(JSON.stringify([owner, purpose])));
   try {
     return Buffer.concat([
       decipher.update(data.subarray(28)),
