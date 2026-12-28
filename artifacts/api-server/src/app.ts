@@ -1,17 +1,15 @@
 import { remote } from "./mcp/http";
 import express, { type Express } from "express";
 import { clerkMiddleware } from "@clerk/express";
-import { publishableKeyFromHost } from "@clerk/shared/keys";
-import {
-  CLERK_PROXY_PATH,
-  clerkProxyMiddleware,
-  getClerkProxyHost,
-} from "./middlewares/clerkProxyMiddleware";
 import pinoHttp from "pino-http";
+import { origin } from "./mcp/oauth";
 import router from "./routes";
+import { files, headers, pages } from "./site";
 import { logger } from "./lib/logger";
 
 const app: Express = express();
+app.disable("x-powered-by");
+app.use(headers, files);
 
 app.use(
   pinoHttp({
@@ -32,19 +30,15 @@ app.use(
     },
   }),
 );
-app.disable("x-powered-by");
-app.use(CLERK_PROXY_PATH, clerkProxyMiddleware());
 app.use(express.json({ limit: "192kb" }));
 app.use(remote);
+// Pages carry no session, so only the API pays for checking one.
 app.use(
-  clerkMiddleware((req) => ({
-    publishableKey: publishableKeyFromHost(
-      getClerkProxyHost(req) ?? "",
-      process.env.CLERK_PUBLISHABLE_KEY,
-    ),
-  })),
+  "/api",
+  clerkMiddleware(origin ? { authorizedParties: [origin] } : {}),
+  router,
 );
-app.use("/api", router);
+app.use(pages);
 const onError: express.ErrorRequestHandler = (err, req, res, next) => {
   if (res.headersSent) {
     next(err);

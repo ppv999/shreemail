@@ -30,6 +30,10 @@ remote.all("/api/mcp", async (req, res) => {
       "Authorization, Content-Type, MCP-Protocol-Version, MCP-Session-Id, Last-Event-ID",
     "Access-Control-Allow-Methods": "POST,GET,OPTIONS",
   });
+  if (req.method !== "POST" && req.method !== "OPTIONS") {
+    res.set("Allow", "POST, OPTIONS").status(405).json({ error: "Use POST." });
+    return;
+  }
   if (!origin) {
     res.sendStatus(503);
     return;
@@ -56,10 +60,6 @@ remote.all("/api/mcp", async (req, res) => {
       `Bearer resource_metadata="${metadata}"${token ? ', error="invalid_token"' : ""}`,
     );
     res.status(401).json({ error: "Mailbox authorization required" });
-    return;
-  }
-  if (req.method !== "POST") {
-    res.set("Allow", "POST, OPTIONS").sendStatus(405);
     return;
   }
   if (!(await reserve("transport:" + g.owner, 180, 60))) {

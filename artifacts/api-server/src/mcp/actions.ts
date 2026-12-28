@@ -151,7 +151,7 @@ export async function decide(
   choice: "approve" | "cancel" | "commit",
   grant?: string,
 ) {
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${owner}))`);
     const [item] = await tx
       .select({ r: requests, g: grants })
@@ -232,14 +232,18 @@ export async function decide(
       .values({ owner, name: g.name, action: r.action, result: status });
     return { status };
   });
+  if (result.status === "waiting") counting = true;
+  return result;
 }
+/** Commits what is due, and says whether anything is still waiting. */
 export async function settle() {
-  const due = (
+  const waiting = (
     await pool.query(
-      `select id,owner from mcp_requests where status='waiting' and deadline<=now() order by deadline limit 25`,
+      `select id,owner,deadline<=now() due from mcp_requests where status='waiting' order by deadline limit 25`,
     )
   ).rows;
-  for (const { id, owner } of due) {
+  for (const { id, owner, due } of waiting) {
+    if (!due) continue;
     try {
       await decide(owner, id, "commit");
     } catch {
@@ -249,15 +253,23 @@ export async function settle() {
       );
     }
   }
+  return waiting.length > 0;
 }
+// Watch the clock only while a request is counting down. The look every 30
+// seconds is for requests approved before a restart.
+let counting = true;
 export function startQueue() {
-  let busy = false;
+  let busy = false,
+    skipped = 0;
   setInterval(async () => {
-    if (busy) return;
+    if (busy || (!counting && ++skipped < 60)) return;
     busy = true;
+    skipped = 0;
+    counting = false;
     try {
-      await settle();
+      if (await settle()) counting = true;
     } catch {
+      counting = true;
       console.warn("Trial assistant outbox temporarily unavailable");
     } finally {
       busy = false;

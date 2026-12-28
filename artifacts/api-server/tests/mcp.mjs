@@ -151,7 +151,11 @@ async function link(callback, scopes) {
   return { call, names: list.tools.map((t) => t.name), headers };
 }
 try {
-  const unauth = await fetchLocal("/api/mcp");
+  const stream = await fetchLocal("/api/mcp");
+  assert.equal(stream.status, 405);
+  assert.equal(stream.headers.get("allow"), "POST, OPTIONS");
+  assert.match(stream.headers.get("content-type"), /^application\/json/);
+  const unauth = await fetchLocal("/api/mcp", { method: "POST" });
   assert.equal(unauth.status, 401);
   assert(unauth.headers.has("WWW-Authenticate"));
   const meta = await json("/.well-known/oauth-protected-resource/api/mcp");
@@ -272,7 +276,7 @@ try {
   const grant = (await inspect()).grants[0];
   await change("revoke", grant.id);
   assert.equal(
-    (await fetchLocal("/api/mcp", { headers: claude.headers })).status,
+    (await fetchLocal("/api/mcp", { method: "POST", headers: claude.headers })).status,
     401,
   );
   assert.throws(() => mailbox("gmail"));
