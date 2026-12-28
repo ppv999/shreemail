@@ -19,6 +19,24 @@ let _baseUrl: string | null = null;
 let _authTokenGetter: AuthTokenGetter | null = null;
 
 /**
+ * Lets a web app start rendering before its sign-in library has loaded, while
+ * cookie-authenticated requests wait for a usable session.
+ */
+export type SessionGate = {
+  /** A promise only while requests must wait, so warm requests are not delayed. */
+  ready: () => Promise<void> | undefined;
+  /** Refresh the session after a 401. False when the person is signed out. */
+  renew: () => Promise<boolean>;
+};
+
+let _sessionGate: SessionGate | null = null;
+
+/** Register the gate used before each request. Pass `null` to clear it. */
+export function setSessionGate(gate: SessionGate | null): void {
+  _sessionGate = gate;
+}
+
+/**
  * Set a base URL that is prepended to every relative request URL
  * (i.e. paths that start with `/`).
  *
@@ -360,7 +378,21 @@ export async function customFetch<T = unknown>(
 
   const requestInfo = { method, url: resolveUrl(input) };
 
-  const response = await fetch(input, { ...init, method, headers });
+  const waiting = _sessionGate?.ready();
+  if (waiting) await waiting;
+
+  let response = await fetch(input, { ...init, method, headers });
+
+  // A 401 is refused before anything happens, so one repeat is safe. It covers
+  // a session cookie that expired while the tab was asleep.
+  if (
+    response.status === 401 &&
+    _sessionGate &&
+    !isRequest(input) &&
+    (await _sessionGate.renew())
+  ) {
+    response = await fetch(input, { ...init, method, headers });
+  }
 
   if (!response.ok) {
     const errorData = await parseErrorBody(response, method);

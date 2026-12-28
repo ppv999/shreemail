@@ -1,7 +1,9 @@
 import path from 'path';
+import { clerkJSScriptUrl } from '@clerk/shared/loadClerkJsScript';
+import { parsePublishableKey } from '@clerk/shared/keys';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
-import { defineConfig } from 'vite';
+import { defineConfig, type HtmlTagDescriptor, type Plugin } from 'vite';
 
 import runtimeErrorOverlay from '@replit/vite-plugin-runtime-error-modal';
 
@@ -27,10 +29,86 @@ if (!basePath) {
   );
 }
 
+// The code each address needs, so it downloads beside the main script instead
+// of after it. Someone already signed in goes from / straight to the inbox.
+const pages: Record<string, string> = {
+  '/': 'welcome',
+  '/demo': 'welcome',
+  '/notices': 'notices',
+  '/inbox': 'mail',
+  '/gmail': 'gmail',
+};
+function startEarly(base: string): Plugin {
+  const publishableKey = process.env.VITE_CLERK_PUBLISHABLE_KEY;
+  const proxyUrl = process.env.VITE_CLERK_PROXY_URL;
+  return {
+    name: 'swift-start-early',
+    transformIndexHtml: {
+      order: 'post',
+      handler(_html, { bundle, chunk: entry }) {
+        const files: Record<string, string[]> = {};
+        for (const [route, page] of Object.entries(pages)) {
+          const found = Object.values(bundle ?? {}).find(
+            (c) =>
+              c.type === 'chunk' &&
+              c.facadeModuleId?.endsWith(`/src/pages/${page}.tsx`),
+          );
+          if (found?.type !== 'chunk') continue;
+          files[route] = [found.fileName, ...found.imports].filter(
+            (f) => f !== entry?.fileName && !entry?.imports.includes(f),
+          );
+        }
+        const script = `(function(base,files){
+          var signedIn=/(^|; )__session=/.test(document.cookie),page=location.pathname.slice(base.length-1);
+          if(signedIn&&page==="/")page="/inbox";
+          if(signedIn&&(page==="/inbox"||page==="/gmail"))document.documentElement.classList.add("signed-in");
+          (files[page]||[]).forEach(function(file){var link=document.createElement("link");link.rel="modulepreload";link.crossOrigin="";link.href=base+file;document.head.append(link)});
+        })(${JSON.stringify(base)},${JSON.stringify(files)})`;
+        const tags: HtmlTagDescriptor[] = [
+          {
+            tag: 'script',
+            children: script.replace(/\n\s*/g, ''),
+            injectTo: 'head-prepend',
+          },
+        ];
+        if (publishableKey) {
+          const api = parsePublishableKey(publishableKey)?.frontendApi;
+          // Clerk's React package looks for this tag before adding its own.
+          tags.push(
+            {
+              tag: 'link',
+              attrs: {
+                rel: 'preconnect',
+                crossorigin: 'anonymous',
+                href: proxyUrl ?? `https://${api}`,
+              },
+              injectTo: 'head-prepend',
+            },
+            {
+              tag: 'script',
+              attrs: {
+                async: true,
+                crossorigin: 'anonymous',
+                'data-clerk-js-script': true,
+                'data-clerk-publishable-key': publishableKey,
+                ...(proxyUrl ? { 'data-clerk-proxy-url': proxyUrl } : {}),
+                src: clerkJSScriptUrl({ publishableKey, proxyUrl }),
+              },
+              injectTo: 'head',
+            },
+          );
+        }
+        return tags;
+      },
+    },
+  };
+}
+
 export default defineConfig({
   base: basePath,
   plugins: [
     react(),
+    startEarly(basePath),
     tailwindcss({ optimize: false }),
     runtimeErrorOverlay(),
     ...(process.env.NODE_ENV !== 'production' &&

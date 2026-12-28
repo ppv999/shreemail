@@ -1,14 +1,18 @@
-import { useAuth, UserProfile } from "@clerk/react";
-import { Accounts, Login, AccountControls } from "./account";
-import Notices from "@/pages/notices";
-import Welcome, { Demo } from "@/pages/welcome";
+import { useAuth, useClerk, UserProfile } from "@clerk/react";
+import { Accounts, Forms, Login, AccountControls } from "./account";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { Provider as TooltipProvider } from "@radix-ui/react-tooltip";
 import { inboxPrefetch } from "@/hooks/use-mailbox";
+import { Shell } from "@/components/shell";
 const Connect = lazy(() => import("./pages/connect"));
 const MailPage = lazy(() => import("./pages/mail"));
+const Welcome = lazy(() => import("./pages/welcome"));
+const Demo = lazy(() =>
+  import("./pages/welcome").then((page) => ({ default: page.Demo })),
+);
+const Notices = lazy(() => import("./pages/notices"));
 import NotFound from "@/pages/not-found";
 import {
   Link,
@@ -49,29 +53,19 @@ function PrivateRoutes({ owner }: { owner: string }) {
               <Link href="/inbox" className="mb-5 inline-flex text-link">
                 ← Back to inbox
               </Link>
-              <UserProfile routing="path" path={`${basePath}/account`} />
+              <Forms>
+                <UserProfile routing="path" path={`${basePath}/account`} />
+              </Forms>
             </div>
           </main>
         </Route>
         <Route path="/gmail">
-          <Suspense
-            fallback={
-              <p role="status" className="p-8">
-                Loading Gmail setup…
-              </p>
-            }
-          >
+          <Suspense fallback={<Shell label="Opening Gmail…" />}>
             <GmailSetup />
           </Suspense>
         </Route>
         <Route path="/inbox">
-          <Suspense
-            fallback={
-              <p className="p-8" role="status">
-                Opening inbox…
-              </p>
-            }
-          >
+          <Suspense fallback={<Shell label="Opening inbox…" />}>
             <MailPage owner={owner} account={<AccountControls />} />
           </Suspense>
         </Route>
@@ -83,63 +77,67 @@ function PrivateRoutes({ owner }: { owner: string }) {
 function Routes() {
   const [location] = useLocation();
   const { isLoaded, userId } = useAuth();
+  // `isLoaded` can come from the saved session. This is Clerk itself.
+  const { loaded } = useClerk();
   const [slow, setSlow] = useState(false);
   useEffect(() => {
-    if (isLoaded) return;
+    if (loaded) return;
     const timer = setTimeout(() => setSlow(true), 10000);
     return () => clearTimeout(timer);
-  }, [isLoaded]);
+  }, [loaded]);
   return (
     <ErrorBoundary resetKey={location}>
-      <Switch>
-        <Route path="/">
-          {userId ? <Redirect to="/inbox" /> : <Welcome />}
-        </Route>
-        <Route path="/demo" component={Demo} />
-        <Route path="/notices" component={Notices} />
-        {!isLoaded ? (
-          <Route>
-            <div
-              role="status"
-              className="grid h-dvh place-content-center text-center"
-            >
-              {slow ? (
-                <>
-                  <p>Could not load sign-in.</p>
-                  <button
-                    className="btn-line mt-4"
-                    onClick={() => window.location.reload()}
-                  >
-                    Try again
-                  </button>
-                </>
-              ) : (
-                "Opening Swift Mail…"
-              )}
-            </div>
+      <Suspense fallback={<div className="h-dvh bg-background" />}>
+        <Switch>
+          <Route path="/">
+            {userId ? <Redirect to="/inbox" /> : <Welcome />}
           </Route>
-        ) : null}
-        <Route path="/sign-in/*?">
-          {userId ? <Redirect to="/inbox" /> : <Login />}
-        </Route>
-        <Route path="/sign-up/*?">
-          {userId ? <Redirect to="/inbox" /> : <Login register />}
-        </Route>
-        <Route>
-          {userId ? (
-            <PrivateRoutes key={userId} owner={userId} />
-          ) : (
-            <Redirect
-              to={
-                /^\/connect\/[a-f0-9-]{36}$/.test(location)
-                  ? "/sign-in?redirect_url=" +
-                    encodeURIComponent(basePath + location)
-                  : "/sign-in"
-              }
-            />
-          )}
-        </Route>
-      </Switch>
+          <Route path="/demo" component={Demo} />
+          <Route path="/notices" component={Notices} />
+          {!isLoaded || (slow && !loaded) ? (
+            <Route>
+              <div
+                role="status"
+                className="grid h-dvh place-content-center text-center"
+              >
+                {slow ? (
+                  <>
+                    <p>Could not load sign-in.</p>
+                    <button
+                      className="btn-line mt-4"
+                      onClick={() => window.location.reload()}
+                    >
+                      Try again
+                    </button>
+                  </>
+                ) : (
+                  "Opening Swift Mail…"
+                )}
+              </div>
+            </Route>
+          ) : null}
+          <Route path="/sign-in/*?">
+            {userId ? <Redirect to="/inbox" /> : <Login />}
+          </Route>
+          <Route path="/sign-up/*?">
+            {userId ? <Redirect to="/inbox" /> : <Login register />}
+          </Route>
+          <Route>
+            {userId ? (
+              <PrivateRoutes key={userId} owner={userId} />
+            ) : (
+              <Redirect
+                to={
+                  /^\/connect\/[a-f0-9-]{36}$/.test(location)
+                    ? "/sign-in?redirect_url=" +
+                      encodeURIComponent(basePath + location)
+                    : "/sign-in"
+                }
+              />
+            )}
+          </Route>
+        </Switch>
+      </Suspense>
     </ErrorBoundary>
   );
 }

@@ -25,11 +25,19 @@
     <link rel="manifest" href="%BASE_URL%manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="%BASE_URL%favicon.svg" />
     <link rel="apple-touch-icon" href="%BASE_URL%apple-touch-icon.png" />
-    <link rel="preload" as="font" type="font/woff2" crossorigin href="%BASE_URL%fonts/archivo-latin-standard-normal.woff2" />
-    <link rel="stylesheet" href="%BASE_URL%fonts/mail.css" />
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/src/fonts/archivo-latin-standard-normal.woff2" />
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- Same frame as components/shell.tsx, so opening mail never starts blank. -->
+      <div class="boot" aria-hidden="true">
+        <div class="ink flex h-[50px] items-center gap-2 px-3 dark:border-b md:h-[54px] md:px-6">
+          <svg viewBox="0 0 32 30" class="h-5 w-7 md:h-6 md:w-8"><path fill="currentColor" d="M3 28 L8 12 Q10 6 16 5 L30 2 L3 28 Z M9 27 L29 7 L26 18 L20 20 L24 20 Q21 26 15 26 Z" /></svg>
+          <span class="display text-[16px] md:text-[18px]">Swift Mail</span>
+        </div>
+        <div class="h-14 border-b"></div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

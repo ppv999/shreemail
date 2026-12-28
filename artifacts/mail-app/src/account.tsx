@@ -1,21 +1,23 @@
 import { Mark } from "@/components/mail/bits";
 import { ClerkProvider, SignIn, SignUp, useClerk, useUser } from "@clerk/react";
-import { publishableKeyFromHost } from "@clerk/react/internal";
 import { useLocation, Link } from "wouter";
 import { useEffect, useState, type ReactNode } from "react";
 import { resetTrial } from "@workspace/api-client-react";
+import {
+  clerkKey,
+  clerkProxy,
+  formsLoaded,
+  initialState,
+  sessionReady,
+  type InitialState,
+} from "@/lib/session";
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, "");
-const clerkPubKey = publishableKeyFromHost(
-  window.location.hostname,
-  import.meta.env.VITE_CLERK_PUBLISHABLE_KEY,
-);
-const clerkProxyUrl = import.meta.env.VITE_CLERK_PROXY_URL;
 function stripBase(path: string) {
   return basePath && path.startsWith(basePath)
     ? path.slice(basePath.length) || "/"
     : path;
 }
-if (!clerkPubKey) throw new Error("Authentication configuration is missing");
+if (!clerkKey) throw new Error("Authentication configuration is missing");
 const appearance = {
   cssLayerName: "clerk",
   options: {
@@ -52,8 +54,10 @@ export function Accounts({ children }: { children: ReactNode }) {
   const [, setLocation] = useLocation();
   return (
     <ClerkProvider
-      publishableKey={clerkPubKey}
-      proxyUrl={clerkProxyUrl}
+      publishableKey={clerkKey}
+      proxyUrl={clerkProxy}
+      initialState={initialState as InitialState}
+      prefetchUI={formsLoaded ? undefined : false}
       appearance={appearance}
       signInUrl={`${basePath}/sign-in`}
       signUpUrl={`${basePath}/sign-up`}
@@ -77,45 +81,80 @@ export function Accounts({ children }: { children: ReactNode }) {
       routerPush={(to) => setLocation(stripBase(to))}
       routerReplace={(to) => setLocation(stripBase(to), { replace: true })}
     >
+      <Session />
       {children}
     </ClerkProvider>
   );
 }
+/** Opens the API to requests that were waiting for Clerk. */
+function Session() {
+  const clerk = useClerk();
+  const { loaded } = clerk;
+  useEffect(() => {
+    if (loaded)
+      sessionReady(
+        async () => clerk.session?.getToken({ skipCache: true }) ?? null,
+      );
+  }, [clerk, loaded]);
+  return null;
+}
+/** Clerk's forms load with the page, so reload when they were skipped. */
+export function Forms({ children }: { children: ReactNode }) {
+  useEffect(() => {
+    if (!formsLoaded) window.location.reload();
+  }, []);
+  return formsLoaded ? children : null;
+}
 export function Login({ register = false }: { register?: boolean }) {
   useEffect(() => {
-    document.title = (register ? "Create account" : "Sign in") + " · Swift Mail";
+    document.title =
+      (register ? "Create account" : "Sign in") + " · Swift Mail";
   }, [register]);
   return (
     <main className="access pane-scroll h-dvh bg-white text-[#1b1a19]">
       <div className="flex min-h-dvh flex-col md:grid md:grid-cols-[minmax(0,1fr)_max(50%,450px)]">
         <aside className="relative isolate p-6 md:sticky md:top-0 md:h-dvh md:bg-[#eee] md:p-9">
-          <div aria-hidden="true" className="absolute inset-0 -z-10 hidden bg-cover bg-center md:block"
-            style={{backgroundImage: `url(${basePath}/images/swift-dive.jpg)`}} />
-          <Link href="/" className="display inline-flex items-center gap-2.5 text-[19px]">
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 -z-10 hidden bg-cover bg-center md:block"
+            style={{
+              backgroundImage: `url(${basePath}/images/swift-dive.jpg)`,
+            }}
+          />
+          <Link
+            href="/"
+            className="display inline-flex items-center gap-2.5 text-[19px]"
+          >
             <Mark className="h-6 w-[34px]" /> Swift Mail
           </Link>
         </aside>
         <div className="flex min-w-0 flex-1 flex-col px-6 pb-6 md:px-10 md:py-9">
           <div className="mx-auto my-auto w-full max-w-[390px] py-10">
-            {register ? (
-              <SignUp
-                routing="path"
-                path={`${basePath}/sign-up`}
-                signInUrl={`${basePath}/sign-in`}
-              />
-            ) : (
-              <SignIn
-                routing="path"
-                path={`${basePath}/sign-in`}
-                signUpUrl={`${basePath}/sign-up`}
-              />
-            )}
+            <Forms>
+              {register ? (
+                <SignUp
+                  routing="path"
+                  path={`${basePath}/sign-up`}
+                  signInUrl={`${basePath}/sign-in`}
+                />
+              ) : (
+                <SignIn
+                  routing="path"
+                  path={`${basePath}/sign-in`}
+                  signUpUrl={`${basePath}/sign-up`}
+                />
+              )}
+            </Forms>
           </div>
           <footer className="mx-auto w-full max-w-[390px] border-t border-black/15 pt-4 text-[13px] leading-5 text-[#615f5b]">
             <p>Trial messages stay in Sent and aren’t delivered.</p>
             <div className="mt-2 flex flex-wrap justify-between gap-x-4 font-medium text-[#242322]">
-              <Link className="text-link py-1" href="/demo">Try the demo</Link>
-              <Link className="text-link py-1" href="/notices">Trial terms and privacy</Link>
+              <Link className="text-link py-1" href="/demo">
+                Try the demo
+              </Link>
+              <Link className="text-link py-1" href="/notices">
+                Trial terms and privacy
+              </Link>
             </div>
           </footer>
         </div>

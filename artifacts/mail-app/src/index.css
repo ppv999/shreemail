@@ -1,4 +1,5 @@
 @layer theme, base, clerk, components, utilities;
+@import './fonts/mail.css';
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @plugin "@tailwindcss/typography";
@@ -395,6 +396,10 @@
     inset: -1px;
   }
 }
+
+/* The frame index.html shows for a signed-in visitor until the app starts. */
+.boot { display: none; }
+.signed-in .boot { display: block; }
 
 /* Swift Mail */
 @layer base {
