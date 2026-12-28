@@ -25,13 +25,13 @@ Mail travels between the browser and Google only. It never passes through this s
 
 Somebody who leaves the Gmail box empty is signed in all the same. `/gmail` tells them what is missing and offers to link, with full access or read only. That is the same trip, started by `POST /api/gmail {action: "start", access}`, and it has to end in the session that started it.
 
-A session lasts thirty days after the last visit. `POST /api/sign-out` ends it on one browser or on all of them. `DELETE /api/account` deletes the row in `people`. Every table that names a person refers to that row, so theirs go with it in the same step, and nothing can be written for them afterwards. Then it ends the access at Google. A new table needs the same reference (`person()` in `lib/db/src/schema/people.ts`); `tests/sign-in.mjs` fails without it.
+A session lasts thirty days after the last visit. `POST /api/sign-out` ends it on one browser or on all of them. `DELETE /api/account` deletes the row in `people`. Every table with an owner refers to that row, so theirs go with it in the same step, and nothing can be written there for them afterwards. The counts in `trial_usage` have the ID in their key and are deleted beside it. Then it asks Google to end the access, unless somebody else here has linked the same mailbox. A new table needs the same reference (`person()` in `lib/db/src/schema/people.ts`). `tests/sign-in.mjs` fails when a column called `owner` or `owner_id` has none.
 
 ## Linked mailboxes
 
 `GET /api/gmail` gives the browser its hour-long key. `renew` replaces a key Gmail refused, and `unlink` deletes the stored key and revokes it at Google. When Google has ended a link, the row keeps the address and loses the key.
 
-Google ends every link to an address when one of them is revoked. So if somebody else here has linked the same address, `unlink` only deletes the person's own key and answers `shared`.
+Google ends every link to an address when one of them is revoked. So if somebody else here has linked the same address, `unlink` only deletes the person's own key and answers `shared`. Deleting an account and linking another mailbox follow the same rule.
 
 A page belongs to one address. When another tab links another one, the first page stops and says so.
 

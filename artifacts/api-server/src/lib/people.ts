@@ -104,9 +104,8 @@ export async function account(owner: string) {
   return { ...person, admin: isAdmin(found) };
 }
 
-/** Removes the person and everything kept for them, here and at Google. */
-export async function remove(res: Response, owner: string) {
-  const linked = await db.transaction(async (tx) => {
+const erase = (owner: string) =>
+  db.transaction(async (tx) => {
     // Whoever is writing for them finishes first, and nobody can after this.
     const me = eq(people.id, owner);
     await tx.select({ id: people.id }).from(people).where(me).for("update");
@@ -121,6 +120,19 @@ export async function remove(res: Response, owner: string) {
     );
     return row;
   });
+/** Whether Postgres stopped this one because it and another waited in a ring. */
+const crossed = (error: unknown) =>
+  (error as { cause?: { code?: string } }).cause?.code === "40P01";
+
+/** Removes the person and everything kept for them, here and at Google. */
+export async function remove(res: Response, owner: string) {
+  // Others lock their own rows first and the person after, here it is the
+  // other way round. Whoever is stopped begins again, once the other is done.
+  const again = (error: unknown) => {
+    if (crossed(error)) return erase(owner);
+    throw error;
+  };
+  const linked = await erase(owner).catch(again).catch(again).catch(again);
   forget(res);
   // Last, because it cannot be taken back.
   if (linked) await release(linked);

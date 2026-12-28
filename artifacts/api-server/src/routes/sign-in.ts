@@ -21,9 +21,17 @@ const send = (res: Response, { url, held }: ReturnType<typeof depart>) => {
   hold(res, held);
   res.redirect(303, url);
 };
-/** The page finds the words for the reason. `to` is still there to go on to. */
+/**
+ * The page finds the words for the reason. An assistant's request needs no
+ * Gmail, so somebody signed in goes on to it all the same.
+ */
 const stop = (res: Response, page: string, reason: string, to?: string) =>
-  res.redirect(303, `${page}?problem=${reason}${to ? "&to=" + to : ""}`);
+  res.redirect(
+    303,
+    to && page === "/gmail"
+      ? to
+      : `${page}?problem=${reason}${to ? "&to=" + to : ""}`,
+  );
 /** An assistant's request to go on to afterwards, and no other address. */
 const wish = ({ query }: Request) => {
   const to = String(query.to);
@@ -83,8 +91,7 @@ arrival.get(callback, async (req, res) => {
     const { grant, person } = await exchange(trip, code);
     if (owner) {
       if ((await signedIn(req, res)) !== owner) throw new Halt("expired");
-      // An assistant can be connected without Gmail.
-      if (!trip.to || allows(grant, ask)) await link(owner, ask, grant);
+      await link(owner, ask, grant);
       return res.redirect(303, to);
     }
     await signIn(req, res, person);
@@ -106,7 +113,7 @@ arrival.get(callback, async (req, res) => {
           { prompt: "consent", login_hint: person.id },
         ),
       );
-    else if (!open && !trip.to) throw new Halt("refused");
+    else if (!open) throw new Halt("refused");
     res.redirect(303, to);
   } catch (error) {
     if (!(error instanceof Halt || error instanceof MailError)) {

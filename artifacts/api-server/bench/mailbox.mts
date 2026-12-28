@@ -16,6 +16,8 @@ const {
 );
 assert.equal(server.dir, socket + "/db");
 assert.equal(server.addr, null);
+await pool.query(`insert into people (id,email,name,proven)
+ select id, id||'@example.test', '', false from unnest(array['benchmark','separate']) id`);
 await pool.query(`insert into emails (owner_id,id,from_name,from_email,to_email,subject,body,received_at,category)
  select 'benchmark',n,'Sender','sender@example.test','me@example.test','Subject '||n,
  repeat('body ',220)||case when n%200=0 then 'needle' else '' end,

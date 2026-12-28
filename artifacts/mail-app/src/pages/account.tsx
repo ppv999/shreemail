@@ -82,7 +82,7 @@ export default function AccountPage() {
         </Row>
         <Row
           title="Delete account"
-          text="Ends the link to Gmail and removes everything ShreeMail keeps for you: your account, trial inbox, drafts, settings, AI keys and connected assistants. Your mail at Google stays as it is."
+          text="Removes everything ShreeMail keeps for you: your account, the Gmail link, trial inbox, drafts, settings, AI keys and connected assistants. Your mail at Google stays as it is."
         >
           <button
             className="btn-line"

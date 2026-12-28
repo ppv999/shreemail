@@ -64,8 +64,9 @@
         <code>email</code> and <code>profile</code>): the ID of your Google
         account, your email address and your name. Google also says whether the
         address is confirmed and whether it belongs to a Google Workspace, and
-        sends a link to your profile picture. From this, ShreeMail keeps only a
-        yes or no: whether Google itself runs the address.
+        sends a link to your profile picture. Of these last three, ShreeMail
+        keeps only one yes or no: whether Google itself runs the address. It is
+        used only to decide who may open the list of users described below.
       </li>
       <li>
         <strong>Your Gmail, to manage mail</strong> (Google’s permission
@@ -95,8 +96,8 @@
 
     <h2>How ShreeMail uses Google user data</h2>
     <p>
-      Only to sign you in, to give you the mail screen you are using, and to see
-      who uses ShreeMail and how much:
+      Only to sign you in, to give you the mail screen you are using, to enforce
+      usage limits, and to see who uses ShreeMail and how much:
     </p>
     <ul>
       <li>
@@ -223,14 +224,16 @@
     <h2>How long data is kept, and how to delete it</h2>
     <ul>
       <li>
-        <strong>Your account:</strong> kept until you delete it. Open
+        <strong>Your account:</strong> kept until you delete it. Sign in, open
         <a href="%BASE_URL%account">your account page</a> and choose
         <em>Delete account</em>. ShreeMail then deletes everything its database
         holds for you at once: your name and address, your visits, the Gmail
         link, the trial inbox, drafts, settings, snippets, AI keys, connected
         assistants and the counts for usage limits. If you linked Gmail, it also
-        asks Google to end the access. Display settings stay in your browser
-        until you clear its data.
+        asks Google to end the access. Display settings and a few entries
+        without personal data stay in that browser until you clear its data.
+        Other browsers you used can still hold your account ID and VIP contacts
+        too, until you clear theirs.
       </li>
       <li>
         <strong>Gmail link:</strong> to end only this, choose
@@ -249,7 +252,8 @@
         <strong>Signing out:</strong> ends your session on this browser or on
         all of them. A session also ends by itself about 30 days after your last
         visit. Your account and the Gmail link stay, so that you find your mail
-        when you sign in again.
+        when you sign in again. A Gmail page that is still open in another
+        browser can go on for up to an hour.
       </li>
       <li>
         <strong>At Google:</strong> you can also remove ShreeMail in your
@@ -258,8 +262,10 @@
         >. The key stops working, and ShreeMail erases it when it next tries to
         use it. ShreeMail keeps your address, to help you link again. To have it
         deleted too, delete your account. Google can still list ShreeMail there
-        after you delete your account, if you never linked Gmail or if Google
-        did not answer. You can then remove it there yourself.
+        after you delete your account: if the Gmail of the address you sign in
+        with was not linked at that moment, if another ShreeMail account has
+        linked it too, or if Google did not answer. ShreeMail does not tell you
+        when that happens. You can then remove it there yourself.
       </li>
       <li>
         <strong>Trial inbox:</strong> Settings → <em>Reset trial inbox</em>
@@ -284,7 +290,8 @@
       <li>
         <strong>Backups and logs:</strong> deleted data can stay in the backups
         of the database for up to seven days. Technical logs are kept for up to
-        30 days, and the counts for usage limits for about two days.
+        30 days. The counts for usage limits are deleted after about two days,
+        or at once when you delete your account.
       </li>
     </ul>
 

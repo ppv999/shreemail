@@ -3,7 +3,7 @@ import { origin } from "../mcp/oauth";
 
 // Browsers accept a __Host- cookie only over HTTPS and only from this very
 // address, so nobody else can plant one. The page reads by the same rule.
-const secure = origin.startsWith("https:");
+const secure = !origin.startsWith("http:");
 const full = (name: string) => (secure ? "__Host-" : "") + name;
 const options = { secure, sameSite: "lax", path: "/" } as const;
 

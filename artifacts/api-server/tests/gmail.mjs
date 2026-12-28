@@ -31,9 +31,11 @@ const base = "http://127.0.0.1:" + listener.address().port;
 
 const google = fakeGoogle();
 const { keys, revoked } = google;
+// New addresses each time, so a run that was cut short does not disturb the next.
+const run = randomBytes(4).toString("hex");
 const account = (name) => ({
   sub: String(BigInt("0x" + randomBytes(8).toString("hex"))),
-  email: name + "@fixture.example",
+  email: `${name}.${run}@fixture.example`,
 });
 // Two people of the app, and mailboxes either of them may link.
 const a = account("a"),

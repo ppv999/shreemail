@@ -33,14 +33,20 @@ const base = "http://127.0.0.1:" + listener.address().port;
 
 const google = fakeGoogle();
 const digits = () => String(BigInt("0x" + randomBytes(8).toString("hex")));
-const ana = { sub: digits(), email: "ana.fixture@gmail.com", name: "Ana" };
+// New ones each time, so a run that was cut short does not disturb the next.
+const run = randomBytes(4).toString("hex");
+const ana = { sub: digits(), email: `ana.${run}@gmail.com`, name: "Ana" };
 const ben = {
   sub: digits(),
-  email: "ben@fixture.example",
+  email: `ben.${run}@fixture.example`,
   name: "Ben",
   hd: "fixture.example",
 };
-const eve = { sub: digits(), email: "eve@fixture.example", name: "Eve" };
+const eve = {
+  sub: digits(),
+  email: `eve.${run}@fixture.example`,
+  name: "Eve",
+};
 const all = [ana, ben, eve];
 const rows = async (table, owner, column = "owner") =>
   (await pool.query(`select * from ${table} where ${column}=$1`, [owner.sub]))
@@ -102,6 +108,14 @@ try {
     "/sign-in?problem=expired",
   );
   assert.equal(google.exchanges, 0);
+  // Whoever comes back after more than ten minutes starts again.
+  const { now } = Date;
+  Date.now = () => now() + 601_000;
+  assert.equal(
+    await a.follow(google.agree(url, ana)),
+    "/sign-in?problem=expired",
+  );
+  Date.now = now;
   // The person turned back on Google's page.
   assert.equal(
     await a.follow(`${callback}?error=access_denied&state=${asked.state}`),
@@ -212,7 +226,10 @@ try {
     );
   await age(3);
   await a.ask("/account");
-  assert((await expires()) - Date.now() > 29.9 * 86_400_000);
+  const renewed = await expires();
+  assert(renewed - Date.now() > 29.9 * 86_400_000);
+  await a.ask("/account");
+  assert.deepEqual(await expires(), renewed);
   await age(-1);
   await a.ask("/account", { status: 401 });
   assert.equal(a.jar.size, 0);
@@ -258,6 +275,18 @@ try {
     request,
   );
   assert.equal((await b.ask("/gmail")).linked, false);
+  // Or when Google has no mailbox for them, or they turn back there.
+  const { profile } = google;
+  google.profile = () => new Response("{}", { status: 400 });
+  const fresh = await signIn(b, ben, { query: "?to=" + request });
+  assert.equal(await b.follow(google.agree(fresh, ben)), request);
+  google.profile = profile;
+  const last = new URL(await signIn(b, ben, { query: "?to=" + request }));
+  const state = last.searchParams.get("state");
+  assert.equal(
+    await b.follow(`${callback}?error=access_denied&state=${state}`),
+    request,
+  );
   const third = await signIn(b, ben);
   assert.equal(await b.follow(google.agree(third, ben)), "/gmail");
   assert.equal((await b.ask("/gmail")).address, ben.email);
@@ -328,7 +357,7 @@ try {
   // The admin page is for the people named on the server, and only when Google
   // itself answers for their address.
   await a.ask("/admin", { status: 403 });
-  process.env.ADMIN_EMAILS = `Ana.Fixture@gmail.com, ${ben.email} ${eve.email}`;
+  process.env.ADMIN_EMAILS = `Ana.${run}@Gmail.com, ${ben.email} ${eve.email}`;
   const report = await a.ask("/admin");
   assert((await a.ask("/account")).admin);
   const mine = report.list.find((person) => person.id === ana.sub);
@@ -386,7 +415,34 @@ try {
   );
   assert((await rows("emails", ana, "owner_id")).length > 0);
   const before = google.revoked.length;
-  await a.ask("/account", { method: "DELETE", status: 204 });
+  // An assistant's draft is on its way at that very moment. It locks the draft
+  // first and the person after, so the two wait for each other.
+  await pool.query(
+    "insert into mail_drafts(owner,to_email,subject,body,kind) values($1,'','','','new')",
+    [ana.sub],
+  );
+  const sending = await pool.connect();
+  await sending.query("begin");
+  await sending.query("delete from mail_drafts where owner=$1", [ana.sub]);
+  const { rows: me } = await sending.query("select pg_backend_pid() pid");
+  const leaving = a.ask("/account", { method: "DELETE", status: 204 });
+  for (let waits = 0; !waits;)
+    waits = (
+      await pool.query(
+        "select 1 from pg_stat_activity where $1=any(pg_blocking_pids(pid))",
+        [me[0].pid],
+      )
+    ).rowCount;
+  await sending
+    .query(
+      "insert into emails(owner_id,from_name,from_email,to_email,subject,body) values($1,'','','','','')",
+      [ana.sub],
+    )
+    .then(() => sending.query("commit"))
+    // Which of the two Postgres stops is its own choice.
+    .catch(() => sending.query("rollback"));
+  await leaving;
+  sending.release();
   assert.equal(google.revoked.length, before + 1);
   assert.equal(a.jar.size, 0);
   const { rows: tables } = await pool.query(
