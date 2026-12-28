@@ -1,11 +1,8 @@
 import { modifier } from "@/lib/shortcut-key";
 import { WritingCommands, type WritingMode } from "./writing-commands";
 import { Writer } from "./assist";
-import { useEffect, useRef, useState } from "react";
-import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { ArrowLeft, Ellipsis } from "lucide-react";
-import { z } from "zod";
 import type { Draft } from "@/lib/mail";
 import { cn } from "@/lib/utils";
 import { Tip } from "./bits";
@@ -24,6 +21,34 @@ interface Props {
   onClose: () => void;
   onDiscard: () => void;
   onQueue: (draft: Draft) => void;
+}
+
+type Field = keyof Draft;
+type Problems = Partial<Record<Field, string>>;
+const FIELDS: Field[] = ["toEmail", "subject", "body"];
+// The same address rule the server applies.
+const ADDRESS =
+  /^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$/;
+
+function check(draft: Draft, kind: Props["kind"], quote: string): Problems {
+  const to = draft.toEmail.trim();
+  return {
+    toEmail: !to
+      ? "Add a recipient."
+      : ADDRESS.test(to)
+        ? undefined
+        : "That is not a complete email address.",
+    subject:
+      draft.subject.length > 300
+        ? "Keep the subject under 300 characters."
+        : undefined,
+    body:
+      draft.body.length > 19990 - quote.length
+        ? "This message is too long to save. Shorten it."
+        : kind !== "forward" && !draft.body.trim()
+          ? "Write a message first."
+          : undefined,
+  };
 }
 
 export function Composer({
@@ -54,45 +79,43 @@ export function Composer({
     quote: string;
     subject: string;
   } | null>(null);
-  const schema = z.object({
-    toEmail: z
-      .string()
-      .trim()
-      .min(1, "Add a recipient.")
-      .email("That is not a complete email address."),
-    subject: z.string().max(300, "Keep the subject under 300 characters."),
-    body: z
-      .string()
-      .max(
-        19990 - quote.length,
-        "This message is too long to save. Shorten it.",
-      )
-      .refine(
-        (v) => kind === "forward" || v.trim().length > 0,
-        "Write a message first.",
-      ),
+  // The inputs keep the text, so typing never re-renders the message.
+  const [start] = useState(initial);
+  const values = useRef(start);
+  const inputs = useRef<
+    Partial<Record<Field, HTMLInputElement | HTMLTextAreaElement | null>>
+  >({});
+  const height = useRef<HTMLDivElement>(null);
+  const tried = useRef(false);
+  const [errors, setErrors] = useState<Problems>({});
+
+  const setFocus = (name: Field) => inputs.current[name]?.focus();
+  function changed(name: Field, value: string, validate = tried.current) {
+    values.current = { ...values.current, [name]: value };
+    if (name === "body" && height.current)
+      height.current.textContent = `${value}\n`;
+    if (validate) {
+      const problem = check(values.current, kind, quote)[name];
+      setErrors((old) =>
+        old[name] === problem ? old : { ...old, [name]: problem },
+      );
+    }
+    onChangeRef.current(values.current);
+  }
+  function setBody(body: string) {
+    if (inputs.current.body) inputs.current.body.value = body;
+    changed("body", body, true);
+  }
+  const field = (name: Field) => ({
+    name,
+    defaultValue: start[name],
+    ref: (el: HTMLInputElement | HTMLTextAreaElement | null) => {
+      inputs.current[name] = el;
+    },
+    onChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+      changed(name, e.target.value),
+    "aria-invalid": !!errors[name],
   });
-
-  const {
-    register,
-    setValue,
-    getValues,
-    handleSubmit,
-    watch,
-    setFocus,
-    formState: { errors },
-  } = useForm<Draft>({ resolver: zodResolver(schema), defaultValues: initial });
-
-  useEffect(() => {
-    const sub = watch((value) =>
-      onChangeRef.current({
-        toEmail: value.toEmail ?? "",
-        subject: value.subject ?? "",
-        body: value.body ?? "",
-      }),
-    );
-    return () => sub.unsubscribe();
-  }, [watch]);
 
   useEffect(() => {
     if (startWithAI) {
@@ -100,13 +123,13 @@ export function Composer({
       return;
     }
     setFocus(kind === "reply" ? "body" : "toEmail");
-  }, [kind, setFocus]);
+  }, [kind]);
 
   function startWriting() {
     const area = formRef.current?.querySelector("textarea");
     setSource({
-      body: getValues("body"),
-      subject: getValues("subject"),
+      body: values.current.body,
+      subject: values.current.subject,
       quote,
       start: area?.selectionStart ?? 0,
       end: area?.selectionEnd ?? 0,
@@ -116,7 +139,7 @@ export function Composer({
     if (!persist || busy || submitted.current) return;
     wait(true);
     try {
-      await persist(getValues(), action);
+      await persist(values.current, action);
     } catch (error) {
       setConflict((error as { status?: number }).status === 409);
       warn(
@@ -127,16 +150,24 @@ export function Composer({
     }
   }
   const back = () => (persist ? void finish("save") : onClose());
-  const submit = handleSubmit((data) => {
+  function submit(e: { preventDefault: () => void }) {
+    e.preventDefault();
+    tried.current = true;
+    const found = check(values.current, kind, quote);
+    setErrors(found);
+    const first = FIELDS.find((name) => found[name]);
+    if (first) {
+      setFocus(first);
+      return;
+    }
     if (submitted.current || source || busy) return;
     submitted.current = true;
-    onQueue(data);
-  });
+    onQueue({ ...values.current, toEmail: values.current.toEmail.trim() });
+  }
 
-  const problem =
-    errors.toEmail?.message ?? errors.subject?.message ?? errors.body?.message;
+  const problem = errors.toEmail ?? errors.subject ?? errors.body;
 
-  const field =
+  const input =
     "min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground";
   const text =
     "col-start-1 row-start-1 w-full min-w-0 max-w-[62ch] break-words prose-mail";
@@ -150,13 +181,12 @@ export function Composer({
       >
         <span className="w-[72px] text-muted-foreground">To</span>
         <input
-          {...register("toEmail")}
+          {...field("toEmail")}
           type="email"
           autoComplete="off"
           spellCheck={false}
-          aria-invalid={!!errors.toEmail}
           data-testid="input-to"
-          className={field}
+          className={input}
         />
       </label>
       <label
@@ -166,11 +196,10 @@ export function Composer({
       >
         <span className="w-[72px] text-muted-foreground">Subject</span>
         <input
-          {...register("subject")}
+          {...field("subject")}
           autoComplete="off"
-          aria-invalid={!!errors.subject}
           data-testid="input-subject"
-          className={cn(field, "text-lg font-semibold tracking-tight")}
+          className={cn(input, "text-lg font-semibold tracking-tight")}
         />
       </label>
       {/* The hidden copy sets the height, so the page scrolls, not the field. */}
@@ -182,16 +211,16 @@ export function Composer({
         )}
       >
         <div
+          ref={height}
           aria-hidden="true"
           className={cn(text, "invisible whitespace-pre-wrap")}
         >
-          {`${watch("body")}\n`}
+          {`${start.body}\n`}
         </div>
         <textarea
-          {...register("body")}
+          {...field("body")}
           readOnly={!!source}
           aria-label="Message"
-          aria-invalid={!!errors.body}
           placeholder={kind === "forward" ? "Add a note" : "Write your message"}
           data-testid="input-body"
           className={cn(
@@ -209,10 +238,7 @@ export function Composer({
               setFocus("body");
             }}
             apply={(body) => {
-              setValue("body", body, {
-                shouldDirty: true,
-                shouldValidate: true,
-              });
+              setBody(body);
               setSource(null);
               setFocus("body");
             }}
@@ -291,12 +317,7 @@ export function Composer({
             form={formRef}
             mode={mode}
             setMode={setMode}
-            insert={(body) =>
-              setValue("body", body, {
-                shouldDirty: true,
-                shouldValidate: true,
-              })
-            }
+            insert={setBody}
             write={startWriting}
           />
         </div>
