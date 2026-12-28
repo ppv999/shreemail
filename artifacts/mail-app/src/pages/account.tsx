@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "wouter";
 import { deleteAccount, useGetAccount } from "@workspace/api-client-react";
 import { useTheme } from "@/hooks/use-theme";
-import { leave, start } from "@/lib/session";
+import { forgetTrial, leave, start, usePerson } from "@/lib/session";
 import { useHeld } from "@/lib/unsent";
 
 export default function AccountPage() {
@@ -10,6 +10,7 @@ export default function AccountPage() {
   useEffect(() => {
     document.title = "Your account · ShreeMail";
   }, []);
+  const owner = usePerson();
   const { data, isError } = useGetAccount();
   const held = useHeld();
   const [busy, setBusy] = useState(false);
@@ -94,6 +95,7 @@ export default function AccountPage() {
               )
                 void run(async () => {
                   await deleteAccount();
+                  forgetTrial(owner!);
                   start();
                 }, "Could not delete the account. Please try again.");
             }}

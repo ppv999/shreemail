@@ -8,6 +8,7 @@ import {
   index,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+import { person } from "./people";
 const id = () => uuid("id").primaryKey().defaultRandom();
 const date = (key: string) => timestamp(key, { withTimezone: true }).notNull();
 export const mcpClients = pgTable("mcp_clients", {
@@ -18,7 +19,7 @@ export const mcpClients = pgTable("mcp_clients", {
 export const mcpCodes = pgTable("mcp_codes", {
   id: id(),
   client: uuid("client").notNull(),
-  owner: text("owner"),
+  owner: person(),
   callback: text("callback").notNull(),
   state: text("state"),
   challenge: text("challenge").notNull(),
@@ -32,7 +33,7 @@ export const mcpGrants = pgTable(
   {
     id: id(),
     client: uuid("client").notNull(),
-    owner: text("owner").notNull(),
+    owner: person().notNull(),
     name: text("name").notNull(),
     resource: text("resource").notNull(),
     scopes: text("scopes").array().notNull(),
@@ -47,7 +48,7 @@ export const mcpEvents = pgTable(
   "mcp_events",
   {
     id: id(),
-    owner: text("owner").notNull(),
+    owner: person().notNull(),
     name: text("name").notNull(),
     action: text("action").notNull(),
     result: text("result").notNull(),
@@ -59,7 +60,7 @@ export const mcpRequests = pgTable(
   "mcp_requests",
   {
     id: id(),
-    owner: text("owner").notNull(),
+    owner: person().notNull(),
     grantId: uuid("grant_id")
       .notNull()
       .references(() => mcpGrants.id, { onDelete: "cascade" }),
@@ -76,7 +77,7 @@ export const mcpRequests = pgTable(
   ],
 );
 export const mailProfiles = pgTable("mail_profiles", {
-  owner: text("owner").primaryKey(),
+  owner: person().primaryKey(),
   version: integer("version").notNull().default(1),
   vip: text("vip").array().notNull().default([]),
   reading: jsonb("reading").notNull().default({}),

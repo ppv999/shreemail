@@ -60,7 +60,7 @@ function startEarly(base: string): Plugin {
           );
         }
         const script = `(function(base,files,hero){
-          var signedIn=/(^|; )(__Host-)?person=/.test(document.cookie),page=location.pathname.slice(base.length-1),linked="";
+          var signedIn=(location.protocol==="https:"?/(^|; )__Host-person=/:/(^|; )person=/).test(document.cookie),page=location.pathname.slice(base.length-1),linked="";
           try{linked=localStorage.getItem("shreemail.gmail")||""}catch(e){}
           var gmail=/ (readonly|modify)$/.test(linked);
           function ahead(rel,href){var link=document.createElement("link");link.rel=rel;link.crossOrigin="";link.href=href;document.head.append(link)}

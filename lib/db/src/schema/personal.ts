@@ -8,8 +8,9 @@ import {
   index,
   primaryKey,
 } from "drizzle-orm/pg-core";
+import { person } from "./people";
 export const personalAI = pgTable("personal_ai", {
-  owner: text("owner").primaryKey(),
+  owner: person().primaryKey(),
   openai: text("openai"),
   anthropic: text("anthropic"),
   active: text("active"),
@@ -20,7 +21,7 @@ export const savedDrafts = pgTable(
   "mail_drafts",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    owner: text("owner").notNull(),
+    owner: person().notNull(),
     version: integer("version").notNull().default(1),
     toEmail: text("to_email").notNull(),
     subject: text("subject").notNull(),
@@ -37,6 +38,6 @@ export const savedDrafts = pgTable(
 );
 export const draftAttempts = pgTable(
   "draft_attempts",
-  { owner: text("owner").notNull(), sourceId: integer("source_id").notNull() },
+  { owner: person().notNull(), sourceId: integer("source_id").notNull() },
   (t) => [primaryKey({ columns: [t.owner, t.sourceId] })],
 );

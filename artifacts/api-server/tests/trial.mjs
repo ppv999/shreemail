@@ -26,6 +26,11 @@ await build({
 const { router, reserve, pool } = createRequire(import.meta.url)(appFile);
 const a = "fixture-" + randomUUID(),
   b = "fixture-" + randomUUID();
+for (const id of [a, b])
+  await pool.query(
+    "insert into people(id,email,name,proven) values($1,$1,'',false)",
+    [id],
+  );
 async function call(owner, method, path, params = {}, body = {}, query = {}) {
   const layer = router.stack.find(
     (l) => l.route?.path === path && l.route.methods[method],
@@ -92,7 +97,7 @@ try {
     "PASS: concurrent starter mail, owner-scoped reads, search, writes, counts, reset and atomic quotas",
   );
 } finally {
-  await pool.query("delete from emails where owner_id in ($1,$2)", [a, b]);
+  await pool.query("delete from people where id in ($1,$2)", [a, b]);
   await pool.query("delete from trial_usage where key in ($1,$2)", [
     a,
     "send:" + a,

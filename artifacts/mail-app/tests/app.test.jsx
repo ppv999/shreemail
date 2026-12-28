@@ -229,6 +229,21 @@ test("signed out while a message waits: it still goes, and then the page is left
   expect($("#gmail-m0")).toBeNull();
 });
 
+test("signed out before Send is pressed: the message goes all the same", async () => {
+  await open("/gmail");
+  await write("Tomorrow at ten.");
+  sign();
+  expect(written()).toBe("Tomorrow at ten.");
+  await act(async () => $("form textarea").form.requestSubmit());
+  await tick();
+  expect(location.pathname).toBe("/gmail");
+  expect(status().join()).toContain("Sending");
+  expect(asks()).toBe(true);
+  await tick(10_000);
+  expect(sent()).toHaveLength(1);
+  expect(location.pathname).toBe("/sign-in");
+});
+
 test("signing out ends the mailbox at once, in every tab", async () => {
   await open("/gmail");
   expect($("#gmail-m0")).not.toBeNull();

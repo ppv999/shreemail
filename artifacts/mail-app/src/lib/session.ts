@@ -5,9 +5,13 @@ import { isHeld, whenHeld } from "./unsent";
 
 // The server keeps who is signed in, behind a cookie no script can read. Beside
 // it, it sets one that only names the person, so their screens are drawn at
-// once. It opens nothing.
-const cookie = () =>
-  /(?:^|; )(?:__Host-)?person=(\d+)/.exec(document.cookie)?.[1];
+// once. It opens nothing. Over HTTPS its name begins with __Host-, and browsers
+// let nobody but this site set such a cookie.
+const named =
+  location.protocol === "https:"
+    ? /(?:^|; )__Host-person=(\d+)/
+    : /(?:^|; )person=(\d+)/;
+const cookie = () => named.exec(document.cookie)?.[1];
 
 let person = cookie();
 let over = false;
@@ -50,6 +54,15 @@ export function start() {
     /* Storage may be blocked. */
   }
   window.location.replace(import.meta.env.BASE_URL);
+}
+/** Takes out of this browser what it keeps of one person's trial inbox. */
+export function forgetTrial(owner: string) {
+  try {
+    localStorage.removeItem("shreemail.vip:" + owner);
+    sessionStorage.removeItem("shreemail.visits:" + owner);
+  } catch {
+    /* Storage may be blocked. */
+  }
 }
 export async function leave(everywhere = false) {
   try {

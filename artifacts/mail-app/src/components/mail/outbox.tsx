@@ -46,7 +46,7 @@ export function useOutbox<T>({
       active.clear();
     };
   }, [blocked]);
-  useHold(entries.length > 0);
+  const keep = useHold(entries.length > 0);
   /** Says whether the message was taken. */
   function queue(value: T) {
     if (blocked) return false;
@@ -57,6 +57,8 @@ export function useOutbox<T>({
       deadline: Date.now() + delay,
       state: "waiting",
     };
+    // The composer lets go of it next.
+    keep();
     setEntries((all) => [...all, item]);
     const timer = window.setTimeout(async () => {
       if (!timers.current.delete(id)) return;

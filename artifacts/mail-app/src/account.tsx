@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "wouter";
 import { resetTrial, useGetAccount } from "@workspace/api-client-react";
-import { leave } from "@/lib/session";
+import { forgetTrial, leave } from "@/lib/session";
 import { useHeld } from "@/lib/unsent";
 
 /** Your account, at the end of the trial inbox's settings. */
@@ -25,12 +25,7 @@ export function AccountControls({ owner }: { owner: string }) {
       setBusy(false);
       return;
     }
-    try {
-      localStorage.removeItem("shreemail.vip:" + owner);
-      sessionStorage.removeItem("shreemail.visits:" + owner);
-    } catch {
-      /* Storage may be blocked. */
-    }
+    forgetTrial(owner);
     window.location.replace(import.meta.env.BASE_URL + "inbox");
   }
   return (

@@ -17,12 +17,13 @@ export function hold(who: object, on: boolean) {
   else window.removeEventListener("beforeunload", warn);
   listeners.forEach((tell) => tell());
 }
+/** Gives a way to hold at once, before the next drawing would do it. */
 export function useHold(on: boolean) {
   const me = useRef({}).current;
-  useEffect(() => {
-    hold(me, on);
-    return () => hold(me, false);
-  }, [me, on]);
+  // Two effects: letting go between two values would look like nothing is held.
+  useEffect(() => hold(me, on), [me, on]);
+  useEffect(() => () => hold(me, false), [me]);
+  return () => hold(me, true);
 }
 
 export const isHeld = () => holders.size > 0;

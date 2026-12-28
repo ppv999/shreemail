@@ -28,6 +28,11 @@ await rm(file);
 const app = express();
 const a = "test-" + randomUUID(),
   b = "test-" + randomUUID();
+for (const id of [a, b])
+  await pool.query(
+    "insert into people(id,email,name,proven) values($1,$1,'',false)",
+    [id],
+  );
 let current = a;
 app.use(express.json(), remote);
 app.use(
@@ -295,18 +300,7 @@ try {
 } finally {
   for (const c of clients) await c.close();
   listener.close();
-  for (const t of [
-    "mcp_requests",
-    "mcp_events",
-    "mcp_grants",
-    "mail_profiles",
-    "mail_drafts",
-    "emails",
-  ])
-    await pool.query(
-      `delete from ${t} where ${t === "emails" ? "owner_id" : "owner"} in ($1,$2)`,
-      [a, b],
-    );
+  await pool.query("delete from people where id in ($1,$2)", [a, b]);
   await pool.query("delete from mcp_codes where client=any($1::uuid[])", [
     registrations,
   ]);

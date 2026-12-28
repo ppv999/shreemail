@@ -1,4 +1,4 @@
-import { Router, type IRouter, type Response } from "express";
+import { Router, type IRouter, type Request, type Response } from "express";
 import { rateLimit } from "express-rate-limit";
 import { clearCookie, readCookie, setCookie } from "../lib/cookies";
 import { allows, link, linkOf } from "../lib/gmail";
@@ -24,36 +24,44 @@ const send = (res: Response, { url, held }: ReturnType<typeof depart>) => {
 /** The page finds the words for the reason. `to` is still there to go on to. */
 const stop = (res: Response, page: string, reason: string, to?: string) =>
   res.redirect(303, `${page}?problem=${reason}${to ? "&to=" + to : ""}`);
+/** An assistant's request to go on to afterwards, and no other address. */
+const wish = ({ query }: Request) => {
+  const to = String(query.to);
+  return /^\/connect\/[a-f0-9-]{36}$/.test(to) ? to : undefined;
+};
 
 // People come here by opening an address, not from code in the page, so every
 // answer leads to a page.
 export const arrival: IRouter = Router();
 arrival.use(
   ["/api/sign-in", callback],
-  (_req, res, next) => {
+  (req, res, next) => {
     res.set("Cache-Control", "no-store");
-    next();
+    // Another site could ask for this as a picture, and use up the visitor's
+    // tries or replace the trip they are on.
+    const kind = req.get("sec-fetch-dest");
+    if (kind && kind !== "document") res.sendStatus(403);
+    else next();
   },
   rateLimit({
     windowMs: 60_000,
     limit: 30,
     validate: false,
-    handler: (_req, res) => stop(res, "/sign-in", "busy"),
+    handler: (req, res) =>
+      stop(
+        res,
+        readCookie(req, "person") ? "/gmail" : "/sign-in",
+        "busy",
+        wish(req),
+      ),
   }),
 );
 
 arrival.get("/api/sign-in", (req, res) => {
-  const to = String(req.query.to);
   try {
     send(
       res,
-      depart(
-        {
-          ask: "modify",
-          to: /^\/connect\/[a-f0-9-]{36}$/.test(to) ? to : undefined,
-        },
-        { prompt: "select_account" },
-      ),
+      depart({ ask: "modify", to: wish(req) }, { prompt: "select_account" }),
     );
   } catch {
     stop(res, "/sign-in", "off");
@@ -75,7 +83,8 @@ arrival.get(callback, async (req, res) => {
     const { grant, person } = await exchange(trip, code);
     if (owner) {
       if ((await signedIn(req, res)) !== owner) throw new Halt("expired");
-      await link(owner, ask, grant);
+      // An assistant can be connected without Gmail.
+      if (!trip.to || allows(grant, ask)) await link(owner, ask, grant);
       return res.redirect(303, to);
     }
     await signIn(req, res, person);
@@ -97,12 +106,14 @@ arrival.get(callback, async (req, res) => {
           { prompt: "consent", login_hint: person.id },
         ),
       );
-    // An assistant can be connected without Gmail.
     else if (!open && !trip.to) throw new Halt("refused");
     res.redirect(303, to);
   } catch (error) {
-    const known = error instanceof Halt || error instanceof MailError;
-    if (!known) logger.error({ err: error }, "Sign-in failed");
+    if (!(error instanceof Halt || error instanceof MailError)) {
+      // Only what kind of fault: its words can hold what was being saved.
+      const { name, cause } = error as Error & { cause?: { code?: string } };
+      logger.error({ kind: name, code: cause?.code }, "Sign-in failed");
+    }
     stop(res, page, error instanceof Halt ? error.reason : "silent", trip.to);
   }
 });

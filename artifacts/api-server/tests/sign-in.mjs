@@ -10,7 +10,7 @@ process.env.LOG_LEVEL = "silent";
 const file = process.cwd() + "/.fixture-" + randomUUID() + ".cjs";
 await build({
   stdin: {
-    contents: `export {default as app} from './src/app';export {pool} from '@workspace/db';`,
+    contents: `export {default as app} from './src/app';export {logger} from './src/lib/logger';export {pool} from '@workspace/db';`,
     resolveDir: process.cwd(),
     loader: "ts",
   },
@@ -23,8 +23,10 @@ await build({
   outfile: file,
   external: ["pg-native", "pino", "pino-http"],
 });
-const { app, pool } = createRequire(import.meta.url)(file);
+const { app, logger, pool } = createRequire(import.meta.url)(file);
 await rm(file);
+const logged = [];
+logger.error = (...words) => logged.push(JSON.stringify(words));
 const listener = app.listen(0, "127.0.0.1");
 await new Promise((done) => listener.once("listening", done));
 const base = "http://127.0.0.1:" + listener.address().port;
@@ -135,6 +137,15 @@ try {
   google.down = false;
   assert.equal(a.jar.size, 0);
   assert.deepEqual(await rows("people", ana, "id"), []);
+  // The database refuses this name. The log says so, without the name.
+  assert.equal(
+    await signIn(a, { ...ana, name: "Ana\0Secret" }),
+    "/sign-in?problem=silent",
+  );
+  assert.equal(logged.length, 1);
+  assert.match(logged[0], /"kind":"\w+".*Sign-in failed/);
+  for (const secret of [ana.email, "Secret", ana.sub, "insert"])
+    assert(!logged[0].includes(secret), logged[0]);
 
   // Those attempts agreed to everything and lost the long-lived key, so Google
   // sends none now. A second trip gets it without another question to answer.
@@ -206,6 +217,12 @@ try {
   await a.ask("/account", { status: 401 });
   assert.equal(a.jar.size, 0);
 
+  // A cookie anybody could have set beside ours counts for nothing.
+  await signIn(a, ana);
+  const plain = [...a.jar].map((pair) => pair.join("=")).join("; ");
+  await a.ask("/account", { status: 401, headers: { cookie: plain } });
+  await a.ask("/account");
+
   // Without the Gmail box they are signed in, and hear what is missing.
   assert.equal(await signIn(b, ben, { box: false }), "/gmail?problem=refused");
   assert.equal((await b.ask("/account")).name, "Ben");
@@ -228,6 +245,21 @@ try {
       await signIn(b, ben, { query: "?to=" + encodeURIComponent(to) }),
       "/gmail",
     );
+  assert.equal((await b.ask("/gmail")).address, ben.email);
+  // Nor does it wait for Gmail when Google has to ask a second time.
+  await b.ask("/gmail", { method: "POST", body: { action: "unlink" } });
+  const start = await b.follow("/api/sign-in?to=" + request);
+  await b.follow(`${callback}?error=access_denied&state=x`);
+  google.agree(start, ben);
+  const twice = new URL(await b.follow(google.agree(start, ben)));
+  assert.equal(twice.searchParams.get("prompt"), "consent");
+  assert.equal(
+    await b.follow(google.agree(twice, ben, { box: false })),
+    request,
+  );
+  assert.equal((await b.ask("/gmail")).linked, false);
+  const third = await signIn(b, ben);
+  assert.equal(await b.follow(google.agree(third, ben)), "/gmail");
   assert.equal((await b.ask("/gmail")).address, ben.email);
 
   // A mailbox linked by choice is not replaced by signing in.
@@ -323,6 +355,29 @@ try {
   await signIn(c, { ...ana, sub: eve.sub, email_verified: false });
   await c.ask("/admin", { status: 403 });
 
+  // Every row that names a person goes with them, and none can follow.
+  const { rows: named } = await pool.query(
+    `select table_name from information_schema.columns
+     where table_schema='public' and column_name in ('owner','owner_id')
+     except select conrelid::regclass::text from pg_constraint
+     where confrelid='people'::regclass and confdeltype='c'`,
+  );
+  assert.deepEqual(named, []);
+  // If it fails half-way, nothing is gone and Google was not told.
+  const quiet = google.revoked.length;
+  await pool.query(`
+    create function fixture_stop() returns trigger language plpgsql as
+      $$ begin raise exception 'fixture'; end $$;
+    create trigger fixture_stop before delete on people for each row
+      when (old.id = '${ana.sub}') execute function fixture_stop()`);
+  try {
+    await a.ask("/account", { method: "DELETE", status: 500 });
+  } finally {
+    await pool.query("drop function fixture_stop cascade");
+  }
+  assert.equal(google.revoked.length, quiet);
+  assert.equal((await a.ask("/gmail")).linked, true);
+
   // Deleting the account removes everything kept for one person only.
   await a.ask("/emails?view=inbox");
   await pool.query(
@@ -342,28 +397,37 @@ try {
   for (const { table_name, column_name } of tables)
     assert.deepEqual(await rows(table_name, ana, column_name), [], table_name);
   assert.deepEqual(await rows("people", ana, "id"), []);
+  assert.deepEqual(await rows("trial_usage", ana, "split_part(key,':',2)"), []);
   assert.equal((await b.ask("/gmail")).linked, true);
   // Coming back is a new start.
   assert.equal(await signIn(a, ana), "/gmail");
   assert.equal((await a.ask("/account")).email, ana.email);
 
-  // Thirty tries a minute from one address.
+  // Thirty tries a minute from one address. Another site cannot use them up,
+  // or put another trip in place of the one the visitor is on.
   const busy = browser(base);
-  for (let i = 0; i < 30; i++) await busy.follow("/api/sign-in");
-  assert.equal(await busy.follow("/api/sign-in"), "/sign-in?problem=busy");
+  await busy.follow("/api/sign-in");
+  const held = busy.jar.get("google");
+  for (let i = 0; i < 31; i++) {
+    const picture = { headers: { "sec-fetch-dest": "image" } };
+    assert.equal((await busy.visit("/api/sign-in", picture)).status, 403);
+  }
+  assert.equal(busy.jar.get("google"), held);
+  for (let i = 0; i < 29; i++) await busy.follow("/api/sign-in");
+  assert.equal(
+    await busy.follow("/api/sign-in?to=" + request),
+    "/sign-in?problem=busy&to=" + request,
+  );
+  // Somebody signed in is told where they are, not where nobody sees it.
+  busy.jar.set("person", ana.sub);
+  assert.equal(await busy.follow(callback), "/gmail?problem=busy");
   await a.follow("/api/sign-in");
   console.log(
     "PASS Sign-in: one trip, forged returns, Google's word, sessions, sign-out, time, admins, removal, limits.",
   );
 } finally {
   const ids = all.map((person) => person.sub);
-  for (const [table, column] of [
-    ["emails", "owner_id"],
-    ["mail_profiles", "owner"],
-    ["gmail_accounts", "owner"],
-    ["people", "id"],
-  ])
-    await pool.query(`delete from ${table} where ${column}=any($1)`, [ids]);
+  await pool.query("delete from people where id=any($1)", [ids]);
   await pool.query(
     "delete from trial_usage where split_part(key,':',2)=any($1)",
     [ids],

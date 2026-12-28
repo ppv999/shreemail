@@ -122,6 +122,7 @@ export function fakeGoogle() {
   return google;
 }
 
+const full = "__Host-";
 let visitors = 0;
 /** A browser at its own address, as the server sees it behind the proxies. */
 export function browser(base) {
@@ -138,12 +139,14 @@ export function browser(base) {
       headers: {
         "Content-Type": "application/json",
         "X-Forwarded-For": from,
-        cookie: [...jar].map((pair) => pair.join("=")).join("; "),
+        cookie: [...jar].map((pair) => full + pair.join("=")).join("; "),
         ...headers,
       },
     });
     for (const line of response.headers.getSetCookie()) {
-      const [, name, value] = /^([^=]+)=([^;]*)/.exec(line);
+      // Only names and flags that let no other site set the same cookie.
+      const [, name, value] = /^__Host-([^=]+)=([^;]*)/.exec(line);
+      assert.match(line, /; Secure(;|$)/);
       assert.match(line, /; Path=\/(;|$)/);
       assert.match(line, /; SameSite=Lax/);
       if (/Expires=Thu, 01 Jan 1970/.test(line)) jar.delete(name);

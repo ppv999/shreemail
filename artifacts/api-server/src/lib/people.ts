@@ -1,24 +1,9 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { Request, Response } from "express";
-import {
-  db,
-  draftAttempts,
-  emailsTable,
-  mailProfiles,
-  mcpCodes,
-  mcpEvents,
-  mcpGrants,
-  mcpRequests,
-  people,
-  personalAI,
-  pool,
-  savedDrafts,
-  sessions,
-  visits,
-} from "@workspace/db";
+import { db, gmailAccounts, people, pool, sessions } from "@workspace/db";
 import { and, eq, gt, sql } from "drizzle-orm";
 import { clearCookie, readCookie, setCookie } from "./cookies";
-import { unlink } from "./gmail";
+import { release } from "./gmail";
 
 // Who is signed in. A session is a random value in a cookie no script can read.
 // The database holds only its hash, so its rows sign nobody in. A second cookie
@@ -76,7 +61,12 @@ export async function signedIn(req: Request, res: Response) {
   // Thirty days without a visit end it. Every day of use starts them again.
   if (session.expires.getTime() < Date.now() + lasting - day) {
     const expires = new Date(Date.now() + lasting);
-    await db.update(sessions).set({ expires }).where(eq(sessions.id, id));
+    const { rowCount } = await db
+      .update(sessions)
+      .set({ expires })
+      .where(eq(sessions.id, id));
+    // They signed out in the meantime, so the cookies must not come back.
+    if (!rowCount) return undefined;
     hold(res, token, owner);
   }
   return owner;
@@ -106,36 +96,34 @@ const isAdmin = ({ email, proven }: Pick<Person, "email" | "proven">) =>
     .split(/[\s,]+/)
     .includes(email.toLowerCase());
 
+/** What the person may see about themselves. Nothing once they are deleted. */
 export async function account(owner: string) {
-  const [{ id: _, proven, ...person }] = await db
-    .select()
-    .from(people)
-    .where(eq(people.id, owner));
-  return { ...person, admin: isAdmin({ email: person.email, proven }) };
+  const [found] = await db.select().from(people).where(eq(people.id, owner));
+  if (!found) return undefined;
+  const { id: _, proven, ...person } = found;
+  return { ...person, admin: isAdmin(found) };
 }
 
 /** Removes the person and everything kept for them, here and at Google. */
 export async function remove(res: Response, owner: string) {
-  await unlink(owner);
-  await db.transaction(async (tx) => {
-    // Nothing else may write for them meanwhile.
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${owner}))`);
-    for (const table of [
-      savedDrafts,
-      draftAttempts,
-      personalAI,
-      mailProfiles,
-      mcpRequests,
-      mcpGrants,
-      mcpEvents,
-      mcpCodes,
-    ])
-      await tx.delete(table).where(eq(table.owner, owner));
-    await tx.delete(emailsTable).where(eq(emailsTable.ownerId, owner));
-    // Their sessions and visits go with this row.
-    await tx.delete(people).where(eq(people.id, owner));
+  const linked = await db.transaction(async (tx) => {
+    // Whoever is writing for them finishes first, and nobody can after this.
+    const me = eq(people.id, owner);
+    await tx.select({ id: people.id }).from(people).where(me).for("update");
+    const [row] = await tx
+      .delete(gmailAccounts)
+      .where(eq(gmailAccounts.owner, owner))
+      .returning();
+    // Every other row that names them goes with this one.
+    await tx.delete(people).where(me);
+    await tx.execute(
+      sql`delete from trial_usage where split_part(key, ':', 2) = ${owner}`,
+    );
+    return row;
   });
   forget(res);
+  // Last, because it cannot be taken back.
+  if (linked) await release(linked);
 }
 
 /**
@@ -149,11 +137,11 @@ export async function addTime(owner: string, seconds: number) {
       .select({ id: people.id })
       .from(people)
       .where(eq(people.id, owner))
-      .for("update");
+      .for("no key update");
     const { rowCount } = await tx.execute(sql`
       update visits set
-        seconds = seconds + least(${seconds}, extract(epoch from now() - seen))::int,
-        seen = now()
+        seconds = seconds + greatest(0, least(${seconds}, extract(epoch from clock_timestamp() - seen)))::int,
+        seen = clock_timestamp()
       where id = (
         select id from visits
         where owner = ${owner} and seen > now() - interval '30 minutes'
@@ -161,14 +149,15 @@ export async function addTime(owner: string, seconds: number) {
       )`);
     if (!rowCount)
       await tx.execute(sql`
-        insert into visits (owner, began, seconds)
-        values (${owner}, now() - make_interval(secs => ${seconds}), ${seconds})`);
+        insert into visits (owner, began, seen, seconds)
+        select id, clock_timestamp() - make_interval(secs => ${seconds}), clock_timestamp(), ${seconds}
+        from people where id = ${owner}`);
   });
 }
 
 /** Everything the admin page shows, or nothing for everybody else. */
 export async function report(owner: string) {
-  if (!(await account(owner)).admin) return undefined;
+  if (!(await account(owner))?.admin) return undefined;
   const [totals, list, latest] = await Promise.all([
     pool.query(`
       select

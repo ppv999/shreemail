@@ -1,5 +1,5 @@
 import { db, gmailAccounts as accounts } from "@workspace/db";
-import { and, eq, isNotNull, ne } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 import {
   app,
   depart,
@@ -64,8 +64,7 @@ export async function link(owner: string, access: Access, grant: Grant) {
     .values({ owner, ...values })
     .onConflictDoUpdate({ target: accounts.owner, set: values })
     .returning();
-  // Ending the old key of the same address would end the new one with it.
-  if (old && old.address !== row.address) await release(old);
+  if (old) await release(old);
   remember(row, grant);
 }
 
@@ -167,18 +166,21 @@ export async function state(owner: string, fresh = false) {
   };
 }
 
-/** Ends access at Google, and says whether Google confirmed it. */
-async function release(row: Row) {
+/**
+ * Ends the access of a link that is no longer kept here, and says whether
+ * Google confirmed it.
+ */
+export async function release(row: Row) {
+  live.delete(row.owner);
   if (!row.token) return { revoked: true };
-  // Google ends every link to an address together. While somebody else here
-  // has linked it too, only this person's key is forgotten.
+  // Google ends every link to an address together. While one is still kept,
+  // by somebody else or made anew, only this key is forgotten.
   const [other] = await db
     .select({ owner: accounts.owner })
     .from(accounts)
     .where(
       and(
-        eq(accounts.address, row.address),
-        ne(accounts.owner, row.owner),
+        eq(sql`lower(${accounts.address})`, row.address.toLowerCase()),
         isNotNull(accounts.token),
       ),
     )
@@ -198,7 +200,6 @@ export async function unlink(owner: string) {
     .delete(accounts)
     .where(eq(accounts.owner, owner))
     .returning();
-  live.delete(owner);
   return {
     available: !!setup(),
     linked: false,

@@ -4,7 +4,9 @@ import { account, addTime, remove, report, signOut } from "../lib/people";
 
 const router: IRouter = Router();
 router.get("/account", async (_req, res) => {
-  res.json(await account(res.locals.owner));
+  const found = await account(res.locals.owner);
+  if (found) res.json(found);
+  else res.status(401).json({ error: "Sign in required" });
 });
 router.delete("/account", async (_req, res) => {
   await remove(res, res.locals.owner);

@@ -27,6 +27,11 @@ const { router, tools, pool } = createRequire(import.meta.url)(appFile);
 const a = "fixture-" + randomUUID(),
   b = "fixture-" + randomUUID(),
   c = "fixture-" + randomUUID();
+for (const id of [a, b, c])
+  await pool.query(
+    "insert into people(id,email,name,proven) values($1,$1,'',false)",
+    [id],
+  );
 delete process.env.OPENAI_API_KEY;
 async function call(owner, method, path, params = {}, body = {}, query = {}) {
   const layer = [...router.stack, ...tools.stack].find(
@@ -299,16 +304,7 @@ try {
     "Personal AI, mock SDKs, citations, limits, owner isolation, drafts and send checks passed.",
   );
 } finally {
-  for (const table of [
-    "personal_ai",
-    "mail_drafts",
-    "draft_attempts",
-    "emails",
-  ])
-    await pool.query(
-      `delete from ${table} where ${table === "emails" ? "owner_id" : "owner"} in ($1,$2,$3)`,
-      [a, b, c],
-    );
+  await pool.query("delete from people where id in ($1,$2,$3)", [a, b, c]);
   await pool.query("delete from trial_usage where key like any($1)", [
     [a, b, c].map((owner) => "%:" + owner),
   ]);

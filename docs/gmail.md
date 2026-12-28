@@ -6,14 +6,14 @@ People sign in with Google, and the same trip links their Gmail. There is no pas
 
 | Place | What |
 | --- | --- |
-| Database, `people` | One row for each person: Google's ID, address, name, when they joined and were last here |
+| Database, `people` | One row for each person: Google's ID, address, name, whether Google itself runs that address, and when they joined |
 | Database, `sessions` | One row for each browser that is signed in: only a hash of its cookie, and when it ends |
 | Database, `visits` | When each visit began, when it was last active, and the seconds spent |
 | Database, `gmail_accounts` | One row for each linked mailbox: address, access level, and Google's long-lived key sealed with `MAIL_VAULT_KEY` |
 | Server memory | The current hour-long key, so several tabs share it |
 | Browser memory | The hour-long key and the messages already read. Gone when the tab closes |
 | Browser storage, `shreemail.gmail` | The person's ID and `readonly`, `modify` or `none`, so the app opens on the right screen |
-| Cookies | `__Host-session` (HttpOnly) proves who is signed in. `__Host-person` only tells the page whose screen to draw. Without HTTPS both lose the prefix |
+| Cookies | `__Host-session` (HttpOnly) proves who is signed in. `__Host-person` only tells the page whose screen to draw. `__Host-google` (HttpOnly) holds the trip to Google, sealed, for ten minutes. Browsers let no other site set a cookie with this prefix. It is left out only where `MCP_PUBLIC_ORIGIN` is not an HTTPS address, as on your own computer |
 
 Mail travels between the browser and Google only. It never passes through this server.
 
@@ -25,7 +25,7 @@ Mail travels between the browser and Google only. It never passes through this s
 
 Somebody who leaves the Gmail box empty is signed in all the same. `/gmail` tells them what is missing and offers to link, with full access or read only. That is the same trip, started by `POST /api/gmail {action: "start", access}`, and it has to end in the session that started it.
 
-A session lasts thirty days after the last visit. `POST /api/sign-out` ends it on one browser or on all of them. `DELETE /api/account` removes the person from every table and ends the access at Google.
+A session lasts thirty days after the last visit. `POST /api/sign-out` ends it on one browser or on all of them. `DELETE /api/account` deletes the row in `people`. Every table that names a person refers to that row, so theirs go with it in the same step, and nothing can be written for them afterwards. Then it ends the access at Google. A new table needs the same reference (`person()` in `lib/db/src/schema/people.ts`); `tests/sign-in.mjs` fails without it.
 
 ## Linked mailboxes
 

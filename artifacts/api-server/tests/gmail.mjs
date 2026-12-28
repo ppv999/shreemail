@@ -224,6 +224,10 @@ try {
   const before = [...keys.keys()].at(-1);
   assert.equal((await link(ann, "modify", other)).address, other.email);
   assert.deepEqual(revoked, [before]);
+  // The same one, spelled another way, does not.
+  const loud = { ...other, email: other.email.toUpperCase() };
+  assert.equal((await link(ann, "modify", loud)).address, loud.email);
+  assert.deepEqual(revoked, [before]);
 
   // Two people share a mailbox. One leaving does not end the other's link.
   await link(bob, "readonly", other);
@@ -283,7 +287,6 @@ try {
   );
 } finally {
   const ids = [a.sub, b.sub];
-  await pool.query("delete from gmail_accounts where owner=any($1)", [ids]);
   await pool.query("delete from people where id=any($1)", [ids]);
   await pool.query(
     "delete from trial_usage where split_part(key,':',2)=any($1)",

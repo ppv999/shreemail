@@ -15,7 +15,7 @@
     <h1 class="text-3xl font-semibold tracking-tight">
       Privacy policy and terms
     </h1>
-    <p>Last updated: December 28, 2026</p>
+    <p>Last updated: December 29, 2026</p>
     <p>
       ShreeMail is an independent inbox for Gmail, at
       <a href="https://shreemail.onrender.com/">shreemail.onrender.com</a>. This
@@ -62,8 +62,10 @@
       <li>
         <strong>Who you are</strong> (Google’s permissions <code>openid</code>,
         <code>email</code> and <code>profile</code>): the ID of your Google
-        account, your email address and your name. Google also sends a link to
-        your profile picture, which ShreeMail does not use or keep.
+        account, your email address and your name. Google also says whether the
+        address is confirmed and whether it belongs to a Google Workspace, and
+        sends a link to your profile picture. From this, ShreeMail keeps only a
+        yes or no: whether Google itself runs the address.
       </li>
       <li>
         <strong>Your Gmail, to manage mail</strong> (Google’s permission
@@ -71,14 +73,17 @@
         their sender, recipients, reply address, subject, date, text, names of
         attachments, labels and read status. Also permission to send the
         messages you write, to archive messages or move them back to the inbox,
-        to star them and to change their read status.
+        to star them and to change their read status. Google’s permission also
+        covers drafts, other labels and moving messages to Trash. ShreeMail has
+        no function for these.
       </li>
       <li>
         <strong>Your Gmail, read only</strong> (Google’s permission
         <code>gmail.readonly</code>): the same data, without permission to send
         or change anything. To give only this, leave the Gmail box on Google’s
-        page empty when you sign in. ShreeMail then lets you choose
-        <em>Read only</em>.
+        page empty each time you sign in. ShreeMail then lets you choose
+        <em>Read only</em>. If you tick the box at a later sign-in, ShreeMail
+        gets full access.
       </li>
     </ul>
     <p>
@@ -89,7 +94,10 @@
     </p>
 
     <h2>How ShreeMail uses Google user data</h2>
-    <p>Only to sign you in and to give you the mail screen you are using:</p>
+    <p>
+      Only to sign you in, to give you the mail screen you are using, and to see
+      who uses ShreeMail and how much:
+    </p>
     <ul>
       <li>
         To sign you in, to show which account you use and to keep your data
@@ -118,21 +126,23 @@
     </ul>
     <p>
       ShreeMail does not use Google user data for advertising, to build a
-      profile of you or for any purpose other than the features above. It does
+      profile of you or for any purpose that this page does not name. It does
       not use it to develop, improve or train AI models, and its AI features do
-      not work with Gmail messages. No person reads your Gmail messages, because
-      they never reach ShreeMail’s server. When you link Gmail, the server asks
-      Google for your Gmail address. After that it uses the stored key only to
-      get short-lived keys for your own browser, and to end the access at Google
-      when you disconnect.
+      not work with Gmail messages. Nobody who runs ShreeMail reads your Gmail
+      messages, because they never reach its server. When you link Gmail, the
+      server asks Google for your Gmail address. Google’s answer also says how
+      many messages the mailbox has, which ShreeMail does not use or keep. After
+      that the server uses the stored key only to get short-lived keys for your
+      own browser, and to end the access at Google when you disconnect, link
+      another mailbox or delete your account.
     </p>
 
     <h2>What ShreeMail stores, and what it never stores</h2>
     <p>For your account, ShreeMail’s database holds:</p>
     <ul>
       <li>
-        the ID of your Google account, your email address, your name and the
-        date you first signed in,
+        the ID of your Google account, your email address, your name, whether
+        Google itself runs that address, and the date you first signed in,
       </li>
       <li>
         for each browser you are signed in on, a code that recognizes it and the
@@ -144,9 +154,9 @@
       </li>
     </ul>
     <p>
-      The people who run ShreeMail can see your name, your email address, the
-      date you joined and your visits in a list, to know how much ShreeMail is
-      used. The list shows nothing from your mailbox.
+      The people who run ShreeMail can see your account ID, name and email
+      address, the date you joined and your visits in a list, to know how much
+      ShreeMail is used. The list shows nothing from your mailbox.
     </p>
     <p>For a linked Gmail account, the database also holds:</p>
     <ul>
@@ -164,6 +174,10 @@
       Gmail inbox. Your browser exchanges all of that with Google directly, and
       holds it in the memory of the tab until you close it.
     </p>
+    <p>
+      What ShreeMail stores for the trial inbox, AI and connected assistants is
+      described further below.
+    </p>
 
     <h2>Who Google user data is shared with</h2>
     <p>
@@ -174,10 +188,10 @@
     <ul>
       <li>
         <a href="https://render.com/privacy">Render</a>, the company that hosts
-        ShreeMail’s server and database in Singapore, holds the stored items
-        above on ShreeMail’s behalf. Traffic between you and the server,
-        including the short-lived keys, passes through Cloudflare, which Render
-        uses to run and protect its network.
+        ShreeMail’s server and database in Singapore, holds what ShreeMail
+        stores. Traffic between you and the server, including the short-lived
+        keys, passes through Cloudflare, which Render uses to run and protect
+        its network.
       </li>
       <li>Authorities, if the law requires it.</li>
     </ul>
@@ -194,8 +208,10 @@
         reaches it over Render’s private network.
       </li>
       <li>
-        Each account can reach only its own data, and the short-lived keys for
-        Gmail are given only to the person who linked the mailbox.
+        Each account can reach only its own data. The one exception is the list
+        of users described above, which only the people who run ShreeMail can
+        open. The short-lived keys for Gmail are given only to the person who
+        linked the mailbox.
       </li>
       <li>
         Formatted Gmail messages are shown as text and links. Their pictures are
@@ -207,18 +223,22 @@
     <h2>How long data is kept, and how to delete it</h2>
     <ul>
       <li>
-        <strong>Your account:</strong> kept until you delete it. Open Settings →
-        <em>Manage account</em> and choose <em>Delete account</em>. ShreeMail
-        then deletes everything stored for you at once: your name and address,
-        your visits, the Gmail link, the trial inbox, drafts, settings,
-        snippets, AI keys and connected assistants. It also asks Google to end
-        the access to your Gmail.
+        <strong>Your account:</strong> kept until you delete it. Open
+        <a href="%BASE_URL%account">your account page</a> and choose
+        <em>Delete account</em>. ShreeMail then deletes everything its database
+        holds for you at once: your name and address, your visits, the Gmail
+        link, the trial inbox, drafts, settings, snippets, AI keys, connected
+        assistants and the counts for usage limits. If you linked Gmail, it also
+        asks Google to end the access. Display settings stay in your browser
+        until you clear its data.
       </li>
       <li>
         <strong>Gmail link:</strong> to end only this, choose
-        <em>Disconnect</em> in the Gmail inbox. ShreeMail then deletes your
-        Gmail address and the key from its database at once, and asks Google to
-        end the access.
+        <em>Disconnect</em> in the Gmail inbox. ShreeMail then deletes the link
+        at once: the mailbox address, the kind of access, the date and the key.
+        It also asks Google to end the access. The email address you sign in
+        with stays until you delete your account. At your next sign-in, Google
+        asks again whether ShreeMail may use your Gmail.
       </li>
       <li>
         <strong>Shared mailboxes:</strong> if another ShreeMail account has
@@ -227,7 +247,7 @@
       </li>
       <li>
         <strong>Signing out:</strong> ends your session on this browser or on
-        all of them. A session also ends by itself 30 days after your last
+        all of them. A session also ends by itself about 30 days after your last
         visit. Your account and the Gmail link stay, so that you find your mail
         when you sign in again.
       </li>
@@ -237,7 +257,9 @@
           >Google Account connections</a
         >. The key stops working, and ShreeMail erases it when it next tries to
         use it. ShreeMail keeps your address, to help you link again. To have it
-        deleted too, delete your account.
+        deleted too, delete your account. Google can still list ShreeMail there
+        after you delete your account, if you never linked Gmail or if Google
+        did not answer. You can then remove it there yourself.
       </li>
       <li>
         <strong>Trial inbox:</strong> Settings → <em>Reset trial inbox</em>
@@ -262,7 +284,7 @@
       <li>
         <strong>Backups and logs:</strong> deleted data can stay in the backups
         of the database for up to seven days. Technical logs are kept for up to
-        30 days, and the counts for usage limits for two days.
+        30 days, and the counts for usage limits for about two days.
       </li>
     </ul>
 
@@ -279,8 +301,10 @@
     <h2>Usage limits</h2>
     <p>
       To enforce usage limits, ShreeMail counts how often your account links
-      Gmail, uses AI or a connected assistant, and sends trial messages. These
-      counts hold no content.
+      Gmail or renews its key, uses AI or checks an AI key, uses or manages
+      connected assistants, saves display settings or VIP contacts, and sends
+      trial messages. The counts are kept with your account ID and hold no
+      content.
     </p>
 
     <h2>Trial inbox and demo</h2>
@@ -298,10 +322,11 @@
       Anthropic. ShreeMail stores the key encrypted. When you use AI, the text
       it needs goes to the provider you chose: message subjects, bodies, quoted
       text, draft content and instructions. Ask Inbox includes up to six
-      matching excerpts with names, addresses and dates. Automatic drafts share
-      eligible trial messages while your inbox is visible, only if you opt in.
-      Your provider’s own data policy applies, and your provider bills you,
-      including for connection tests.
+      matching excerpts with names, addresses and dates. Automatic drafts work
+      only if you switch them on. While your trial inbox is on screen, they send
+      your provider important trial messages from the last 14 days, and sent
+      ones without an answer after 48 hours. Your provider’s own data policy
+      applies, and your provider bills you, including for connection tests.
     </p>
     <p>
       Check all results. Nothing is sent automatically. Limits are six requests
@@ -328,30 +353,32 @@
     </p>
     <p>
       Review the recipient and full text before approving an assistant send.
-      Approved messages go to trial Sent only, after a 10-second server hold
-      that continues if you close ShreeMail. Cancel in the inbox or via the
-      assistant. Trash and draft discard also require your approval. Reset
-      clears pending requests but does not revoke connections.
+      Approved messages go to trial Sent only. The server waits 10 seconds
+      first, even if you close ShreeMail. Until then you can cancel in the inbox
+      or through the assistant. Trash and draft discard also require your
+      approval. Reset clears pending requests but does not revoke connections.
     </p>
 
     <h2>Technical logs and IP addresses</h2>
     <p>
-      The server’s logs record the time, address path and status code of
-      requests, never message content. Your IP address is used to deliver the
-      pages and, for about a minute, to limit repeated attempts. ShreeMail does
-      not store it. Render and Cloudflare also handle it to run and protect the
-      service.
+      The server’s logs record the time, kind, address path, status code and
+      duration of requests, never message content. Your IP address is used to
+      deliver the pages and, for about a minute, to limit repeated attempts.
+      ShreeMail does not store it. Render and Cloudflare also handle it to run
+      and protect the service.
     </p>
 
     <h2>Cookies and browser storage</h2>
     <p>
       ShreeMail uses only cookies it needs: to keep you signed in, to protect
-      the trip to Google and to connect an assistant. Your browser also stores
-      your account ID, display settings, VIP contacts, which trial messages you
-      opened recently and when, and whether you linked Gmail and with which
-      access. Most of this stays after you sign out, so clear site data on
-      shared devices. There are no advertising cookies and no analytics by other
-      companies. ShreeMail itself records your visits, as described above.
+      the way to Google’s page and back, and to connect an assistant. Your
+      browser also stores your account ID, display settings, VIP contacts, which
+      trial messages you opened recently and when, whether you linked Gmail and
+      with which access, and when you last signed out. Most of this stays after
+      you sign out, so clear site data on shared devices. There are no
+      advertising cookies and no analytics by other companies. ShreeMail itself
+      records your visits, as described above: your browser counts the time you
+      use ShreeMail and sends only the seconds.
     </p>
 
     <h2>Changes to this page</h2>
@@ -372,9 +399,9 @@
       holds each message in the browser tab for 10 seconds. Select Undo to stop
       the send and edit the message. In the Gmail inbox, the countdown goes on
       while you look at another ShreeMail page, and the message goes out.
-      Closing or reloading the tab stops it. In the trial inbox, leaving the
-      inbox stops it too. Once sending starts, ShreeMail cannot recall the
-      message.
+      Closing or reloading the tab stops it, and so does losing the internet
+      connection or the link to Gmail. In the trial inbox, leaving the inbox
+      stops it too. Once sending starts, ShreeMail cannot recall the message.
     </p>
 
     <h2>Attribution</h2>
