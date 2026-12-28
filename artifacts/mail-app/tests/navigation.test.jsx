@@ -1073,6 +1073,16 @@ test("signed-in trial saves, reopens and restores a draft on Undo; disabled AI p
     await act(async () => button.click());
     await tick(40);
   };
+  const words = (value) => {
+    const field = document.querySelector("form textarea");
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value",
+      ).set.call(field, value);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
   mount(10, "fixture");
   await tick(250);
   expect(isHeld()).toBe(false);
@@ -1102,10 +1112,23 @@ test("signed-in trial saves, reopens and restores a draft on Undo; disabled AI p
   await act(async () => subject.click());
   await tick(40);
   expect(document.querySelector("form textarea").value).toBe(saved.body);
+  // A saved draft is held while it differs from what is saved.
+  expect(isHeld()).toBe(false);
+  words(`${saved.body} More`);
+  expect(isHeld()).toBe(true);
+  words(saved.body);
+  expect(isHeld()).toBe(false);
+  words(`${saved.body} More`);
   await submitDraft();
   await tick(9999);
   await click("Undo");
-  expect(document.querySelector("form textarea").value).toBe(saved.body);
+  expect(document.querySelector("form textarea").value).toBe(
+    `${saved.body} More`,
+  );
+  // What comes back differs from the start, before anything is typed.
+  expect(isHeld()).toBe(true);
+  words(saved.body);
+  expect(isHeld()).toBe(false);
   expect(writes).toBe(0);
   await act(async () =>
     document.querySelector("form textarea").dispatchEvent(

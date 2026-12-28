@@ -128,6 +128,11 @@ function Article({
   const [body, setBody] = useState(() => api.peek(id));
   const [problem, setProblem] = useState("");
   const [attempt, retry] = useReducer((n: number) => n + 1, 0);
+  // Back online, a message that did not come is asked for again.
+  useEffect(() => {
+    window.addEventListener("online", retry);
+    return () => window.removeEventListener("online", retry);
+  }, []);
   // With J or K held down, ask only for the message the person stops on.
   const [passing, setPassing] = useState(hurry);
   useEffect(() => {
@@ -152,8 +157,7 @@ function Article({
     return () => {
       live = false;
     };
-    // Back online, a message that did not come is asked for again.
-  }, [api, id, attempt, passing, online]);
+  }, [api, id, attempt, passing]);
   const shown = body !== undefined && !passing;
   useEffect(() => {
     if (shown && online) onSeen(message);

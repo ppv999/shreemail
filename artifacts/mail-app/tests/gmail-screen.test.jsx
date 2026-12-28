@@ -525,6 +525,59 @@ test("a problem that has passed is no longer shown", async () => {
   expect(alert()).toBeUndefined();
 });
 
+test("a problem that waiting does not solve stays, and is not asked about again", async () => {
+  await open({ count: 90 });
+  // Gmail refuses older mail, and goes on answering everything else.
+  gmail.refuse = ({ url }) =>
+    url.searchParams.has("pageToken") ? 400 : undefined;
+  for (let i = 0; i < 40; i++) key("j");
+  await tick(100);
+  expect(chosen()).toBe("m29");
+  expect(alert()).toContain("could not complete");
+  const asked = lists().length;
+  for (let i = 0; i < 3; i++) {
+    await tick(30_000);
+    key("k");
+    key("j");
+  }
+  expect(alert()).toContain("could not complete");
+  expect(lists()).toHaveLength(asked);
+  gmail.refuse = () => undefined;
+  await click(button("Load older messages"));
+  await tick(100);
+  expect(alert()).toBeUndefined();
+  key("j");
+  expect(chosen()).toBe("m30");
+});
+
+test("losing the connection changes nothing about a message that is gone", async () => {
+  await open({ count: 3 });
+  let online = true;
+  vi.spyOn(navigator, "onLine", "get").mockImplementation(() => online);
+  const connect = async (now) => {
+    online = now;
+    act(() => window.dispatchEvent(new Event(now ? "online" : "offline")));
+    await tick();
+  };
+  gmail.refuse = ({ url }) =>
+    url.searchParams.get("format") === "full" ? 404 : undefined;
+  key("j");
+  key("Enter");
+  await tick(200);
+  const said = alert();
+  expect(said).toContain("no longer in Gmail");
+  const asked = bodies().length;
+  await connect(false);
+  expect(alert()).toBe(said);
+  expect(bodies()).toHaveLength(asked);
+  // Back online one more question is worth it.
+  gmail.refuse = () => undefined;
+  await connect(true);
+  await tick(200);
+  expect(alert()).toBeUndefined();
+  expect(text()).toBe("Text of m1");
+});
+
 test("after a long absence older mail is read again, and every row still reacts", async () => {
   await open({ count: 90 });
   for (let i = 0; i < 25; i++) key("j");

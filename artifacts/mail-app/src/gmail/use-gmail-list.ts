@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useStable } from "@/lib/stable";
-import type { Gmail, Message } from "./client";
+import { NotNow, type Gmail, type Message } from "./client";
 
 export const folders = {
   Inbox: "in:inbox",
@@ -74,6 +74,8 @@ export function useGmailList(
   const generation = useRef(0);
   const reading = useRef(open);
   reading.current = open;
+  // Whether the problem on screen may pass by itself.
+  const passing = useRef(false);
   // Gmail no longer said what changed, so everything has to be read again.
   const anew = useRef(false);
   const search = query || folders[folder];
@@ -103,7 +105,7 @@ export function useGmailList(
         // A list that could not be read last time is asked for again.
         else if (how === "quiet" && api.fresh(search)) {
           // Gmail answers, so older mail that did not come can be tried again.
-          setError("");
+          if (passing.current) setError("");
           return;
         }
       }
@@ -129,7 +131,10 @@ export function useGmailList(
       }
     } catch (e) {
       // The next quiet check tries again by itself.
-      if (live() && how !== "quiet") setError(explain(e));
+      if (live() && how !== "quiet") {
+        passing.current = e instanceof NotNow;
+        setError(explain(e));
+      }
     } finally {
       receiving = false;
       if (ticket === generation.current) setBusy("");

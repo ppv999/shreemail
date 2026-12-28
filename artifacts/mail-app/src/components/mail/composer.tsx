@@ -16,6 +16,8 @@ interface Props {
   ) => Promise<void>;
   kind: "new" | "reply" | "forward";
   initial: Draft;
+  /** What would still be there without this composer. */
+  saved: Draft;
   /** Added below what you write when the message is saved. */
   quote?: string;
   onChange: (draft: Draft) => void;
@@ -57,6 +59,7 @@ export function Composer({
   persist,
   kind,
   initial,
+  saved,
   quote = "",
   onChange,
   onClose,
@@ -90,13 +93,21 @@ export function Composer({
   const tried = useRef(false);
   const [errors, setErrors] = useState<Problems>({});
 
-  // Held until this closes, or a reload would take it along unasked.
-  useEffect(() => () => hold(values, false), []);
+  // What is saved nowhere is held, or a reload would take it along unasked.
+  const keep = () =>
+    hold(
+      values,
+      FIELDS.some((name) => values.current[name] !== saved[name]),
+    );
+  useEffect(() => {
+    keep();
+    return () => hold(values, false);
+  }, []);
 
   const setFocus = (name: Field) => inputs.current[name]?.focus();
   function changed(name: Field, value: string, validate = tried.current) {
     values.current = { ...values.current, [name]: value };
-    hold(values, true);
+    keep();
     if (name === "body" && height.current)
       height.current.textContent = `${value}\n`;
     if (validate) {

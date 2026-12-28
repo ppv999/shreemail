@@ -18,7 +18,7 @@ function split(text: string): Piece[] {
     while (".,;:!?]}".includes(found[end - 1])) end--;
     let href = found.slice(0, end);
     if (href.endsWith(")") && !href.includes("(")) href = href.slice(0, -1);
-    if (goal(href) === undefined) continue;
+    if (!goals(href)) continue;
     if (index > from) pieces.push(text.slice(from, index));
     pieces.push({
       href,
@@ -85,44 +85,66 @@ export function blocks(body: Body): Piece[][] {
   return all;
 }
 
-/** The site or the person a link leads to, if it may be opened from here. */
-function goal(href: string) {
+/** Everyone a mail link writes to, also those who only get a copy. */
+function people(link: string) {
+  const [, to, more] = /^mailto:([^?]*)\??(.*)/i.exec(link)!;
+  // Here a plus would stand for a space, but in an address it is a plus.
+  const fields = new URLSearchParams(
+    `to=${to.replace(/&/g, "%26")}&${more}`.replace(/\+/g, "%2B"),
+  );
+  return [...fields]
+    .flatMap(([field, value]) =>
+      /^(to|b?cc)$/i.test(field) ? value.split(/[,;]/) : [],
+    )
+    .map((one) => encodeURI(one.trim()).toLowerCase())
+    .filter(Boolean);
+}
+/** The site or the people a link leads to, if it may be opened from here. */
+function goals(href: string) {
   try {
-    const { protocol, hostname, pathname } = new URL(href);
-    if (/^https?:$/.test(protocol)) return hostname.replace(/^www\./, "");
-    if (protocol === "mailto:") return pathname.replace("%40", "@");
+    const { protocol, hostname, href: link } = new URL(href);
+    if (/^https?:$/.test(protocol)) return [hostname.replace(/^www\./, "")];
+    if (protocol === "mailto:") return people(link);
   } catch {
     /* Not an address. */
   }
   return;
 }
 const name = /((?:[\p{L}\p{N}-]+\.)+(?:\p{L}{2,}|xn--[a-z\d-]+))/iu.source;
+const person = new RegExp(`^[^\\s/@]+@${name}$`, "iu");
 // A web address anywhere in the words, or nothing but a site or an address.
 const names = [
-  `(?:https?://|\\bwww\\.)(?:www\\.)?${name}`,
-  `^${name}(?:[/:?#]|$)`,
-  `^[^\\s/@]+@${name}$`,
-].map((form) => new RegExp(form, "iu"));
+  new RegExp(`(?:https?://|\\bwww\\.)(?:www\\.)?${name}`, "iu"),
+  new RegExp(`^${name}(?:[/:?#]|$)`, "iu"),
+  person,
+];
 /**
- * The words of a link, with where it leads when they name another place. The
- * browser writes foreign letters in a site as "xn--", so those always show it.
+ * The words of a link, with where it leads when they name another place or
+ * person. The browser writes foreign letters in a site as "xn--", and in an
+ * address they are written out as well, so those always show it.
  */
 function honest(text: string, href: string) {
-  const real = goal(href);
+  const real = goals(href);
   if (!real || !/[.\uFF0E\u2024]/.test(text)) return text;
   const words = text
     .slice(0, 300)
     .normalize("NFKC")
-    .replace(/\p{DI}/gu, "");
+    .replace(/\p{DI}/gu, "")
+    .trim();
   const said = names
     .map((form) => form.exec(words)?.[1].toLowerCase())
     .find((found) => found);
-  const site = real.slice(real.lastIndexOf("@") + 1).toLowerCase();
-  return !said ||
-    `.${said}`.endsWith(`.${site}`) ||
-    `.${site}`.endsWith(`.${said}`)
-    ? text
-    : `${text} (${real.length > 72 ? "…" + real.slice(-64) : real})`;
+  if (!said) return text;
+  const whom =
+    person.test(words) && words.toLowerCase().replace(/^mailto:/, "");
+  const [other, more] = real.filter((one) => {
+    if (whom && one.includes("@")) return one !== whom;
+    const site = one.slice(one.lastIndexOf("@") + 1);
+    return !`.${said}`.endsWith(`.${site}`) && !`.${site}`.endsWith(`.${said}`);
+  });
+  return other
+    ? `${text} (${other.length > 72 ? "…" + other.slice(-64) : other}${more ? ", …" : ""})`
+    : text;
 }
 
 const paragraphs = new Set(
@@ -411,9 +433,9 @@ export function readable(html: string): Body {
       link:
         tag !== "a"
           ? parent.link
-          : goal(target) === undefined
-            ? undefined
-            : { href: target },
+          : goals(target)
+            ? { href: target }
+            : undefined,
       block: gap(tag) ? open.length : parent.block,
     });
   }

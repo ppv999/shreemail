@@ -6,6 +6,8 @@ export type Access = "readonly" | "modify";
 export type Keys = (refused?: string) => string | Promise<string>;
 /** Google ended the link, so no new key will come. */
 export class LinkEnded extends Error {}
+/** No answer, or Gmail was too busy. The same request may work later. */
+export class NotNow extends Error {}
 
 type Header = { name: string; value: string };
 type Part = {
@@ -318,7 +320,7 @@ export function gmailClient(
         open();
         if (error instanceof LinkEnded) break;
         // What a browser throws when a request gets no answer.
-        throw error instanceof TypeError ? Error(unreached) : error;
+        throw error instanceof TypeError ? new NotNow(unreached) : error;
       }
     }
     expired();
@@ -373,7 +375,7 @@ export function gmailClient(
       arrived?.(results);
       if (!left.length) return results;
       // Repeating a guess would only take room from what the person asks for.
-      if (!wait || !wanted()) throw Error(problem);
+      if (!wait || !wanted()) throw new NotNow(problem);
       await pause(wait + Math.random() * 200);
     }
     return results;

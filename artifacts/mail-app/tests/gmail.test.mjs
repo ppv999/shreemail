@@ -605,8 +605,44 @@ test("a link that names another site shows where it really leads", () => {
   );
   // An address for a letter names its place too.
   const mail = "mailto:thief@evil.example?subject=Hello";
-  for (const words of ["https://bank.example/login", "help@bank.example"])
+  for (const words of [
+    "https://bank.example/login",
+    "help@bank.example",
+    "mailto:help@bank.example",
+  ])
     assert.equal(read(words, mail), `${words} (thief@evil.example)`);
+  assert.equal(
+    read("<b> help@bank.example\n</b>", mail),
+    "help@bank.example (thief@evil.example)",
+  );
+  // Everyone the letter would go to counts, and each by the whole address.
+  for (const [to, shown] of Object.entries({
+    "?to=thief@evil.example": "thief@evil.example",
+    "help@bank.example?BCC=thief@evil.example": "thief@evil.example",
+    "help@bank.example?subject=a&cc=x%40evil.example": "x@evil.example",
+    "thief@evil.example,help@bank.example": "thief@evil.example",
+    "help%40bank.example%2Cthief%40evil.example": "thief@evil.example",
+    "a@evil.example;b@evil.example": "a@evil.example, …",
+    "helps@bank.example": "helps@bank.example",
+    "help+me@bank.example": "help+me@bank.example",
+    "&thief@evil.example": "&thief@evil.example",
+    "help@bank.example%0ABcc:thief@evil.example":
+      "help@bank.example%0abcc:thief@evil.example",
+    "h\u0435lp@bank.example": "h%d0%b5lp@bank.example",
+  }))
+    assert.equal(
+      read("help@bank.example", "mailto:" + to),
+      `help@bank.example (${shown})`,
+      to,
+    );
+  for (const to of [
+    "help@bank.example",
+    "Help%40Bank.example?subject=Hello&body=to=thief@evil.example",
+    "?to=help@bank.example",
+    "?subject=Hello",
+  ])
+    for (const words of ["help@bank.example", "mailto:Help@Bank.example"])
+      assert.equal(read(words, "mailto:" + to), words, to);
   assert.equal(read("Write to us", mail), "Write to us");
   assert.equal(read("evil.example", mail), "evil.example");
   assert.equal(

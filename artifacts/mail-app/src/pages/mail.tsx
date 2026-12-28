@@ -786,7 +786,8 @@ export default function MailPage({
     restore({ draft, kind, source, saved }) {
       if (composing || inline) return false;
       if (saved) {
-        edit({ ...saved, ...draft });
+        edit(saved);
+        drafts.current.set(saved.id, draft);
         compose();
         return true;
       }
@@ -858,6 +859,7 @@ export default function MailPage({
         kind={inline}
         quote={quote}
         initial={drafts.current.get(key) ?? blank}
+        saved={blank}
         onChange={(draft) => drafts.current.set(key, draft)}
         onClose={() =>
           shelve(key, blank, close, inline === "reply" ? "R" : "F")
@@ -1098,15 +1100,9 @@ export default function MailPage({
                   quote={editing?.quote}
                   startWithAI={aiDraft}
                   initial={
-                    drafts.current.get(editorKey) ??
-                    (editing
-                      ? {
-                          body: editing.body,
-                          subject: editing.subject,
-                          toEmail: editing.toEmail,
-                        }
-                      : EMPTY_DRAFT)
+                    drafts.current.get(editorKey) ?? editing ?? EMPTY_DRAFT
                   }
+                  saved={editing ?? EMPTY_DRAFT}
                   onChange={(draft) => drafts.current.set(editorKey, draft)}
                   onClose={closeCompose}
                   onDiscard={() => {
