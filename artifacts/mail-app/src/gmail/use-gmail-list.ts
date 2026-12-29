@@ -2,6 +2,7 @@ import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useStable } from "@/lib/stable";
 import { NotNow, type Gmail } from "./client";
 import type { Message } from "./message";
+import { matchesWords, searchWords } from "./search-words";
 import { matchesTrayMessage, staysInTray } from "./tray-rule";
 import type { ResolvedTray } from "./trays";
 
@@ -62,6 +63,22 @@ function refreshed(
   }
   return { of: old.of, all, next: below.length ? old.next : next };
 }
+/**
+ * Gmail finds whole words only. Messages already here also match the start of
+ * a word, so they show from the first letter on and stay beside its answer.
+ */
+function withKnown(api: Gmail, words: string[], shown: Shown): Shown {
+  if (!words.length) return shown;
+  const ids = new Set(shown.all.map((m) => m.id));
+  const known = api.knownMatching(
+    (m) => !ids.has(m.id) && matchesWords(words, m),
+  );
+  // An older page can also belong above some that were here before it.
+  const all = shown.all.length
+    ? shown.all.concat(known).sort((a, b) => b.date - a.date)
+    : known;
+  return { ...shown, all };
+}
 const explain = (error: unknown) =>
   error instanceof Error ? error.message : "Gmail request failed.";
 
@@ -70,6 +87,8 @@ export function useGmailList(
   api: Gmail,
   folder: Folder,
   query: string,
+  /** The query is still being typed. */
+  typing: boolean,
   open: string | undefined,
   active: boolean,
   tray?: ResolvedTray | null,
@@ -77,11 +96,14 @@ export function useGmailList(
   const [shown, setShown] = useState(nothing);
   const [busy, setBusy] = useState<"" | "list" | "older" | "refresh">("list");
   const [error, setError] = useState("");
+  const [held, setHeld] = useState(false);
   const [stamp, restamp] = useReducer((n: number) => n + 1, 0);
   const generation = useRef(0);
   const inflight = useRef<AbortController | null>(null);
   const reading = useRef(open);
   reading.current = open;
+  // Ends the wait for the next letter.
+  const entered = useRef<() => void>(undefined);
   // Whether the problem on screen may pass by itself.
   const passing = useRef(false);
   // Gmail no longer said what changed, so everything has to be read again.
@@ -89,6 +111,7 @@ export function useGmailList(
   // The rows on screen are a guess: they all give way to what Gmail answers.
   const provisional = useRef(false);
   const activeTray = !query && folder === "Inbox" ? (tray ?? null) : null;
+  const words = useMemo(() => searchWords(query), [query]);
   const search = query || (activeTray ? activeTray.query : folders[folder]);
 
   async function load(how: "list" | "older" | "refresh" | "quiet") {
@@ -98,6 +121,7 @@ export function useGmailList(
     inflight.current = controller;
     const token = how === "older" ? shown.next : undefined;
     let receiving = true;
+    setHeld(false);
     const live = () =>
       receiving &&
       ticket === generation.current &&
@@ -112,7 +136,8 @@ export function useGmailList(
       if (last) {
         empty = false;
         provisional.current = last.unsure;
-        setShown({ of: search, all: last.rows, next: last.next });
+        const { rows: all, next } = last;
+        setShown(withKnown(api, words, { of: search, all, next }));
       } else if (activeTray) {
         // Show already-known INBOX messages that match this tray immediately while Gmail answers.
         const knownRows = api.knownMatching((m) =>
@@ -121,6 +146,11 @@ export function useGmailList(
         provisional.current = knownRows.length > 0;
         empty = !provisional.current;
         setShown({ of: search, all: knownRows });
+      } else if (words.length) {
+        const found = withKnown(api, words, { of: search, all: [] });
+        provisional.current = found.all.length > 0;
+        empty = !provisional.current;
+        setShown(found);
       } else {
         empty = true;
         provisional.current = false;
@@ -128,6 +158,26 @@ export function useGmailList(
       }
     }
     try {
+      if (how === "list" && typing) {
+        // A page of new messages costs up to a sixth of what Gmail allows in a
+        // minute. So a letter or two, or a lot of searching, waits for Enter.
+        const wait = query.length < 3 || !api.room();
+        if (wait) {
+          setHeld(true);
+          setBusy("");
+        }
+        await new Promise<void>((done) => {
+          const timer = wait ? undefined : window.setTimeout(done, 300);
+          entered.current = done;
+          controller.signal.addEventListener("abort", () => {
+            window.clearTimeout(timer);
+            done();
+          });
+        });
+        if (!live()) return;
+        setHeld(false);
+        setBusy(how);
+      }
       if (how === "refresh" || how === "quiet") {
         const changed = await api.sync();
         // Noted even when another load has overtaken this one.
@@ -153,14 +203,22 @@ export function useGmailList(
       if (!live()) return;
       setError("");
       if (how === "older")
-        setShown((old) => ({
-          ...append(old, result.rows),
-          next: result.next,
-        }));
+        setShown((old) =>
+          withKnown(api, words, {
+            ...append(old, result.rows),
+            next: result.next,
+          }),
+        );
       else {
         const all = anew.current || provisional.current;
         anew.current = provisional.current = false;
-        setShown((old) => refreshed(old, result, all, reading.current));
+        setShown((old) =>
+          withKnown(
+            api,
+            words,
+            refreshed(old, result, all, reading.current),
+          ),
+        );
       }
     } catch (e) {
       // The next quiet check tries again by itself.
@@ -176,6 +234,9 @@ export function useGmailList(
   }
   const run = useStable(load);
   useEffect(() => {
+    if (!typing) entered.current?.();
+  }, [typing]);
+  useEffect(() => {
     void run("list");
     return () => {
       generation.current++;
@@ -188,6 +249,7 @@ export function useGmailList(
   const check = useStable(() => {
     if (
       busy ||
+      held ||
       document.hidden ||
       !navigator.onLine ||
       Date.now() - checked.current < 10_000
@@ -248,14 +310,16 @@ export function useGmailList(
     /** The rows are those of this folder, not of the one before it. */
     settled: shown.of === search,
     busy,
+    /** Gmail is asked only once the person presses Enter. */
+    held,
     error,
-    more: !!shown.next,
+    more: !held && !!shown.next,
     refresh: useStable(() => {
       api.invalidateLists();
       return run("refresh");
     }),
     older: useStable(() => {
-      if (shown.next && !busy) void run("older");
+      if (shown.next && !busy && !held) void run("older");
     }),
     /** Shows a change made to a message, or its undoing. */
     restamp,

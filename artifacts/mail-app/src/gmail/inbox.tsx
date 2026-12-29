@@ -142,10 +142,13 @@ export default function GmailInbox({
   }, [activeTrayId, trays.displayedTrays]);
   // The choice follows its message when new mail moves it down the list.
   const [chosen, choose] = useState<{ id?: string; at: number }>({ at: 0 });
+  // Whether the search is still being typed, so that Gmail is asked less often.
+  const [typing, setTyping] = useState(false);
   const list = useGmailList(
     api,
     folder,
     query,
+    typing,
     reading ? chosen.id : undefined,
     active && !expired,
     activeTray,
@@ -153,33 +156,8 @@ export default function GmailInbox({
   const outbox = useOutbox<Draft>({
     blocked: expired || !write || !online,
     async deliver(message) {
-      if (message.draftId) {
-        await api.sendDraft(
-          message.draftId,
-          message.to,
-          message.subject,
-          message.text,
-          message.reply,
-          message.cc,
-          message.thread,
-        );
-      } else if (message.cc || message.thread) {
-        await api.send(
-          message.to,
-          message.subject,
-          message.text,
-          message.reply,
-          message.cc,
-          message.thread,
-        );
-      } else {
-        await api.send(
-          message.to,
-          message.subject,
-          message.text,
-          message.reply,
-        );
-      }
+      if (message.draftId) await api.sendDraft(message.draftId, message);
+      else await api.send(message);
       setNotice("Sent through Gmail.");
       if ((folder === "Sent" || folder === "Drafts") && !query)
         void list.refresh();
@@ -352,7 +330,10 @@ export default function GmailInbox({
     place.current = 0;
     direction.current = 1;
   }
-  function show(next: Folder, search: string) {
+  function show(next: Folder, search: string, asTyped = false) {
+    setTyping(asTyped && !!search);
+    // Enter after typing: the search is already on its way.
+    if (search && search === query && next === folder) return;
     seenTrayView.current = "";
     resetList();
     setFolder(next);
@@ -422,19 +403,12 @@ export default function GmailInbox({
         setRichDraft({ url, subject: message.subject || "(no subject)" });
         return;
       }
-      const baseline = {
-        to: loaded.to,
-        cc: loaded.cc,
-        subject: loaded.subject,
-        text: loaded.text,
-      };
+      const { to, cc, bcc, subject, text } = loaded;
+      const baseline = { to, cc, bcc, subject, text };
       edit({
+        ...baseline,
         draftId: loaded.draftId,
         messageId: loaded.messageId,
-        to: loaded.to,
-        cc: loaded.cc,
-        subject: loaded.subject,
-        text: loaded.text,
         kind: loaded.inReplyTo ? "reply" : "new",
         thread: {
           threadId: loaded.threadId,
@@ -602,10 +576,9 @@ export default function GmailInbox({
       reply,
       kind: reply ? "reply" : "new",
       to,
-      cc: "",
       subject,
       text,
-      baseline: reply ? { to, cc: "", subject, text: "" } : undefined,
+      baseline: reply ? { to, subject, text: "" } : undefined,
     });
   }
   function composeReplyAll(target: Message | undefined = current) {
@@ -629,31 +602,20 @@ export default function GmailInbox({
     const subject = /^fwd:/i.test(target.subject)
       ? target.subject
       : "Fwd: " + target.subject;
+    // One not read yet comes in while the person writes.
     const cached = api.peek(target.id);
-    const files = api.attachments(target.id);
-    if (cached !== undefined) {
-      const bodyText = formatForwarded(target, textOf(cached));
-      edit({
-        kind: "forward",
-        to: "",
-        cc: "",
-        subject,
-        text: bodyText,
-        baseline: { to: "", cc: "", subject, text: bodyText },
-        attachmentsNotForwarded: files.length > 0 || target.hasAttachments,
-      });
-    } else {
-      edit({
-        kind: "forward",
-        to: "",
-        cc: "",
-        subject,
-        text: "",
-        baseline: { to: "", cc: "", subject, text: "" },
-        forwardFrom: target,
-        attachmentsNotForwarded: target.hasAttachments,
-      });
-    }
+    const text =
+      cached === undefined ? "" : formatForwarded(target, textOf(cached));
+    edit({
+      kind: "forward",
+      to: "",
+      subject,
+      text,
+      baseline: { to: "", subject, text },
+      forwardFrom: cached === undefined ? target : undefined,
+      attachmentsNotForwarded:
+        target.hasAttachments || api.attachments(target.id).length > 0,
+    });
   }
   function done() {
     writing.current = undefined;
@@ -662,23 +624,8 @@ export default function GmailInbox({
   }
   async function saveDraft(message: Draft) {
     const saved = message.draftId
-      ? await api.updateDraft(
-          message.draftId,
-          message.to,
-          message.subject,
-          message.text,
-          message.reply,
-          message.cc,
-          message.thread,
-        )
-      : await api.createDraft(
-          message.to,
-          message.subject,
-          message.text,
-          message.reply,
-          message.cc,
-          message.thread,
-        );
+      ? await api.updateDraft(message.draftId, message)
+      : await api.createDraft(message);
     done();
     setNotice("Draft saved.");
     if (folder === "Drafts" && !query) void list.refresh();
@@ -1039,7 +986,7 @@ export default function GmailInbox({
             readOnly
             aria-label="Unsaved draft"
             className="mb-4 h-64 w-full bg-muted p-3"
-            value={`${draft.to}${draft.cc ? `\nCc: ${draft.cc}` : ""}\n${draft.subject}\n\n${draft.text}`}
+            value={`${draft.to}${draft.cc ? `\nCc: ${draft.cc}` : ""}${draft.bcc ? `\nBcc: ${draft.bcc}` : ""}\n${draft.subject}\n\n${draft.text}`}
           />
         ))}
         <button
@@ -1158,7 +1105,7 @@ export default function GmailInbox({
       {richDraft && !draft && (
         <p role="status" className="py-2 text-sm text-muted-foreground">
           {write
-            ? "This draft has formatting, attachments, or Bcc from Gmail and opens in Gmail so nothing is lost."
+            ? "This draft has formatting or attachments from Gmail and opens in Gmail so nothing is lost."
             : "Read-only access cannot edit drafts."}{" "}
           <a
             className="text-link font-medium text-foreground"
@@ -1253,6 +1200,7 @@ export default function GmailInbox({
               place={place}
               busy={list.busy}
               settled={list.settled}
+              held={list.held}
               more={list.more}
               failed={!!list.error}
               emptyText={

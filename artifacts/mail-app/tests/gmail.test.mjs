@@ -11,12 +11,12 @@ import {
 import { answerTo, replyAllTo, senderAddress, who } from "../src/gmail/people.ts";
 import {
   blocks,
-  isPlainDraftHtml,
   linked,
   readable,
   size,
   textOf,
 } from "../src/gmail/readable.ts";
+import { isPlainDraftHtml } from "../src/gmail/saved-draft.ts";
 import { fakeGmail } from "./fake-gmail.mjs";
 
 globalThis.document = new JSDOM().window.document;
@@ -92,7 +92,7 @@ test("read only denies writes before network access", async (t) => {
   const { gmail, api } = mailbox(t, { mode: "readonly" });
   await assert.rejects(api.labels("m0", [], ["INBOX"]), /Read-only/);
   await assert.rejects(
-    api.send("test@example.invalid", "Subject", "Hello"),
+    api.send({ to: "test@example.invalid", subject: "Subject", text: "Hello" }),
     /Read-only/,
   );
   assert.equal(gmail.trips, 0);
@@ -109,7 +109,12 @@ test("archive and reply use expected endpoints and MIME", async (t) => {
     removeLabelIds: ["INBOX"],
   });
   assert.deepEqual(gmail.box.get("m0").labels, ["UNREAD"]);
-  await api.send("test@example.invalid", "Re: Tëst", "Hello 世界", rows[0]);
+  await api.send({
+    to: "test@example.invalid",
+    subject: "Re: Tëst",
+    text: "Hello 世界",
+    reply: rows[0],
+  });
   const sent = gmail.asked.at(-1);
   assert.equal(sent.path, "messages/send");
   assert.equal(sent.body.threadId, "t-m0");
@@ -119,7 +124,7 @@ test("archive and reply use expected endpoints and MIME", async (t) => {
   const text = mime.split("\r\n\r\n")[1];
   assert.equal(Buffer.from(text, "base64").toString(), "Hello 世界");
   assert.throws(() =>
-    outgoing("test@example.invalid", "subject\nnext", "Hello"),
+    outgoing({ to: "test@example.invalid", subject: "subject\nnext", text: "Hello" }),
   );
 });
 
@@ -1312,56 +1317,53 @@ test("replyAllTo, Cc, threading headers and header injection checks", () => {
   );
 
   // outgoing() builds Cc, multiple To, and chained References.
-  const built = outgoing(
-    "alice@example.invalid, bob@example.invalid",
-    "Re: Plan",
-    "Sounds good",
-    {
+  const built = outgoing({
+    to: "alice@example.invalid, bob@example.invalid",
+    cc: "carol@example.invalid, dave@example.invalid",
+    bcc: "erin@example.invalid",
+    subject: "Re: Plan",
+    text: "Sounds good",
+    reply: {
       id: "m1",
       thread: "t-conv",
       reference: "<m1@example.invalid>",
       references: "<m0@example.invalid>",
     },
-    "carol@example.invalid, dave@example.invalid",
-  );
+  });
   assert.equal(built.threadId, "t-conv");
   const mime = Buffer.from(built.raw, "base64url").toString();
   assert.match(mime, /^To: alice@example\.invalid, bob@example\.invalid\r\n/);
   assert.match(mime, /\r\nCc: carol@example\.invalid, dave@example\.invalid\r\n/);
+  assert.match(mime, /\r\nBcc: erin@example\.invalid\r\n/);
   assert.match(mime, /\r\nIn-Reply-To: <m1@example\.invalid>\r\n/);
   assert.match(
     mime,
     /\r\nReferences: <m0@example\.invalid> <m1@example\.invalid>\r\n/,
   );
 
-  // Header injection must remain impossible in To, Cc, Subject (both send and draft).
+  // Header injection must remain impossible in To, Cc, Bcc, Subject (both send and draft).
   for (const bad of [
-    () => outgoing("a@b.c\r\nBcc: evil@x.y", "Hi", "Body"),
-    () => outgoing("a@b.c", "Hi", "Body", undefined, "c@d.e\nBcc: evil@x.y"),
-    () => outgoing("a@b.c", "Hi\r\nBcc: evil@x.y", "Body"),
-    () =>
-      outgoing("a@b.c\r\nBcc: evil@x.y", "Hi", "Body", undefined, "", {
-        draft: true,
-      }),
-    () =>
-      outgoing("a@b.c", "Hi", "Body", undefined, "c@d.e\r\nX-Evil: 1", {
-        draft: true,
-      }),
-    () => outgoing("a@b.c", "Hi\nBad", "Body", undefined, "", { draft: true }),
+    { to: "a@b.c\r\nBcc: evil@x.y" },
+    { cc: "c@d.e\nBcc: evil@x.y" },
+    { bcc: "c@d.e\r\nX-Evil: 1" },
+    { subject: "Hi\r\nBcc: evil@x.y" },
+    { subject: "Hi\nBad" },
   ]) {
-    assert.throws(bad);
+    const message = { to: "a@b.c", subject: "Hi", text: "Body", ...bad };
+    assert.throws(() => outgoing(message));
+    assert.throws(() => outgoing(message, true));
   }
 });
 
 test("drafts lifecycle: create, list, get, update, send, delete, and rich detection", async (t) => {
   const { gmail, api } = mailbox(t, { count: 0 });
-  const created = await api.createDraft(
-    "alex@example.invalid",
-    "Quarterly notes",
-    "First draft",
-    undefined,
-    "sam@example.invalid",
-  );
+  const created = await api.createDraft({
+    to: "alex@example.invalid",
+    cc: "sam@example.invalid",
+    bcc: "kim@example.invalid",
+    subject: "Quarterly notes",
+    text: "First draft",
+  });
   assert.ok(created.draftId);
   assert.equal(gmail.drafts.size, 1);
 
@@ -1374,30 +1376,29 @@ test("drafts lifecycle: create, list, get, update, send, delete, and rich detect
   assert.equal(loaded.rich, false);
   assert.equal(loaded.to, "alex@example.invalid");
   assert.equal(loaded.cc, "sam@example.invalid");
+  assert.equal(loaded.bcc, "kim@example.invalid");
   assert.equal(loaded.subject, "Quarterly notes");
   assert.equal(loaded.text, "First draft");
 
   // Updating updates the same draft without creating a second one.
-  await api.updateDraft(
-    created.draftId,
-    "alex@example.invalid",
-    "Quarterly notes",
-    "Updated draft",
-    undefined,
-    "sam@example.invalid",
-  );
+  await api.updateDraft(created.draftId, {
+    to: "alex@example.invalid",
+    cc: "sam@example.invalid",
+    bcc: "kim@example.invalid",
+    subject: "Quarterly notes",
+    text: "Updated draft",
+  });
   assert.equal(gmail.drafts.size, 1);
   assert.equal((await api.getDraft(created.draftId)).text, "Updated draft");
 
   // Sending sends the draft and removes it from Drafts.
-  await api.sendDraft(
-    created.draftId,
-    "alex@example.invalid",
-    "Quarterly notes",
-    "Final draft",
-    undefined,
-    "sam@example.invalid",
-  );
+  await api.sendDraft(created.draftId, {
+    to: "alex@example.invalid",
+    cc: "sam@example.invalid",
+    bcc: "kim@example.invalid",
+    subject: "Quarterly notes",
+    text: "Final draft",
+  });
   assert.equal(gmail.drafts.size, 0);
   assert.equal((await api.list("in:drafts")).rows.length, 0);
   assert.equal((await api.list("in:sent")).rows.length, 1);
@@ -1427,10 +1428,10 @@ test("read only denies trash and draft writes before network access", async (t) 
   const { gmail, api } = mailbox(t, { mode: "readonly" });
   await assert.rejects(api.trash("m0"), /Read-only/);
   await assert.rejects(api.untrash("m0"), /Read-only/);
-  await assert.rejects(api.createDraft("a@b.c", "S", "T"), /Read-only/);
-  await assert.rejects(api.updateDraft("d1", "a@b.c", "S", "T"), /Read-only/);
+  await assert.rejects(api.createDraft({ to: "a@b.c", subject: "S", text: "T" }), /Read-only/);
+  await assert.rejects(api.updateDraft("d1", { to: "a@b.c", subject: "S", text: "T" }), /Read-only/);
   await assert.rejects(api.deleteDraft("d1"), /Read-only/);
-  await assert.rejects(api.sendDraft("d1", "a@b.c", "S", "T"), /Read-only/);
+  await assert.rejects(api.sendDraft("d1", { to: "a@b.c", subject: "S", text: "T" }), /Read-only/);
   assert.equal(gmail.trips, 0);
 });
 
@@ -1449,7 +1450,7 @@ test("thread() loads all messages in a thread oldest first", async (t) => {
   assert.equal(req.url.searchParams.get("format"), "metadata");
 });
 
-test("drafts with Bcc are treated as rich so they open in Gmail", async (t) => {
+test("drafts with Bcc keep it, and only their formatting opens them in Gmail", async (t) => {
   const { gmail, api } = mailbox(t, { count: 0 });
   const plainBcc = gmail.addDraft({
     to: "alex@example.invalid",
@@ -1462,9 +1463,15 @@ test("drafts with Bcc are treated as rich so they open in Gmail", async (t) => {
     bcc: "secret@example.invalid",
     subject: "Gmail plain with Bcc",
     text: "Hello",
-    html: '<div dir="ltr">Hello</div>',
+    html: '<div dir="ltr"><b>Hello</b></div>',
   });
-  assert.equal((await api.getDraft(plainBcc.draftId)).rich, true);
+  const plain = await api.getDraft(plainBcc.draftId);
+  assert.equal(plain.rich, false);
+  assert.equal(plain.bcc, "secret@example.invalid");
+  await api.updateDraft(plainBcc.draftId, { ...plain, text: "Changed" });
+  const again = await api.getDraft(plainBcc.draftId);
+  assert.equal(again.text, "Changed");
+  assert.equal(again.bcc, "secret@example.invalid");
   assert.equal((await api.getDraft(htmlBcc.draftId)).rich, true);
 });
 
@@ -1587,7 +1594,7 @@ test("quota prices match Google Gmail API table and govern api.room()", async (t
     // 33 sendDraft calls = 3300 units; + 5 trash (100) + 4 attachment (80) = 3480 (< 3500)
     for (let i = 0; i < 33; i++) {
       const d = gmail.addDraft({ to: "a@b.c", subject: "S", text: "T" });
-      await api.sendDraft(d.draftId, "a@b.c", "S", "T");
+      await api.sendDraft(d.draftId, { to: "a@b.c", subject: "S", text: "T" });
     }
     for (let i = 0; i < 5; i++) {
       gmail.add({ id: "tr" + i });
@@ -1596,9 +1603,9 @@ test("quota prices match Google Gmail API table and govern api.room()", async (t
     for (let i = 0; i < 4; i++) await api.attachment("attm", { id: "a1" });
     assert.equal(api.room(), true);
     // + 1 draftCreate (10) = 3490 (< 3500), + 1 draftUpdate (15) = 3505 (>= 3500)
-    const created = await api.createDraft("a@b.c", "S", "v1");
+    const created = await api.createDraft({ to: "a@b.c", subject: "S", text: "v1" });
     assert.equal(api.room(), true);
-    await api.updateDraft(created.draftId, "a@b.c", "S", "v2");
+    await api.updateDraft(created.draftId, { to: "a@b.c", subject: "S", text: "v2" });
     assert.equal(api.room(), false);
   }
 
@@ -1677,11 +1684,7 @@ test("getDraft normalizes complete To/Cc entries to bare addresses, keeps unfini
   assert.equal(loaded.cc, 'dev@example.com, "Unfinished, Name"');
   await api.updateDraft(
     d.draftId,
-    loaded.to,
-    loaded.subject,
-    "Body updated",
-    undefined,
-    loaded.cc,
+    { ...loaded, text: "Body updated" },
   );
   const reloaded = await api.getDraft(d.draftId);
   assert.equal(reloaded.to, "alice@example.com, asha@example.com");

@@ -1,7 +1,6 @@
 // Messages as Gmail's API writes them, read and written. No request is made here.
 import {
   cids,
-  isPlainDraftHtml,
   linked,
   readable,
   textOf,
@@ -37,20 +36,17 @@ export type ThreadMeta = {
   inReplyTo?: string;
   references?: string;
 };
-export type LoadedDraft = {
-  draftId: string;
-  messageId: string;
-  threadId: string;
+export type Message = ReturnType<typeof preview>;
+/** What someone writes. Addresses are separated by commas. */
+export type Outgoing = {
   to: string;
-  cc: string;
+  cc?: string;
+  bcc?: string;
   subject: string;
   text: string;
-  inReplyTo: string;
-  references: string;
-  rich: boolean;
+  reply?: Message;
+  thread?: ThreadMeta;
 };
-
-export type Message = ReturnType<typeof preview>;
 export function preview(m: Item, draftId?: string) {
   // A sender can make these as long as they like. One line of half a million
   // letters would keep the browser busy for as long as the list shows it.
@@ -91,7 +87,7 @@ export function decodeBase64Url(data: string) {
   for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i);
   return bytes;
 }
-function decode(data: string) {
+export function decode(data: string) {
   return new TextDecoder().decode(decodeBase64Url(data));
 }
 // Gmail escapes the preview line for use in a web page. React does that itself.
@@ -113,10 +109,10 @@ export function cleanFilename(raw: string): string {
   if (!cleaned) return "attachment";
   return cleaned.length > 200 ? cleaned.slice(0, 200) : cleaned;
 }
-function partHeader(part: Part, name: string): string {
+export function partHeader(part: Part, name: string): string {
   return part.headers?.find((h) => h.name.toLowerCase() === name)?.value ?? "";
 }
-function texts(part: Part | undefined, type: string): string {
+export function texts(part: Part | undefined, type: string): string {
   if (!part || part.filename) return "";
   if (/^attachment\b/i.test(partHeader(part, "content-disposition").trim()))
     return "";
@@ -183,32 +179,6 @@ export function readMessage(part?: Part): { body: Body; files: Attachment[] } {
   const refs = usedHtml ? cids(html) : undefined;
   return { body, files: extractAttachments(part, refs) };
 }
-/**
- * Whether a draft contains HTML formatting, attachments, Bcc, or non-plain-text
- * parts that our plain-text composer would lose if it overwrote the draft.
- */
-function hasRichDraftParts(part: Part | undefined, depth = 0): boolean {
-  if (!part) return false;
-  if (depth > 50) return true;
-  if (
-    depth === 0 &&
-    part.headers?.some(
-      (h) => h.name.toLowerCase() === "bcc" && h.value.trim() !== "",
-    )
-  )
-    return true;
-  const mime = (part.mimeType ?? "").split(";")[0].trim().toLowerCase();
-  const disp = partHeader(part, "content-disposition").trim().toLowerCase();
-  if (part.filename || disp.startsWith("attachment") || part.body?.attachmentId)
-    return true;
-  if (mime === "text/html") {
-    if (!part.body?.data) return (part.body?.size ?? 0) > 0;
-    return !isPlainDraftHtml(decode(part.body.data));
-  }
-  if (mime && !mime.startsWith("multipart/") && mime !== "text/plain")
-    return true;
-  return !!part.parts?.some((child) => hasRichDraftParts(child, depth + 1));
-}
 // Parse a received RFC 8098 report, never infer an open from UNREAD or from a reply.
 export function reportedOpen(part?: Part) {
   const data = part?.parts?.find(
@@ -259,7 +229,7 @@ function splitRecipients(raw: string): string[] {
 
 /**
  * Turns complete `Name <addr>` entries from Gmail drafts into bare addresses
- * our fields accept, while keeping unfinished text intact. Single linear pass.
+ * our fields accept, while keeping unfinished text intact. In linear time.
  */
 export function normalizeDraftRecipients(raw: string): string {
   const cleaned = raw.replace(/[\r\n\t]+/g, " ");
@@ -271,38 +241,21 @@ export function normalizeDraftRecipients(raw: string): string {
       out.push(entry);
       continue;
     }
-    if (entry.endsWith(">")) {
-      let inQuotes = false;
-      let openAngle = -1;
-      let malformed = false;
-      for (let i = 0; i < entry.length - 1; i++) {
-        const ch = entry[i];
-        if (inQuotes) {
-          if (ch === "\\" && i + 1 < entry.length - 1) i++;
-          else if (ch === '"') inQuotes = false;
-        } else if (ch === '"') {
-          inQuotes = true;
-        } else if (ch === "<") {
-          if (openAngle >= 0) {
-            malformed = true;
-            break;
-          }
-          openAngle = i;
-        } else if (ch === ">") {
-          malformed = true;
-          break;
-        }
-      }
-      if (!inQuotes && !malformed && openAngle >= 0) {
-        const inner = entry.slice(openAngle + 1, -1).trim();
-        const before = entry.slice(0, openAngle).trim();
-        const distinctBareBefore =
-          singleAddress.test(before) &&
-          before.toLowerCase() !== inner.toLowerCase();
-        if (singleAddress.test(inner) && !distinctBareBefore) {
-          out.push(inner);
-          continue;
-        }
+    const open = entry.lastIndexOf("<");
+    if (open >= 0 && entry.endsWith(">")) {
+      const inner = entry.slice(open + 1, -1).trim();
+      const name = entry.slice(0, open).trim();
+      // Every other part is in quotes, where < and > are part of the name.
+      const parts = name.replace(/\\./g, "").split('"');
+      const whole =
+        parts.length % 2 === 1 &&
+        !parts.some((part, i) => i % 2 === 0 && /[<>]/.test(part));
+      // Two different addresses in one entry: the person has to choose.
+      const other =
+        singleAddress.test(name) && name.toLowerCase() !== inner.toLowerCase();
+      if (whole && !other && singleAddress.test(inner)) {
+        out.push(inner);
+        continue;
       }
     }
     out.push(entry);
@@ -310,32 +263,18 @@ export function normalizeDraftRecipients(raw: string): string {
   return out.join(", ");
 }
 
-export function readDraft(found: DraftResource): LoadedDraft {
-  const m = found.message;
-  const header = (key: string) =>
-    m.payload?.headers?.find((h) => h.name.toLowerCase() === key)?.value ??
-    "";
-  const allHeaders = (key: string) =>
-    m.payload?.headers
-      ?.filter((h) => h.name.toLowerCase() === key)
-      .map((h) => h.value)
-      .filter(Boolean)
-      .join(", ") ?? "";
-  const rich = hasRichDraftParts(m.payload);
-  const plain = texts(m.payload, "text/plain");
-  const html = !plain && !rich ? texts(m.payload, "text/html") : "";
-  return {
-    draftId: found.id,
-    messageId: m.id,
-    threadId: m.threadId,
-    to: normalizeDraftRecipients(allHeaders("to")),
-    cc: normalizeDraftRecipients(allHeaders("cc")),
-    subject: header("subject"),
-    text: plain || (html ? textOf(readable(html)) : ""),
-    inReplyTo: header("in-reply-to"),
-    references: header("references"),
-    rich,
-  };
+/**
+ * The addresses in what was typed or pasted. A list can also have semicolons,
+ * line breaks or only spaces between them. Unfinished text stays as it is.
+ */
+export function readRecipients(raw: string): string[] {
+  const list = normalizeDraftRecipients(raw.replace(/[;\r\n]+/g, ","));
+  return splitRecipients(list).flatMap((part) => {
+    const one = part.trim();
+    const words = one.split(/\s+/);
+    if (words.every((word) => singleAddress.test(word))) return words;
+    return one ? [one] : [];
+  });
 }
 
 function parseRecipients(raw: string, draft: boolean): string[] {
@@ -353,16 +292,12 @@ function parseRecipients(raw: string, draft: boolean): string[] {
 }
 
 export function outgoing(
-  to: string,
-  subject: string,
-  text: string,
-  reply?: Message,
-  cc = "",
-  options?: { draft?: boolean; thread?: ThreadMeta },
+  { to, cc = "", bcc = "", subject, text, reply, thread }: Outgoing,
+  draft = false,
 ) {
-  const draft = !!options?.draft;
   const toList = parseRecipients(to, draft);
   const ccList = parseRecipients(cc, draft);
+  const bccList = parseRecipients(bcc, draft);
   if (
     /[\r\n]/.test(subject) ||
     (!draft && (!toList.length || !text.trim()))
@@ -371,6 +306,8 @@ export function outgoing(
   const headers: string[] = [];
   if (toList.length) headers.push(`To: ${toList.join(", ")}`);
   if (ccList.length) headers.push(`Cc: ${ccList.join(", ")}`);
+  // Gmail sends to these and leaves the line out of what the others receive.
+  if (bccList.length) headers.push(`Bcc: ${bccList.join(", ")}`);
   headers.push(
     `Subject: ${
       Array.from(subject)
@@ -383,8 +320,8 @@ export function outgoing(
     "Content-Type: text/plain; charset=UTF-8",
     "Content-Transfer-Encoding: base64",
   );
-  const inReplyTo = (reply?.reference || options?.thread?.inReplyTo || "").trim();
-  const prevRefs = reply?.references || options?.thread?.references || "";
+  const inReplyTo = (reply?.reference || thread?.inReplyTo || "").trim();
+  const prevRefs = reply?.references || thread?.references || "";
   if (inReplyTo && messageIdToken.test(inReplyTo)) {
     const chain = prevRefs
       .split(/\s+/)
@@ -398,7 +335,7 @@ export function outgoing(
   const encodedBody = encode(text);
   const bodyLines = encodedBody.match(/.{1,76}/g)?.join("\r\n") ?? "";
   const mime = headers.join("\r\n") + "\r\n\r\n" + bodyLines;
-  const threadId = reply?.thread || options?.thread?.threadId;
+  const threadId = reply?.thread || thread?.threadId;
   return {
     raw: encode(mime)
       .replace(/\+/g, "-")

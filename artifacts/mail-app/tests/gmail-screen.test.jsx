@@ -14,6 +14,8 @@ import { knownMailboxes } from "@/lib/mailboxes";
 import { isHere } from "@/lib/session";
 import { inboxNumber } from "@/lib/shortcut-key";
 import GmailPage from "@/pages/gmail";
+// Loads with the first draft opened. Here beforehand, so no test waits for it.
+import "@/gmail/saved-draft";
 import { fakeGmail } from "./fake-gmail.mjs";
 
 // The real page, inbox and Gmail client together. Only the two servers they
@@ -84,6 +86,14 @@ async function write(to, subject, words) {
   type('[aria-label="Subject"]', subject);
   type('textarea[aria-label="Message"]', words);
 }
+/** The addresses in a field, those in boxes first. */
+const people = (label) => {
+  const field = $(`[aria-label="${label}"]`);
+  const boxes = field.parentElement.querySelectorAll("button");
+  return [...boxes]
+    .map((b) => b.getAttribute("aria-label").replace("Remove ", ""))
+    .concat(field.value || []);
+};
 const send = () => act(async () => $("form textarea").form.requestSubmit());
 const sent = () => [...gmail.box.values()].filter((m) => m.raw);
 const held = () => {
@@ -876,7 +886,7 @@ test("typing a message does not draw the page again, and nothing typed is lost",
   // An answer nobody has started holds nobody up.
   expect(held()).toBe(false);
   expect($("form h1").textContent).toBe("Reply");
-  expect($('[aria-label="To"]').value).toBe("sender@example.invalid");
+  expect(people("To")).toEqual(["sender@example.invalid"]);
   expect($('[aria-label="Subject"]').value).toBe("Re: Subject m0");
   draws = 0;
   type('textarea[aria-label="Message"]', "Thank you.");
@@ -913,7 +923,7 @@ test("sent mail names who it went to, and an answer goes on to them", async () =
   await tick();
   expect($("article p").textContent).toContain("Vikram <v@example.invalid>");
   key("r");
-  expect($('[aria-label="To"]').value).toBe("asha@example.invalid");
+  expect(people("To")).toEqual(["asha@example.invalid"]);
 });
 
 test("Escape leaves the search box and brings the folder back", async () => {
@@ -1230,7 +1240,7 @@ test("a suggested reply opens as an answer, and a failure can be tried again", a
   expect(assistMail).toHaveBeenCalledTimes(2);
   await click(button("Friday works."));
   expect($("form h1").textContent).toBe("Reply");
-  expect($('[aria-label="To"]').value).toBe("sender@example.invalid");
+  expect(people("To")).toEqual(["sender@example.invalid"]);
   expect($("form textarea").value).toBe("Friday works.");
   // It counts as written, so it is not lost unasked.
   expect(held()).toBe(true);
@@ -1808,10 +1818,11 @@ test("reply all (A), Cc field, and forward (F) with attachment notice", async ()
   // Reply all (A) fills To, Cc (without self or duplicates) and sends threading headers.
   key("a");
   expect($("form h1").textContent).toBe("Reply all");
-  expect($('[aria-label="To"]').value).toBe("team@example.invalid");
-  expect($('[aria-label="Cc"]').value).toBe(
-    "bob@example.invalid, carol@example.invalid",
-  );
+  expect(people("To")).toEqual(["team@example.invalid"]);
+  expect(people("Cc")).toEqual([
+    "bob@example.invalid",
+    "carol@example.invalid",
+  ]);
   expect($('[aria-label="Subject"]').value).toBe("Re: Launch plan");
   type('textarea[aria-label="Message"]', "Count me in.");
   await send();
@@ -2354,7 +2365,7 @@ test("forward disables Send while loading, shows error with Retry on failure, ke
   expect(sent()[0].text).toContain("Full original body.");
 });
 
-test("Gmail drafts with Bcc or signature open in Gmail, while plain-paragraph HTML drafts edit in our composer", async () => {
+test("Gmail drafts with a signature open in Gmail, while plain ones edit in our composer with their Bcc", async () => {
   const openedUrls = [];
   vi.spyOn(window, "open").mockImplementation((url) => {
     openedUrls.push(String(url));
@@ -2411,13 +2422,20 @@ test("Gmail drafts with Bcc or signature open in Gmail, while plain-paragraph HT
   expect(openedUrls).toHaveLength(1);
   expect(openedUrls[0]).toContain("#drafts/sig1");
 
-  // Bcc draft opens in Gmail so Bcc is never lost.
+  // A Bcc is kept when the draft is saved here.
   key("j");
   key("Enter");
   await tick();
-  expect($("form textarea")).toBeNull();
-  expect(openedUrls).toHaveLength(2);
-  expect(openedUrls[1]).toContain("#drafts/bcc1");
+  expect(openedUrls).toHaveLength(1);
+  expect(people("Bcc")).toEqual(["secret@example.invalid"]);
+  type('textarea[aria-label="Message"]', "Changed body");
+  key("Escape", { on: $("form textarea") });
+  await click(button("Save changes"));
+  await tick();
+  expect(gmail.box.get("bcc1") ?? gmail.drafts.get("d-bcc1")).toBeTruthy();
+  const kept = [...gmail.box.values()].find((m) => m.subject === "Has Bcc");
+  expect(kept.bcc).toBe("secret@example.invalid");
+  expect(kept.text).toBe("Changed body");
 });
 
 test("reader More button on desktop opens message menu for Reply all, Forward, and toggles closed", async () => {
@@ -2955,11 +2973,11 @@ test("Gmail draft with named To/Cc recipients edits, saves and sends without los
   await tick();
   const toField = $('[aria-label="To"]');
   expect(toField.validity.valid).toBe(true);
-  expect(toField.value.split(",").map((s) => s.trim())).toEqual([
+  expect(people("To")).toEqual([
     "alice@example.com",
     "asha@example.com",
   ]);
-  expect($('[aria-label="Cc"]').value).toBe("dev@example.com");
+  expect(people("Cc")).toEqual(["dev@example.com"]);
 
   // Save updated body -> all recipients remain intact.
   type('textarea[aria-label="Message"]', "Updated note");
@@ -2981,9 +2999,24 @@ test("Gmail draft with named To/Cc recipients edits, saves and sends without los
 });
 
 test("sparse search does not keep auto-loading pages without canPredict() or api.room(), while explicit scroll and button still load more", async () => {
-  gmail.add({ id: "hit0", subject: "needle zero", date: Date.now() - 1000 });
-  gmail.add({ id: "hit1", subject: "needle one", date: Date.now() - 2000 });
-  gmail.add({ id: "hit2", subject: "needle two", date: Date.now() - 3000 });
+  gmail.add({
+    id: "hit0",
+    subject: "needle zero",
+    labels: [],
+    date: Date.now() - 1000,
+  });
+  gmail.add({
+    id: "hit1",
+    subject: "needle one",
+    labels: [],
+    date: Date.now() - 2000,
+  });
+  gmail.add({
+    id: "hit2",
+    subject: "needle two",
+    labels: [],
+    date: Date.now() - 3000,
+  });
 
   // Intercept messages? list for q=needle to simulate sparse pages with nextPageToken.
   const sparsePages = new Map([
@@ -3484,4 +3517,153 @@ test("a key without a place on the keyboard does no harm", async () => {
   const filled = new Event("keydown", { bubbles: true });
   expect(() => window.dispatchEvent(filled)).not.toThrow();
   expect(inboxNumber(filled)).toBe(0);
+});
+
+const press = (label, name) => key(name, { on: $(`[aria-label="${label}"]`) });
+function paste(label, text) {
+  const event = new Event("paste", { bubbles: true, cancelable: true });
+  event.clipboardData = { getData: () => text };
+  act(() => $(`[aria-label="${label}"]`).dispatchEvent(event));
+  return event.defaultPrevented;
+}
+
+test("Enter, a comma or a pasted list gives each address its own box in To, Cc and Bcc", async () => {
+  await open({ count: 1 });
+  key("c");
+  const boxes = (label) =>
+    $(`[aria-label="${label}"]`).parentElement.querySelectorAll("button")
+      .length;
+  type('[aria-label="To"]', "a@example.invalid");
+  expect(boxes("To")).toBe(0);
+  press("To", "Enter");
+  expect(boxes("To")).toBe(1);
+  expect($('[aria-label="To"]').value).toBe("");
+  // The field keeps the keyboard, for the next one.
+  type('[aria-label="To"]', "b@example.invalid,");
+  expect(people("To")).toEqual(["a@example.invalid", "b@example.invalid"]);
+  // The comma in a name is no end.
+  type('[aria-label="To"]', '"Rao, Asha"');
+  expect(boxes("To")).toBe(2);
+  // One already there isn't added again, and an empty field hands on.
+  type('[aria-label="To"]', "A@example.invalid;");
+  expect(boxes("To")).toBe(2);
+
+  await click(button("Cc"));
+  expect(document.activeElement).toBe($('[aria-label="Cc"]'));
+  // One pasted address is typed as usual. A list becomes boxes at once.
+  expect(paste("Cc", "c@example.invalid")).toBe(false);
+  expect(
+    paste(
+      "Cc",
+      'Dev <d@example.invalid>, "Rao, Asha" <e@example.invalid>\nf@example.invalid; g@example.invalid',
+    ),
+  ).toBe(true);
+  expect(people("Cc")).toEqual(
+    ["d", "e", "f", "g"].map((name) => name + "@example.invalid"),
+  );
+  await click($('[aria-label="Remove e@example.invalid"]'));
+  // Backspace brings the last one back as text.
+  press("Cc", "Backspace");
+  expect($('[aria-label="Cc"]').value).toBe("g@example.invalid");
+  expect(boxes("Cc")).toBe(2);
+
+  await click(button("Bcc"));
+  paste("Bcc", "h@example.invalid i@example.invalid");
+  type('[aria-label="Subject"]', "Boxes");
+  type('textarea[aria-label="Message"]', "To many.");
+  await send();
+  await tick(10_000);
+  // What was still text in Cc went along.
+  const [{ raw }] = sent();
+  expect(raw).toContain("To: a@example.invalid, b@example.invalid\r\n");
+  expect(raw).toContain(
+    "Cc: d@example.invalid, f@example.invalid, g@example.invalid\r\n",
+  );
+  expect(raw).toContain("Bcc: h@example.invalid, i@example.invalid\r\n");
+});
+
+test("a wrong address is named and nothing goes out until it is corrected", async () => {
+  await open({ count: 1 });
+  await write("a@example.invalid, asha", "Hi", "Words");
+  await send();
+  expect($("form textarea")).not.toBeNull();
+  expect($('[aria-label="To"]').validationMessage).toContain("“asha”");
+  await click($('[aria-label="Remove asha"]'));
+  expect($('[aria-label="To"]').validationMessage).toBe("");
+  await send();
+  await tick(10_000);
+  expect(sent()).toHaveLength(1);
+});
+
+test("older pages of a search keep the order beside mail that was here before", async () => {
+  const now = Date.now();
+  gmail.add({ id: "here", subject: "Needles", date: now - 60_000 });
+  for (let i = 0; i < 90; i++)
+    gmail.add({
+      id: "n" + i,
+      subject: "needle",
+      labels: [],
+      date: now - i * 1000,
+    });
+  await open({ count: 0 });
+  type("#gmail-search", "needle");
+  await tick(500);
+  for (let i = 0; i < 4 && button("Load older messages"); i++) {
+    await click(button("Load older messages"));
+    await tick(200);
+  }
+  const dates = rows().map((id) => gmail.box.get(id).date);
+  expect(dates).toEqual([...dates].sort((a, b) => b - a));
+  expect(new Set(rows()).size).toBe(rows().length);
+});
+
+test("search shows what is here from the first letter, and Gmail's answer once typing pauses", async () => {
+  gmail.add({ id: "old", subject: "Kestrel plan", labels: [], date: 1 });
+  gmail.add({
+    id: "new",
+    subject: "About a kestrel",
+    date: Date.now() + 1000,
+  });
+  await open({ count: 3 });
+  const asked = () =>
+    gmail.asked
+      .map((r) => r.url.searchParams.get("q"))
+      .filter((q) => q && q !== "in:inbox");
+  for (const text of ["k", "ke", "kes"]) {
+    type("#gmail-search", text);
+    expect(rows()).toEqual(["new"]);
+    await tick(100);
+  }
+  expect(asked()).toEqual([]);
+  await tick(300);
+  expect(asked()).toEqual(["kes"]);
+  expect(rows()).toEqual(["new", "old"]);
+  // Enter doesn't wait, and asks no second time for the same.
+  type("#gmail-search", "kest");
+  act(() => $("#gmail-search").form.requestSubmit());
+  await tick(0);
+  expect(asked()).toEqual(["kes", "kest"]);
+  act(() => $("#gmail-search").form.requestSubmit());
+  await tick(500);
+  expect(asked()).toEqual(["kes", "kest"]);
+  // Back to one asked before: what only starts with it shows as well.
+  type("#gmail-search", "kes");
+  expect(rows()).toEqual(["new", "old"]);
+  // A letter or two go to Gmail with Enter only.
+  type("#gmail-search", "ke");
+  // However long it takes: looking for new mail meanwhile isn't Enter.
+  await tick(65_000);
+  expect(asked()).toEqual(["kes", "kest"]);
+  expect($("main").textContent).toContain("Press Enter to search");
+  act(() => $("#gmail-search").form.requestSubmit());
+  await tick(500);
+  expect(asked()).toEqual(["kes", "kest", "ke"]);
+  expect($("main").textContent).not.toContain("Press Enter to search");
+  // What only Gmail understands isn't guessed at.
+  type("#gmail-search", "from:sender");
+  expect(rows()).toEqual([]);
+  await tick(500);
+  expect(rows().length).toBeGreaterThan(0);
+  type("#gmail-search", "");
+  expect(rows()).toEqual(["new", "m0", "m1", "m2"]);
 });

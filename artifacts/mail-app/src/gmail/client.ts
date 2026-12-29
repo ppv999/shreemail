@@ -3,15 +3,13 @@ import {
   decodeBase64Url,
   outgoing,
   preview,
-  readDraft,
   readMessage,
   reportedOpen,
   type Attachment,
   type DraftResource,
   type Item,
-  type LoadedDraft,
   type Message,
-  type ThreadMeta,
+  type Outgoing,
 } from "./message.ts";
 import type { Body } from "./readable.ts";
 
@@ -653,7 +651,9 @@ export function gmailClient(
       const next = page?.nextPageToken;
       if (!pageToken && isCurrent()) {
         pages.delete(q);
-        if (pages.size >= 8) pages.delete(pages.keys().next().value!);
+        // The inbox stays, however much is searched for.
+        if (pages.size >= 8)
+          pages.delete([...pages.keys()].find((key) => key !== "in:inbox")!);
         pages.set(q, { rows, next, at: start === version ? Date.now() : 0 });
       }
       return { rows, next };
@@ -796,28 +796,23 @@ export function gmailClient(
         row,
       );
     },
-    async send(
-      to: string,
-      subject: string,
-      text: string,
-      reply?: Message,
-      cc = "",
-      thread?: ThreadMeta,
-    ) {
-      const sent = await post(
-        "messages/send",
-        outgoing(to, subject, text, reply, cc, { thread }),
-        price.send,
-      );
+    async send(message: Outgoing) {
+      const sent = await post("messages/send", outgoing(message), price.send);
       invalidateLists();
       return sent;
     },
-    async getDraft(draftId: string): Promise<LoadedDraft> {
+    async getDraft(draftId: string) {
+      // Asked for beside the draft, so that nobody waits for it.
+      const reader = import("./saved-draft.ts");
+      reader.catch(() => {});
       const [found] = await get<DraftResource>(
         [draftPath(draftId) + "?format=full"],
         price.draftGet,
       );
       if (!found?.message) throw Error("This draft is no longer in Gmail.");
+      const { readDraft } = await reader.catch(() => {
+        throw Error("This draft did not open. Reload the page and try again.");
+      });
       return readDraft(found);
     },
     async findDraftId(messageId: string): Promise<string | undefined> {
@@ -829,22 +824,10 @@ export function gmailClient(
       );
       return page?.drafts?.find((d) => d.message.id === messageId)?.id;
     },
-    async createDraft(
-      to: string,
-      subject: string,
-      text: string,
-      reply?: Message,
-      cc = "",
-      thread?: ThreadMeta,
-    ) {
+    async createDraft(message: Outgoing) {
       const created = await post<DraftResource>(
         "drafts",
-        {
-          message: outgoing(to, subject, text, reply, cc, {
-            draft: true,
-            thread,
-          }),
-        },
+        { message: outgoing(message, true) },
         price.draftCreate,
       );
       forgetDraft(created.id, created.message?.id);
@@ -854,25 +837,11 @@ export function gmailClient(
         threadId: created.message?.threadId ?? "",
       };
     },
-    async updateDraft(
-      draftId: string,
-      to: string,
-      subject: string,
-      text: string,
-      reply?: Message,
-      cc = "",
-      thread?: ThreadMeta,
-    ) {
+    async updateDraft(draftId: string, message: Outgoing) {
       const updated = await request<DraftResource>(
         "PUT",
         draftPath(draftId),
-        {
-          id: draftId,
-          message: outgoing(to, subject, text, reply, cc, {
-            draft: true,
-            thread,
-          }),
-        },
+        { id: draftId, message: outgoing(message, true) },
         price.draftUpdate,
       );
       forgetDraft(draftId, updated.message?.id);
@@ -891,21 +860,10 @@ export function gmailClient(
       );
       forgetDraft(draftId, messageId);
     },
-    async sendDraft(
-      draftId: string,
-      to: string,
-      subject: string,
-      text: string,
-      reply?: Message,
-      cc = "",
-      thread?: ThreadMeta,
-    ) {
+    async sendDraft(draftId: string, message: Outgoing) {
       const sent = await post(
         "drafts/send",
-        {
-          id: draftId,
-          message: outgoing(to, subject, text, reply, cc, { thread }),
-        },
+        { id: draftId, message: outgoing(message) },
         price.send,
       );
       forgetDraft(draftId);

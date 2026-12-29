@@ -67,14 +67,14 @@ export const Bar = memo(function Bar({
   query: string;
   write: boolean;
   blocked: boolean;
-  show: (folder: Folder, query: string) => void;
+  show: (folder: Folder, query: string, asTyped?: boolean) => void;
   onRefresh: () => Promise<void>;
   onCompose: () => void;
 }) {
   const [input, setInput] = useState(query);
   // Keep search box in sync with programmatic searches and Back.
   useEffect(() => {
-    setInput(query);
+    setInput((typed) => (typed.trim() === query ? typed : query));
   }, [query]);
   return (
     <div
@@ -99,7 +99,7 @@ export const Bar = memo(function Bar({
         className="flex min-w-0 flex-1"
         onSubmit={(e) => {
           e.preventDefault();
-          if (input.trim() !== query) show(folder, input.trim());
+          if (input.trim() || query) show(folder, input.trim());
           (document.activeElement as HTMLElement)?.blur();
         }}
       >
@@ -109,7 +109,8 @@ export const Bar = memo(function Bar({
           value={input}
           onChange={(e) => {
             setInput(e.target.value);
-            if (!e.target.value && query) show(folder, "");
+            const typed = e.target.value.trim();
+            if (typed !== query) show(folder, typed, true);
           }}
           onKeyDown={(e) => {
             if (e.key !== "Escape") return;

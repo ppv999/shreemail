@@ -501,6 +501,7 @@ async function mountGmail({
     current: (message) => message,
     room: () => true,
     recall: () => undefined,
+    knownMatching: () => [],
     sync: async () => false,
     invalidateLists() {},
   };
@@ -603,7 +604,7 @@ const olderMessages = () =>
     (button) => button.textContent === "Load older messages",
   );
 
-function searchGmail(value) {
+async function searchGmail(value) {
   const field = document.querySelector("#gmail-search");
   act(() => {
     Object.getOwnPropertyDescriptor(
@@ -612,7 +613,7 @@ function searchGmail(value) {
     ).set.call(field, value);
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  act(() => {
+  await act(async () => {
     field.form.dispatchEvent(
       new Event("submit", { bubbles: true, cancelable: true }),
     );
@@ -632,7 +633,7 @@ test("Gmail ignores late older messages and keeps the new search's page token", 
   act(() => older.batch([gmailRow("partial")]));
   expect(gmailIds()).toEqual(["gmail-first", "gmail-partial"]);
 
-  searchGmail("  invoices  ");
+  await searchGmail("  invoices  ");
   const search = pages[2];
   expect(search).toMatchObject({ query: "invoices", token: undefined });
   expect(older.live()).toBe(false);
@@ -655,7 +656,7 @@ test("Gmail ignores late older messages and keeps the new search's page token", 
 
 test("Gmail keeps a folder loading through a stale search error and ignores late first pages", async () => {
   const pages = await mountPagedGmail();
-  searchGmail("receipts");
+  await searchGmail("receipts");
   const [inbox, search] = pages;
   expect(search.query).toBe("receipts");
   act(() => search.batch([gmailRow("receipt")]));
@@ -869,12 +870,14 @@ test.each([true, false])(
     expect(send).not.toHaveBeenCalled();
     act(() => outbox().querySelector("button").click());
     expect(outbox()).toBeNull();
-    expect(document.querySelector("form input[type=email]").value).toBe(
+    expect(document.querySelector("form").innerHTML).toContain(
       "alex@example.invalid",
     );
-    expect(document.querySelector("form input:not([type=email])").value).toBe(
-      "Review",
-    );
+    expect(
+      document.querySelector(
+        gmail ? '[aria-label="Subject"]' : "[data-testid=input-subject]",
+      ).value,
+    ).toBe("Review");
     expect(document.querySelector("form textarea").value).toBe(
       "First line\nSecond line",
     );
@@ -887,10 +890,11 @@ test.each([true, false])(
     expect(send).toHaveBeenCalledTimes(1);
     if (gmail)
       expect(send).toHaveBeenCalledWith(
-        "alex@example.invalid",
-        "Review",
-        "First line\nSecond line",
-        undefined,
+        expect.objectContaining({
+          to: "alex@example.invalid",
+          subject: "Review",
+          text: "First line\nSecond line",
+        }),
       );
     else
       expect(send).toHaveBeenCalledWith({
@@ -927,7 +931,7 @@ test("overlapping Gmail sends have independent undo windows", async () => {
   expect(outbox().querySelectorAll("button")).toHaveLength(2);
   await tick(6000);
   expect(api.send).toHaveBeenCalledTimes(1);
-  expect(api.send.mock.calls[0][1]).toBe("First");
+  expect(api.send.mock.calls[0][0].subject).toBe("First");
   act(() => outbox().querySelector("button").click());
   await tick(6000);
   expect(api.send).toHaveBeenCalledTimes(1);

@@ -16,7 +16,7 @@ export type Body = string | Piece[];
 
 // A message can be as long as its sender likes. This much of it is shown,
 // about a short book, so opening one never keeps the browser busy.
-const most = { letters: 200_000, steps: 50_000, depth: 200, pieces: 10_000 };
+export const most = { letters: 200_000, steps: 50_000, depth: 200, pieces: 10_000 };
 const rest = "\n\n…\n\nThe rest of this long message is in Gmail.";
 
 const address = /\bhttps?:\/\/[^\s<>"'`]+/gi;
@@ -538,7 +538,7 @@ const single = new Set(
     " ",
   ),
 );
-const tagStart = /<(\/?)([a-z][^\s/>]*)/iy;
+export const tagStart = /<(\/?)([a-z][^\s/>]*)/iy;
 const attribute =
   /[\s/]*([^\s/>][^\s/>=]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>][^\s>]*)?))?/y;
 const tagEnd = />/g;
@@ -551,14 +551,14 @@ const invisible = /(^|\s)[\u00AD\u034F\u200B-\u200F\u2060]+(?=\s|$)/g;
 
 let box: HTMLTextAreaElement | undefined;
 /** Turns `&amp;` and the like into characters. This box only ever holds text. */
-function decoded(text: string) {
+export function decoded(text: string) {
   if (!text.includes("&")) return text;
   box ??= document.createElement("textarea");
   box.innerHTML = text.replaceAll("<", "&lt;");
   return box.textContent ?? "";
 }
 // "?a=1&copy=2" is no copyright sign, so names count only when ";" ends them.
-const value = (text: string) =>
+export const value = (text: string) =>
   decoded(text.replace(/&(?!\w+;|#\d|#x[\da-f])/gi, "&amp;"));
 
 const cidRef = /\bcid:([^\s"'<>)]+)/gi;
@@ -576,169 +576,6 @@ export function cids(html: string): Set<string> {
     found.add(id.trim().toLowerCase());
   }
   return found;
-}
-
-const plainDraftBlockTags = new Set(["html", "head", "body", "div", "p", "span"]);
-const plainDraftDirValues = new Set(["ltr", "rtl", "auto"]);
-const plainDraftLinkAttrs = new Set(["href", "target", "rel", "dir"]);
-const attrNameRe = /[a-z][a-z0-9:-]*/iy;
-const attrValueRe = /(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/y;
-
-function isPlainSelfLink(text: string, href: string): boolean {
-  const label = text.trim();
-  const target = href.trim();
-  if (!label || !target || /\s/.test(label)) return false;
-  if (/^mailto:/i.test(target)) {
-    if (target.includes("?")) return false;
-    return target.slice(7).toLowerCase() === label.toLowerCase();
-  }
-  const match = /^(https?:\/\/)(.+)$/i.exec(target);
-  if (!match) return false;
-  const stripped = match[2];
-  const withoutSlash = stripped.endsWith("/") ? stripped.slice(0, -1) : stripped;
-  const labelMatch = /^(https?:\/\/)(.+)$/i.exec(label);
-  if (labelMatch) {
-    if (labelMatch[1].toLowerCase() !== match[1].toLowerCase()) return false;
-    return labelMatch[2] === stripped || labelMatch[2] === withoutSlash;
-  }
-  return label === stripped || label === withoutSlash;
-}
-
-/**
- * Whether an HTML draft holds nothing but plain paragraphs, line breaks, and
- * auto-linked URLs whose visible text matches their target. Any formatting,
- * styling, classes, images, tables, lists, quotes, signatures, comments, or
- * uncertain markup returns false so the draft opens in Gmail instead.
- */
-export function isPlainDraftHtml(html: string): boolean {
-  if (html.length > most.letters) return false;
-  let at = 0;
-  const lead = /^\s*<!doctype\s+html\s*>/i.exec(html);
-  if (lead) at = lead[0].length;
-  const stack: string[] = [];
-  let activeLink: { href: string; text: string } | undefined;
-  let tags = 0;
-
-  while (at < html.length) {
-    const next = html.indexOf("<", at);
-    const to = next < 0 ? html.length : next;
-    if (to > at) {
-      const text = html.slice(at, to);
-      if (stack.includes("head") && text.trim()) return false;
-      if (activeLink) activeLink.text += decoded(text);
-    }
-    if (next < 0) break;
-    at = next;
-    if (++tags > 5000) return false;
-
-    tagStart.lastIndex = at;
-    const found = tagStart.exec(html);
-    if (!found) return false;
-    const closing = !!found[1];
-    const tag = found[2].toLowerCase();
-    at = tagStart.lastIndex;
-
-    if (closing) {
-      while (at < html.length && /\s/.test(html[at])) at++;
-      if (html[at] !== ">") return false;
-      at++;
-      if (tag === "br" || tag === "meta") return false;
-      if (tag === "a") {
-        if (!activeLink || stack.at(-1) !== "a") return false;
-        if (!isPlainSelfLink(activeLink.text, activeLink.href)) return false;
-        activeLink = undefined;
-        stack.pop();
-        continue;
-      }
-      if (!plainDraftBlockTags.has(tag)) return false;
-      if (stack.pop() !== tag) return false;
-      continue;
-    }
-
-    const attrs: [string, string][] = [];
-    let selfClosing = false;
-    let closed = false;
-    while (at < html.length) {
-      while (at < html.length && /\s/.test(html[at])) at++;
-      if (at >= html.length) return false;
-      if (html[at] === ">") {
-        at++;
-        closed = true;
-        break;
-      }
-      if (html[at] === "/" && html[at + 1] === ">") {
-        selfClosing = true;
-        at += 2;
-        closed = true;
-        break;
-      }
-      attrNameRe.lastIndex = at;
-      const nameMatch = attrNameRe.exec(html);
-      if (!nameMatch) return false;
-      const name = nameMatch[0].toLowerCase();
-      at = attrNameRe.lastIndex;
-      while (at < html.length && /\s/.test(html[at])) at++;
-      if (html[at] !== "=") return false;
-      at++;
-      while (at < html.length && /\s/.test(html[at])) at++;
-      attrValueRe.lastIndex = at;
-      const valMatch = attrValueRe.exec(html);
-      if (!valMatch) return false;
-      const val = valMatch[1] ?? valMatch[2] ?? valMatch[3] ?? "";
-      at = attrValueRe.lastIndex;
-      attrs.push([name, val]);
-    }
-    if (!closed) return false;
-    if (activeLink) return false;
-
-    if (tag === "br") {
-      if (attrs.length > 0) return false;
-      continue;
-    }
-    if (tag === "meta") {
-      if (stack.at(-1) !== "head") return false;
-      const names = new Set(attrs.map(([k]) => k));
-      const onlyCharset = names.size === 1 && names.has("charset");
-      const contentType =
-        names.size === 2 &&
-        names.has("http-equiv") &&
-        names.has("content") &&
-        attrs.find(([k]) => k === "http-equiv")?.[1].trim().toLowerCase() ===
-          "content-type";
-      if (!onlyCharset && !contentType) return false;
-      continue;
-    }
-    if (tag === "a") {
-      if (selfClosing) return false;
-      let href = "";
-      for (const [k, v] of attrs) {
-        if (!plainDraftLinkAttrs.has(k)) return false;
-        if (k === "dir" && !plainDraftDirValues.has(v.trim().toLowerCase()))
-          return false;
-        if (k === "href") href = value(v);
-      }
-      if (!href) return false;
-      activeLink = { href, text: "" };
-      stack.push("a");
-      continue;
-    }
-    if (plainDraftBlockTags.has(tag)) {
-      for (const [k, v] of attrs) {
-        if (k === "dir") {
-          if (!plainDraftDirValues.has(v.trim().toLowerCase())) return false;
-        } else if (k === "lang") {
-          if (!/^[a-z0-9-]+$/i.test(v.trim())) return false;
-        } else {
-          return false;
-        }
-      }
-      if (!selfClosing) stack.push(tag);
-      continue;
-    }
-    return false;
-  }
-
-  return !activeLink && stack.length === 0;
 }
 
 /** What the words being read stand in. */

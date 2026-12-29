@@ -9,52 +9,32 @@ import {
 } from "@/components/mail/writing-commands";
 import { useReading } from "@/hooks/use-reading";
 import { useBack } from "@/lib/back";
-import { singleAddress, type Message, type ThreadMeta } from "./message";
+import { DeleteDraft } from "./inbox-windows";
+import {
+  readRecipients,
+  singleAddress,
+  type Message,
+  type Outgoing,
+} from "./message";
+import { Recipients } from "./recipients";
 
-export type Draft = {
-  to: string;
-  cc?: string;
-  subject: string;
-  text: string;
-  reply?: Message;
+type Written = Pick<Outgoing, "to" | "cc" | "bcc" | "subject" | "text">;
+export type Draft = Outgoing & {
   kind?: "new" | "reply" | "replyAll" | "forward";
   draftId?: string;
   messageId?: string;
-  thread?: ThreadMeta;
-  baseline?: { to: string; cc: string; subject: string; text: string };
+  /** What was there before the person wrote anything. */
+  baseline?: Written;
   forwardFrom?: Message;
   attachmentsNotForwarded?: boolean;
 };
 
+const written = ["to", "cc", "bcc", "subject", "text"] as const;
 /** Whether closing without saving would lose something the person wrote. */
 export function isDraftWritten(d: Draft): boolean {
-  const cc = d.cc ?? "";
-  if (d.draftId && d.baseline) {
-    return (
-      d.to !== d.baseline.to ||
-      cc !== d.baseline.cc ||
-      d.subject !== d.baseline.subject ||
-      d.text !== d.baseline.text
-    );
-  }
-  if (d.kind === "forward" && d.baseline) {
-    return !!(
-      d.to.trim() ||
-      cc.trim() ||
-      d.subject !== d.baseline.subject ||
-      d.text !== d.baseline.text
-    );
-  }
-  if (d.reply) {
-    return !!(
-      d.text.trim() ||
-      (d.baseline &&
-        (d.to !== d.baseline.to ||
-          cc !== d.baseline.cc ||
-          d.subject !== d.baseline.subject))
-    );
-  }
-  return !!(d.text.trim() || d.to.trim() || cc.trim() || d.subject.trim());
+  // In a saved draft, spaces are a change as well.
+  const read = (text = "") => (d.draftId ? text : text.trim());
+  return written.some((part) => read(d[part]) !== read(d.baseline?.[part]));
 }
 
 export function GmailCompose({
@@ -94,9 +74,11 @@ export function GmailCompose({
   const form = useRef<HTMLFormElement>(null);
   const toInput = useRef<HTMLInputElement>(null);
   const ccInput = useRef<HTMLInputElement>(null);
+  const bccInput = useRef<HTMLInputElement>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   const [mode, setMode] = useState<WritingMode>(null);
   const [showCc, setShowCc] = useState(() => !!draft.cc);
+  const [showBcc, setShowBcc] = useState(() => !!draft.bcc);
   const [asking, setAsking] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -221,6 +203,8 @@ export function GmailCompose({
     const { selectionStart: start, selectionEnd: end } = area.current;
     setSource({ body, subject, start, end, quote: quote() });
   }
+  /** Back to the message, once the window over it has gone. */
+  const toText = () => window.setTimeout(() => area.current?.focus(), 0);
   function endWriting() {
     setSource(undefined);
     area.current?.focus();
@@ -313,23 +297,8 @@ export function GmailCompose({
   }
   function handleLeave() {
     if (busy || saveJob.current) return;
-    if (!isDraftWritten(values.current)) {
-      onDiscard();
-      return;
-    }
-    if (alwaysSave && !forwardMissing) {
-      void saveAndClose();
-      return;
-    }
-    setSaveError("");
-    setAsking(true);
-  }
-  function handleDiscardClick() {
-    if (busy || saveJob.current) return;
-    if (!isDraftWritten(values.current)) {
-      onDiscard();
-      return;
-    }
+    if (!isDraftWritten(values.current)) return onDiscard();
+    if (alwaysSave && !forwardMissing) return void saveAndClose();
     setSaveError("");
     setAsking(true);
   }
@@ -380,29 +349,22 @@ export function GmailCompose({
       onSubmit={(e) => {
         e.preventDefault();
         if (!online || sent.current || source || busy || forwardBlocked) return;
-        const badList = (raw: string, required: boolean) => {
-          const items = raw
-            .split(",")
-            .map((s) => s.trim())
-            .filter(Boolean);
-          if (required && !items.length) return "Add a recipient.";
-          if (items.some((a) => !singleAddress.test(a)))
-            return "Enter valid email addresses separated by commas.";
-          return "";
-        };
-        const toErr = badList(values.current.to, true);
-        if (toInput.current) {
-          toInput.current.setCustomValidity(toErr);
-          if (toErr) {
-            toInput.current.reportValidity();
-            return;
-          }
-        }
-        const ccErr = badList(values.current.cc ?? "", false);
-        if (ccInput.current) {
-          ccInput.current.setCustomValidity(ccErr);
-          if (ccErr) {
-            ccInput.current.reportValidity();
+        const { to, cc, bcc } = values.current;
+        for (const [list, input] of [
+          [to, toInput],
+          [cc, ccInput],
+          [bcc, bccInput],
+        ] as const) {
+          const all = readRecipients(list ?? "");
+          const wrong = all.find((one) => !singleAddress.test(one));
+          const problem = wrong
+            ? `“${wrong}” is not an email address.`
+            : input === toInput && !all.length
+              ? "Add a recipient."
+              : "";
+          input.current?.setCustomValidity(problem);
+          if (problem) {
+            input.current?.reportValidity();
             return;
           }
         }
@@ -438,52 +400,49 @@ export function GmailCompose({
           {saveError}
         </p>
       )}
-      <div className="flex items-center gap-2 border-b focus-within:border-foreground">
-        <input
-          ref={toInput}
-          required
-          type="email"
-          multiple
-          autoComplete="off"
-          spellCheck={false}
-          autoFocus={!isReply}
-          aria-label="To"
-          className="min-w-0 flex-1 bg-transparent py-3 outline-none"
-          placeholder="To"
-          defaultValue={draft.to}
-          onChange={(e) => {
-            e.currentTarget.setCustomValidity("");
-            change({ to: e.target.value });
-          }}
-        />
+      <Recipients
+        label="To"
+        start={draft.to}
+        input={toInput}
+        required
+        autoFocus={!isReply}
+        onChange={(to) => change({ to })}
+      >
         {!showCc && (
           <button
             type="button"
-            className="btn-quiet shrink-0 text-xs"
-            onClick={() => {
-              setShowCc(true);
-              window.setTimeout(() => ccInput.current?.focus(), 0);
-            }}
+            className="btn-quiet my-1.5 -mr-2 shrink-0"
+            onClick={() => setShowCc(true)}
           >
             Cc
           </button>
         )}
-      </div>
+        {!showBcc && (
+          <button
+            type="button"
+            className="btn-quiet my-1.5 shrink-0"
+            onClick={() => setShowBcc(true)}
+          >
+            Bcc
+          </button>
+        )}
+      </Recipients>
       {showCc && (
-        <input
-          ref={ccInput}
-          type="text"
-          inputMode="email"
-          autoComplete="off"
-          spellCheck={false}
-          aria-label="Cc"
-          className={line}
-          placeholder="Cc"
-          defaultValue={draft.cc ?? ""}
-          onChange={(e) => {
-            e.currentTarget.setCustomValidity("");
-            change({ cc: e.target.value });
-          }}
+        <Recipients
+          label="Cc"
+          start={draft.cc ?? ""}
+          input={ccInput}
+          autoFocus={!draft.cc}
+          onChange={(cc) => change({ cc })}
+        />
+      )}
+      {showBcc && (
+        <Recipients
+          label="Bcc"
+          start={draft.bcc ?? ""}
+          input={bccInput}
+          autoFocus={!draft.bcc}
+          onChange={(bcc) => change({ bcc })}
         />
       )}
       <input
@@ -574,7 +533,7 @@ export function GmailCompose({
               type="button"
               className="btn-quiet"
               disabled={busy}
-              onClick={handleDiscardClick}
+              onClick={handleLeave}
             >
               Discard
             </button>
@@ -613,7 +572,7 @@ export function GmailCompose({
           onClose={() => {
             if (busy) return;
             setAsking(false);
-            window.setTimeout(() => area.current?.focus(), 0);
+            toText();
           }}
           className="max-w-sm"
         >
@@ -661,7 +620,7 @@ export function GmailCompose({
                   disabled={busy}
                   onClick={() => {
                     setAsking(false);
-                    window.setTimeout(() => area.current?.focus(), 0);
+                    toText();
                   }}
                 >
                   Cancel
@@ -672,44 +631,16 @@ export function GmailCompose({
         </Window>
       )}
       {confirmingDelete && (
-        <Window
-          title="Delete this draft?"
-          description="Confirm deleting this Gmail draft permanently."
+        <DeleteDraft
+          subject={values.current.subject}
+          busy={busy}
+          online={online}
+          onDelete={() => void confirmDeleteDraft()}
           onClose={() => {
-            if (busy) return;
             setConfirmingDelete(false);
-            window.setTimeout(() => area.current?.focus(), 0);
+            toText();
           }}
-          className="max-w-sm"
-        >
-          <div className="space-y-4 p-5 text-sm">
-            <p className="text-muted-foreground">
-              This draft will be permanently removed from your Gmail account.
-            </p>
-            <div className="flex flex-wrap items-center gap-3 pt-1">
-              <button
-                type="button"
-                className="btn"
-                disabled={busy || !online}
-                onClick={() => void confirmDeleteDraft()}
-              >
-                {deleting ? "Deleting…" : "Delete draft"}
-              </button>
-              <button
-                type="button"
-                autoFocus
-                className="btn-quiet"
-                disabled={busy}
-                onClick={() => {
-                  setConfirmingDelete(false);
-                  window.setTimeout(() => area.current?.focus(), 0);
-                }}
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        </Window>
+        />
       )}
     </form>
   );
