@@ -4,7 +4,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Provider as TooltipProvider } from "@radix-ui/react-tooltip";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import MailPage from "@/pages/mail";
+import { snippets } from "@/components/mail/writing-commands";
 import { isHeld } from "@/lib/unsent";
+import { reading } from "../../api-server/src/mcp/reading.ts";
+import { builtIn } from "../../api-server/src/mcp/snippets.ts";
 
 // Fixture starts after list sync. Exercise the real key handler, list window,
 // React Query, generated HTTP client, reader and read-state effect together.
@@ -498,6 +501,7 @@ async function mountGmail({
     current: (message) => message,
     room: () => true,
     recall: () => undefined,
+    knownMatching: () => [],
     sync: async () => false,
     invalidateLists() {},
   };
@@ -600,7 +604,7 @@ const olderMessages = () =>
     (button) => button.textContent === "Load older messages",
   );
 
-function searchGmail(value) {
+async function searchGmail(value) {
   const field = document.querySelector("#gmail-search");
   act(() => {
     Object.getOwnPropertyDescriptor(
@@ -609,7 +613,7 @@ function searchGmail(value) {
     ).set.call(field, value);
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  act(() => {
+  await act(async () => {
     field.form.dispatchEvent(
       new Event("submit", { bubbles: true, cancelable: true }),
     );
@@ -629,7 +633,7 @@ test("Gmail ignores late older messages and keeps the new search's page token", 
   act(() => older.batch([gmailRow("partial")]));
   expect(gmailIds()).toEqual(["gmail-first", "gmail-partial"]);
 
-  searchGmail("  invoices  ");
+  await searchGmail("  invoices  ");
   const search = pages[2];
   expect(search).toMatchObject({ query: "invoices", token: undefined });
   expect(older.live()).toBe(false);
@@ -652,7 +656,7 @@ test("Gmail ignores late older messages and keeps the new search's page token", 
 
 test("Gmail keeps a folder loading through a stale search error and ignores late first pages", async () => {
   const pages = await mountPagedGmail();
-  searchGmail("receipts");
+  await searchGmail("receipts");
   const [inbox, search] = pages;
   expect(search.query).toBe("receipts");
   act(() => search.batch([gmailRow("receipt")]));
@@ -866,12 +870,14 @@ test.each([true, false])(
     expect(send).not.toHaveBeenCalled();
     act(() => outbox().querySelector("button").click());
     expect(outbox()).toBeNull();
-    expect(document.querySelector("form input[type=email]").value).toBe(
+    expect(document.querySelector("form").innerHTML).toContain(
       "alex@example.invalid",
     );
-    expect(document.querySelector("form input:not([type=email])").value).toBe(
-      "Review",
-    );
+    expect(
+      document.querySelector(
+        gmail ? '[aria-label="Subject"]' : "[data-testid=input-subject]",
+      ).value,
+    ).toBe("Review");
     expect(document.querySelector("form textarea").value).toBe(
       "First line\nSecond line",
     );
@@ -884,10 +890,11 @@ test.each([true, false])(
     expect(send).toHaveBeenCalledTimes(1);
     if (gmail)
       expect(send).toHaveBeenCalledWith(
-        "alex@example.invalid",
-        "Review",
-        "First line\nSecond line",
-        undefined,
+        expect.objectContaining({
+          to: "alex@example.invalid",
+          subject: "Review",
+          text: "First line\nSecond line",
+        }),
       );
     else
       expect(send).toHaveBeenCalledWith({
@@ -924,7 +931,7 @@ test("overlapping Gmail sends have independent undo windows", async () => {
   expect(outbox().querySelectorAll("button")).toHaveLength(2);
   await tick(6000);
   expect(api.send).toHaveBeenCalledTimes(1);
-  expect(api.send.mock.calls[0][1]).toBe("First");
+  expect(api.send.mock.calls[0][0].subject).toBe("First");
   act(() => outbox().querySelector("button").click());
   await tick(6000);
   expect(api.send).toHaveBeenCalledTimes(1);
@@ -1253,4 +1260,40 @@ test("connected assistants shows exact trial send, countdown, cancellation and r
     ["cancel", "request"],
     ["revoke", "grant"],
   ]);
+});
+
+test("how a person reads is sent in a form the server accepts", async () => {
+  const fallback = global.fetch;
+  const state = {
+    url: "https://shreemail.example/api/mcp",
+    preview: true,
+    grants: [],
+    requests: [],
+    events: [],
+    profile: { version: 0, vip: [], reading: {}, snippets: [] },
+  };
+  const sent = [];
+  vi.stubGlobal("fetch", async (input, init) => {
+    const path = new URL(input, location.href).pathname;
+    if (path === "/api/assistants") return Response.json(state);
+    if (path === "/api/assistants/change") {
+      const change = JSON.parse(init.body);
+      sent.push(change);
+      if (!reading.safeParse(change.reading).success)
+        return Response.json({ error: "Invalid request." }, { status: 400 });
+      state.profile = { ...state.profile, ...change, version: 1 };
+      return Response.json(state);
+    }
+    return fallback(input, init);
+  });
+  mount(10, "fixture-reading");
+  await tick(300);
+  await tick(1000);
+  expect(sent.length).toBe(1);
+  expect(reading.parse(sent[0].reading).accent).toBe("Apricot");
+  expect(document.body.textContent).not.toContain("could not sync");
+});
+
+test("the page and assistants offer the same snippets", () => {
+  expect(snippets.map(([name, text]) => ({ name, text }))).toEqual(builtIn);
 });

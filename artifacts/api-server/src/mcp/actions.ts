@@ -10,7 +10,7 @@ import {
 import { and, eq, sql, gt } from "drizzle-orm";
 import { SendEmailBody } from "@workspace/api-zod";
 import { ME } from "../lib/seed";
-import { MailError } from "../lib/provider";
+import { MailError } from "../lib/mail-error";
 import { draftFilter } from "../lib/drafts";
 import type { Grant } from "./oauth";
 import { resource } from "./oauth";

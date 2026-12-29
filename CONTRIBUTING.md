@@ -21,7 +21,7 @@ Bug reports, ideas and pull requests are welcome. For a larger change, please op
 ```sh
 pnpm typecheck
 pnpm --filter @workspace/mail-app run test:navigation
-cd artifacts/mail-app && node --test tests/gmail.test.mjs
+pnpm --filter @workspace/mail-app run test:unit
 ```
 
 The server's tests do not read `.env`. Export `DATABASE_URL`, for a development database, and `MAIL_VAULT_KEY` in your shell. From `artifacts/api-server`:

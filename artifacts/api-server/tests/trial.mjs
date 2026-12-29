@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 if (process.env.NODE_ENV === "production")
   throw new Error("Development test only");
-const dir = await mkdtemp(join(tmpdir(), "ink-test-"));
+const dir = await mkdtemp(join(tmpdir(), "shreemail-test-"));
 const appFile = join(dir, "fixtures.cjs");
 await build({
   stdin: {

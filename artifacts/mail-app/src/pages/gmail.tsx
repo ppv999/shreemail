@@ -18,7 +18,8 @@ import {
   type Gmail,
   type Kept,
 } from "@/gmail/client";
-import GmailInbox, { Top } from "@/gmail/inbox";
+import GmailInbox from "@/gmail/inbox";
+import { Top } from "@/gmail/inbox-bar";
 import { askGmail, explain, linkKeys } from "@/gmail/link";
 import { Mailboxes } from "@/gmail/mailboxes";
 import { Shell } from "@/components/shell";

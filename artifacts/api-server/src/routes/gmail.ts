@@ -1,7 +1,7 @@
 import { Router, type IRouter } from "express";
 import { ChangeGmailBody, GetGmailQueryParams } from "@workspace/api-zod";
 import { start, state, unlink } from "../lib/gmail";
-import { MailError } from "../lib/provider";
+import { MailError } from "../lib/mail-error";
 import { reserve } from "../lib/quota";
 import { handle } from "./assist";
 import { hold } from "./sign-in";

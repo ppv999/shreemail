@@ -84,7 +84,7 @@ Custom Trays appear as a single row above the Gmail inbox (`Inbox` first, follow
 
 Anybody can send any HTML. A browser's own parser needs minutes for 20 KB of the wrong kind, so `src/gmail/readable.ts` goes through a message once in linear time and stops after 200,000 letters, 50,000 steps, 200 levels of nesting, or 10,000 pieces. It never puts a sender's HTML on the page (no `dangerouslySetInnerHTML`, no `DOMParser`) and requests nothing.
 
-- `client.ts` reads `text/html` first whenever it contains usable text, and falls back to `text/plain` otherwise.
+- `message.ts` reads `text/html` first whenever it contains usable text, and falls back to `text/plain` otherwise.
 - `readable.ts` keeps bold, italic, headings, bullet and numbered lists, quoted text, and `http:`, `https:`, `mailto:` and `tel:` links, and collapses three or more line breaks to two in both HTML and plain text. Plain text also turns conservative whole-word `*bold*`, `[words](https://...)` links and `> ` quoted lines into formatted pieces. `reader.tsx` draws them with its own React elements.
 - `textOf()` returns plain text without marks, for AI and reply quotes.
 - What the sender hid stays hidden only when its own tag ends it. Otherwise the rest of the message would go with it, so that part is read again and shown.
@@ -99,4 +99,4 @@ Anybody can send any HTML. A browser's own parser needs minutes for 20 KB of the
 
 ## Checks
 
-`pnpm --filter @workspace/mail-app run test:navigation` runs the screens and the whole app, and `node --test tests/gmail.test.mjs tests/tray-rule.test.mjs tests/early.test.mjs tests/keep-app.test.mjs` (in `artifacts/mail-app`) checks the client, the tray rule parser, the request sent before the code and the app kept in the browser. The first two talk to `tests/fake-gmail.mjs`, a small mailbox that answers like Gmail. In `artifacts/api-server`, with a development database, `node tests/sign-in.mjs` checks signing in, sessions, the admin page and removal, and `node tests/gmail.mjs` checks linking. Google is played by `tests/google.mjs`.
+`pnpm --filter @workspace/mail-app run test:navigation` runs the screens and the whole app, and `pnpm --filter @workspace/mail-app run test:unit` checks the client, the tray rule parser, the request sent before the code and the app kept in the browser. The first two talk to `tests/fake-gmail.mjs`, a small mailbox that answers like Gmail. In `artifacts/api-server`, with a development database, `node tests/sign-in.mjs` checks signing in, sessions, the admin page and removal, and `node tests/gmail.mjs` checks linking. Google is played by `tests/google.mjs`.

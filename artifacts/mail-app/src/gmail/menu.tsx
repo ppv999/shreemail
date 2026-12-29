@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { ExternalLink } from "lucide-react";
 import { Key } from "@/components/mail/bits";
 import { Window } from "@/components/mail/overlays";
-import type { Message } from "./client";
+import type { Message } from "./message";
 import { sender, senderAddress } from "./people";
 
 export type MenuEntry = {

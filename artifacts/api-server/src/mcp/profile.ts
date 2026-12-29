@@ -1,17 +1,9 @@
 import { pool } from "@workspace/db";
 import { z } from "zod";
-import { MailError } from "../lib/provider";
+import { MailError } from "../lib/mail-error";
 import type { MailProfile } from "@workspace/api-zod";
-export const reading = z
-  .object({
-    theme: z.enum(["system", "dark", "light"]).optional(),
-    accent: z.enum(["Apricot", "Sage", "Blue", "Violet"]).optional(),
-    density: z.enum(["Relaxed", "Compact"]).optional(),
-    previews: z.enum(["Show", "Hide"]).optional(),
-    font: z.enum(["Serif", "Sans"]).optional(),
-    size: z.enum(["Standard", "Large", "Larger"]).optional(),
-  })
-  .strict();
+import { reading } from "./reading";
+
 export const changes = z.object({
   version: z.number().int().nonnegative(),
   reading: reading.optional(),

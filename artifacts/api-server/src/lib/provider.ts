@@ -1,6 +1,5 @@
 import OpenAI from "openai";
 import Anthropic from "@anthropic-ai/sdk";
-import { randomBytes, createCipheriv, createDecipheriv } from "node:crypto";
 import { db, personalAI as prefs } from "@workspace/db";
 import { eq, sql } from "drizzle-orm";
 import type { ConfigureAIBody } from "@workspace/api-zod";
@@ -15,44 +14,9 @@ import {
 } from "./ai-models";
 import { MailError } from "./mail-error";
 import { reserve } from "./quota";
+import { open, seal, storageKey, vault } from "./vault";
 
-export { MailError };
 type Row = typeof prefs.$inferSelect;
-export function vault() {
-  const raw = process.env.MAIL_VAULT_KEY;
-  if (!raw || !/^[0-9a-f]{64}$/i.test(raw)) return null;
-  return Buffer.from(raw, "hex");
-}
-function storageKey() {
-  const key = vault();
-  if (!key) throw new MailError(503, "Secure key storage is not configured.");
-  return key;
-}
-export function seal(owner: string, purpose: string, secret: string) {
-  const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", storageKey(), iv);
-  cipher.setAAD(Buffer.from(JSON.stringify([owner, purpose])));
-  const data = Buffer.concat([cipher.update(secret, "utf8"), cipher.final()]);
-  return Buffer.concat([iv, cipher.getAuthTag(), data]).toString("base64");
-}
-export function open(owner: string, purpose: string, ciphertext: string) {
-  const data = Buffer.from(ciphertext, "base64");
-  const decipher = createDecipheriv(
-    "aes-256-gcm",
-    storageKey(),
-    data.subarray(0, 12),
-  );
-  decipher.setAuthTag(data.subarray(12, 28));
-  decipher.setAAD(Buffer.from(JSON.stringify([owner, purpose])));
-  try {
-    return Buffer.concat([
-      decipher.update(data.subarray(28)),
-      decipher.final(),
-    ]).toString("utf8");
-  } catch {
-    throw new MailError(409, "Reconnect your provider in AI settings.");
-  }
-}
 export async function settings(owner: string) {
   const [row] = await db.select().from(prefs).where(eq(prefs.owner, owner));
   return row;

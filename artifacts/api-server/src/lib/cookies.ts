@@ -1,5 +1,5 @@
 import type { Request, Response } from "express";
-import { origin } from "../mcp/oauth";
+import { origin } from "./origin";
 
 // Browsers accept a __Host- cookie only over HTTPS and only from this very
 // address, so nobody else can plant one. The page reads by the same rule.

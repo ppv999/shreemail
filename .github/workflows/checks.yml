@@ -2,8 +2,10 @@ name: Checks
 
 on:
   push:
-    # The branch Render publishes from must be in this list.
+    # The branch Render publishes from must be in this list. This project
+    # publishes from render-migration, most copies from main.
     branches:
+      - main
       - render-migration
       - "check/**"
   pull_request:
@@ -67,12 +69,7 @@ jobs:
         run: pnpm --filter @workspace/mail-app run test:navigation
 
       - name: Mail app unit tests
-        working-directory: artifacts/mail-app
-        run: |
-          node --test tests/gmail.test.mjs
-          node --test tests/tray-rule.test.mjs
-          node --test tests/early.test.mjs
-          node --test tests/keep-app.test.mjs
+        run: pnpm --filter @workspace/mail-app run test:unit
 
       - name: Speed judging unit tests
         run: node --test scripts/speed/judge.test.mjs

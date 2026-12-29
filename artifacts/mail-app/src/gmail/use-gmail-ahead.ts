@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef } from "react";
 import { canPredict, createReadQueue } from "@/lib/read-queue";
 import { useStable } from "@/lib/stable";
-import type { Gmail, Message } from "./client";
+import type { Gmail } from "./client";
+import type { Message } from "./message";
 
 export function useGmailAhead(
   api: Gmail,

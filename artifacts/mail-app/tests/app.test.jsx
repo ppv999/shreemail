@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { getAccount } from "@workspace/api-client-react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { AccountControls } from "@/account";
+import { AccountControls } from "@/components/mail/account-controls";
 import App from "@/App";
 import { part } from "@/lib/part";
 import { hold } from "@/lib/unsent";

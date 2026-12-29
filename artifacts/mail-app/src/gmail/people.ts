@@ -1,4 +1,4 @@
-import type { Message } from "./client.ts";
+import type { Message } from "./message.ts";
 
 export function person(text: string) {
   const at = text.lastIndexOf("<");

@@ -1,4 +1,4 @@
-import type { Message } from "./client";
+import type { Message } from "./message";
 
 export const MAX_RULE_LENGTH = 2000;
 export const MAX_RULE_TERMS = 50;

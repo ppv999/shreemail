@@ -36,6 +36,7 @@ function parseRawMime(rawBase64Url) {
     raw,
     to: headers.to ?? "",
     cc: headers.cc ?? "",
+    bcc: headers.bcc ?? "",
     subject,
     inReplyTo: headers["in-reply-to"] ?? "",
     references: headers.references ?? "",
@@ -474,6 +475,7 @@ export function fakeGmail({ address = "me@example.invalid" } = {}) {
         from: address,
         to: parsed.to,
         cc: parsed.cc,
+        bcc: parsed.bcc,
         subject: parsed.subject,
         text: parsed.text,
         inReplyTo: parsed.inReplyTo,
@@ -505,6 +507,7 @@ export function fakeGmail({ address = "me@example.invalid" } = {}) {
         from: address,
         to: parsed?.to ?? "",
         cc: parsed?.cc ?? "",
+        bcc: parsed?.bcc ?? "",
         subject: parsed?.subject ?? "",
         text: parsed?.text ?? "",
         raw: rawStr,
@@ -521,6 +524,7 @@ export function fakeGmail({ address = "me@example.invalid" } = {}) {
         const parsed = parseRawMime(body.message.raw);
         m.to = parsed.to;
         m.cc = parsed.cc;
+        m.bcc = parsed.bcc;
         m.subject = parsed.subject;
         m.text = parsed.text;
         m.inReplyTo = parsed.inReplyTo;
@@ -564,6 +568,7 @@ export function fakeGmail({ address = "me@example.invalid" } = {}) {
         from: address,
         to: parsed.to,
         cc: parsed.cc,
+        bcc: parsed.bcc,
         subject: parsed.subject,
         text: parsed.text,
         raw: parsed.raw,

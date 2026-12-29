@@ -17,10 +17,13 @@ import { seedIfEmpty, ME } from "../lib/seed";
 import { reserve } from "../lib/quota";
 import { saveDraft } from "../lib/drafts";
 import { assist } from "../lib/mail-ai";
-import { MailError } from "../lib/provider";
-import { origin, logEvent, type Grant } from "./oauth";
+import { MailError } from "../lib/mail-error";
+import { origin } from "../lib/origin";
+import { logEvent, type Grant } from "./oauth";
+import { builtIn } from "./snippets";
 import { propose, decide, mailbox } from "./actions";
-import { profile, patch, reading } from "./profile";
+import { profile, patch } from "./profile";
+import { reading } from "./reading";
 
 const id = z.int().positive().max(2147483647);
 const page = {
@@ -444,20 +447,7 @@ export function tools(g: Grant) {
     z.object({}),
     async () => ({
       ...(await profile(owner)),
-      builtIn: [
-        {
-          name: "Acknowledge",
-          text: "Thanks for the update. I’ll review this and get back to you.",
-        },
-        {
-          name: "Follow up",
-          text: "Just following up on my previous email. Do you have any updates?",
-        },
-        {
-          name: "Clarify",
-          text: "Could you share a little more detail about the next steps?",
-        },
-      ],
+      builtIn,
     }),
   );
   add(
@@ -491,10 +481,7 @@ export function tools(g: Grant) {
     }),
     async (a) => {
       const p = await profile(owner);
-      if (
-        ["Acknowledge", "Follow up", "Clarify"].includes(a.name) ||
-        p.snippets.some((s) => s.name === a.name)
-      )
+      if ([...builtIn, ...p.snippets].some((s) => s.name === a.name))
         throw new MailError(409, "Choose a unique name.");
       return patch(owner, {
         version: a.version,

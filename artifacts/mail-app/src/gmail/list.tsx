@@ -5,7 +5,7 @@ import { useRowWindow } from "@/hooks/use-row-window";
 import { useSwipe, type Ways } from "@/hooks/use-swipe";
 import { listTime } from "@/lib/mail";
 import { coarse } from "@/lib/touch";
-import type { Message } from "./client";
+import type { Message } from "./message";
 import { who } from "./people";
 
 const received = (m: Message) => m.date;
@@ -16,6 +16,7 @@ export const GmailList = memo(function GmailList({
   place,
   busy,
   settled = true,
+  held,
   more,
   failed,
   emptyText,
@@ -35,6 +36,8 @@ export const GmailList = memo(function GmailList({
   place: RefObject<number>;
   busy: string;
   settled?: boolean;
+  /** A search that waits for Enter before it goes to Gmail. */
+  held?: boolean;
   more: boolean;
   failed: boolean;
   emptyText?: string;
@@ -99,7 +102,11 @@ export const GmailList = memo(function GmailList({
         />
       ))}
       <div aria-hidden style={{ height: range.after }} />
-      {busy === "list" && !rows.length ? (
+      {held ? (
+        <p className="p-4 text-muted-foreground md:px-8">
+          Press Enter to search all of Gmail.
+        </p>
+      ) : busy === "list" && !rows.length ? (
         <Waiting />
       ) : busy === "list" || busy === "older" ? (
         <p role="status" className="late p-4 md:px-8">

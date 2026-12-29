@@ -1,5 +1,5 @@
 import { getGmail } from "@workspace/api-client-react";
-import { AccountControls } from "./account";
+import { AccountControls } from "@/components/mail/account-controls";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ErrorBoundary } from "@/components/error-boundary";

@@ -1,4 +1,4 @@
-import { createContext, useEffect, useRef, useState } from "react";
+import { createContext, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   useGetConnections,
@@ -51,7 +51,12 @@ export function useAssistants(
     },
   });
   const state = query.data;
-  const reading = useReading();
+  // Escape while writing is for Gmail and stays in this browser.
+  const everything = useReading();
+  const reading = useMemo(() => {
+    const { escape: _, ...appearance } = everything;
+    return appearance;
+  }, [everything]);
   const [error, tell] = useState("");
   const [busy, wait] = useState(false);
   const latest = state?.events?.[0]?.at;

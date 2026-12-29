@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
-import { origin } from "../mcp/oauth";
+import { origin } from "./origin";
 import type { Person } from "./people";
-import { MailError, open, seal, vault } from "./provider";
+import { MailError } from "./mail-error";
+import { open, seal, vault } from "./vault";
 
 // One trip to Google's own pages signs a person in and opens their Gmail. They
 // come back with a code only this server can use.

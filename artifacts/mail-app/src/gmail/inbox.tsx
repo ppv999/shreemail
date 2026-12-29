@@ -1,5 +1,4 @@
 import {
-  memo,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -8,11 +7,9 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Link, useLocation } from "wouter";
-import { PenLine, RefreshCw, Settings } from "lucide-react";
-import { Mark, Notice, type NoticeState } from "@/components/mail/bits";
+import { useLocation } from "wouter";
+import { Notice, type NoticeState } from "@/components/mail/bits";
 import { SendBar, useOutbox } from "@/components/mail/outbox";
-import { Window } from "@/components/mail/overlays";
 import { Personal } from "@/components/mail/personal";
 import {
   SettingsWindow,
@@ -24,16 +21,17 @@ import { useReadingAttributes } from "@/hooks/use-reading";
 import type { Ways } from "@/hooks/use-swipe";
 import { useTheme } from "@/hooks/use-theme";
 import { useBack } from "@/lib/back";
-import { letGo } from "@/lib/focus";
 import { fullTime } from "@/lib/mail";
 import { canPredict } from "@/lib/read-queue";
-import { modifier, switchKeys } from "@/lib/shortcut-key";
 import { useStable } from "@/lib/stable";
 import { byTouch } from "@/lib/touch";
 import { hold } from "@/lib/unsent";
 import { GmailActivity } from "./activity";
-import type { Gmail, Message } from "./client";
+import type { Gmail } from "./client";
+import type { Message } from "./message";
 import { GmailCompose, isDraftWritten, type Draft } from "./compose";
+import { Bar, Top } from "./inbox-bar";
+import { DeleteDraft, Shortcuts } from "./inbox-windows";
 import { GmailList } from "./list";
 import {
   gmailMessageUrl,
@@ -46,7 +44,7 @@ import { GmailReader } from "./reader";
 import { useTrays } from "./trays";
 import { TRAY_PANEL_ID, TraysBar, trayTabId } from "./trays-bar";
 import { useGmailAhead } from "./use-gmail-ahead";
-import { belongs, folders, useGmailList, type Folder } from "./use-gmail-list";
+import { belongs, useGmailList, type Folder } from "./use-gmail-list";
 
 function formatForwarded(m: Message, bodyText: string) {
   const headerLines = [
@@ -144,10 +142,13 @@ export default function GmailInbox({
   }, [activeTrayId, trays.displayedTrays]);
   // The choice follows its message when new mail moves it down the list.
   const [chosen, choose] = useState<{ id?: string; at: number }>({ at: 0 });
+  // Whether the search is still being typed, so that Gmail is asked less often.
+  const [typing, setTyping] = useState(false);
   const list = useGmailList(
     api,
     folder,
     query,
+    typing,
     reading ? chosen.id : undefined,
     active && !expired,
     activeTray,
@@ -155,33 +156,8 @@ export default function GmailInbox({
   const outbox = useOutbox<Draft>({
     blocked: expired || !write || !online,
     async deliver(message) {
-      if (message.draftId) {
-        await api.sendDraft(
-          message.draftId,
-          message.to,
-          message.subject,
-          message.text,
-          message.reply,
-          message.cc,
-          message.thread,
-        );
-      } else if (message.cc || message.thread) {
-        await api.send(
-          message.to,
-          message.subject,
-          message.text,
-          message.reply,
-          message.cc,
-          message.thread,
-        );
-      } else {
-        await api.send(
-          message.to,
-          message.subject,
-          message.text,
-          message.reply,
-        );
-      }
+      if (message.draftId) await api.sendDraft(message.draftId, message);
+      else await api.send(message);
       setNotice("Sent through Gmail.");
       if ((folder === "Sent" || folder === "Drafts") && !query)
         void list.refresh();
@@ -354,7 +330,10 @@ export default function GmailInbox({
     place.current = 0;
     direction.current = 1;
   }
-  function show(next: Folder, search: string) {
+  function show(next: Folder, search: string, asTyped = false) {
+    setTyping(asTyped && !!search);
+    // Enter after typing: the search is already on its way.
+    if (search && search === query && next === folder) return;
     seenTrayView.current = "";
     resetList();
     setFolder(next);
@@ -424,19 +403,12 @@ export default function GmailInbox({
         setRichDraft({ url, subject: message.subject || "(no subject)" });
         return;
       }
-      const baseline = {
-        to: loaded.to,
-        cc: loaded.cc,
-        subject: loaded.subject,
-        text: loaded.text,
-      };
+      const { to, cc, bcc, subject, text } = loaded;
+      const baseline = { to, cc, bcc, subject, text };
       edit({
+        ...baseline,
         draftId: loaded.draftId,
         messageId: loaded.messageId,
-        to: loaded.to,
-        cc: loaded.cc,
-        subject: loaded.subject,
-        text: loaded.text,
         kind: loaded.inReplyTo ? "reply" : "new",
         thread: {
           threadId: loaded.threadId,
@@ -604,10 +576,9 @@ export default function GmailInbox({
       reply,
       kind: reply ? "reply" : "new",
       to,
-      cc: "",
       subject,
       text,
-      baseline: reply ? { to, cc: "", subject, text: "" } : undefined,
+      baseline: reply ? { to, subject, text: "" } : undefined,
     });
   }
   function composeReplyAll(target: Message | undefined = current) {
@@ -631,31 +602,20 @@ export default function GmailInbox({
     const subject = /^fwd:/i.test(target.subject)
       ? target.subject
       : "Fwd: " + target.subject;
+    // One not read yet comes in while the person writes.
     const cached = api.peek(target.id);
-    const files = api.attachments(target.id);
-    if (cached !== undefined) {
-      const bodyText = formatForwarded(target, textOf(cached));
-      edit({
-        kind: "forward",
-        to: "",
-        cc: "",
-        subject,
-        text: bodyText,
-        baseline: { to: "", cc: "", subject, text: bodyText },
-        attachmentsNotForwarded: files.length > 0 || target.hasAttachments,
-      });
-    } else {
-      edit({
-        kind: "forward",
-        to: "",
-        cc: "",
-        subject,
-        text: "",
-        baseline: { to: "", cc: "", subject, text: "" },
-        forwardFrom: target,
-        attachmentsNotForwarded: target.hasAttachments,
-      });
-    }
+    const text =
+      cached === undefined ? "" : formatForwarded(target, textOf(cached));
+    edit({
+      kind: "forward",
+      to: "",
+      subject,
+      text,
+      baseline: { to: "", subject, text },
+      forwardFrom: cached === undefined ? target : undefined,
+      attachmentsNotForwarded:
+        target.hasAttachments || api.attachments(target.id).length > 0,
+    });
   }
   function done() {
     writing.current = undefined;
@@ -664,23 +624,8 @@ export default function GmailInbox({
   }
   async function saveDraft(message: Draft) {
     const saved = message.draftId
-      ? await api.updateDraft(
-          message.draftId,
-          message.to,
-          message.subject,
-          message.text,
-          message.reply,
-          message.cc,
-          message.thread,
-        )
-      : await api.createDraft(
-          message.to,
-          message.subject,
-          message.text,
-          message.reply,
-          message.cc,
-          message.thread,
-        );
+      ? await api.updateDraft(message.draftId, message)
+      : await api.createDraft(message);
     done();
     setNotice("Draft saved.");
     if (folder === "Drafts" && !query) void list.refresh();
@@ -1041,7 +986,7 @@ export default function GmailInbox({
             readOnly
             aria-label="Unsaved draft"
             className="mb-4 h-64 w-full bg-muted p-3"
-            value={`${draft.to}${draft.cc ? `\nCc: ${draft.cc}` : ""}\n${draft.subject}\n\n${draft.text}`}
+            value={`${draft.to}${draft.cc ? `\nCc: ${draft.cc}` : ""}${draft.bcc ? `\nBcc: ${draft.bcc}` : ""}\n${draft.subject}\n\n${draft.text}`}
           />
         ))}
         <button
@@ -1106,80 +1051,20 @@ export default function GmailInbox({
         />
       )}
       {commands && (
-        <Window
-          title="Gmail shortcuts"
-          description="Available keyboard shortcuts"
+        <Shortcuts
+          write={write}
+          several={!!from}
           onClose={() => setCommands(false)}
-          className="max-w-md"
-        >
-          <div className="pane-scroll space-y-3 p-5 text-sm">
-            {[
-              "J / K · Next / previous message",
-              "Enter · Open",
-              "Esc · Back",
-              "[ / ] · Previous / next tray",
-              "0 / 1–5 · Inbox / tray 1–5",
-              ...(from ? [`${switchKeys} · Switch inbox`] : []),
-              "/ · Search",
-              ", · Settings",
-              "Menu / Shift+F10 · Message menu (or Edit tray on a tray)",
-              ...(write
-                ? [
-                    "C · Compose",
-                    "R · Reply",
-                    "A · Reply all",
-                    "F · Forward",
-                    "E · Archive",
-                    "# · Move to trash",
-                    "U · Mark read or unread",
-                    "S · Star",
-                    "Z · Undo",
-                    `${modifier} J · Write with AI while composing`,
-                    `${modifier} ; · Insert snippet while writing`,
-                    `${modifier} Enter · Send`,
-                  ]
-                : []),
-            ].map((row) => (
-              <p key={row}>{row}</p>
-            ))}
-          </div>
-        </Window>
+        />
       )}
       {deletingDraft && (
-        <Window
-          title="Delete this draft?"
-          description="Confirm deleting a Gmail draft permanently"
-          onClose={() => {
-            if (!deletingBusy) setDeletingDraft(undefined);
-          }}
-          className="max-w-sm"
-        >
-          <div className="space-y-4 p-5 text-sm">
-            <p className="text-muted-foreground">
-              {deletingDraft.subject || "(no subject)"} will be removed from
-              your Gmail drafts.
-            </p>
-            <div className="flex flex-wrap items-center gap-3 pt-1">
-              <button
-                type="button"
-                className="btn"
-                disabled={deletingBusy || !online}
-                onClick={() => void confirmDeleteDraftFromList()}
-              >
-                {deletingBusy ? "Deleting…" : "Delete draft"}
-              </button>
-              <button
-                type="button"
-                autoFocus
-                className="btn-quiet"
-                disabled={deletingBusy}
-                onClick={() => setDeletingDraft(undefined)}
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        </Window>
+        <DeleteDraft
+          subject={deletingDraft.subject}
+          busy={deletingBusy}
+          online={online}
+          onDelete={() => void confirmDeleteDraftFromList()}
+          onClose={() => setDeletingDraft(undefined)}
+        />
       )}
       {!draft && (
         <Top
@@ -1220,7 +1105,7 @@ export default function GmailInbox({
       {richDraft && !draft && (
         <p role="status" className="py-2 text-sm text-muted-foreground">
           {write
-            ? "This draft has formatting, attachments, or Bcc from Gmail and opens in Gmail so nothing is lost."
+            ? "This draft has formatting or attachments from Gmail and opens in Gmail so nothing is lost."
             : "Read-only access cannot edit drafts."}{" "}
           <a
             className="text-link font-medium text-foreground"
@@ -1315,6 +1200,7 @@ export default function GmailInbox({
               place={place}
               busy={list.busy}
               settled={list.settled}
+              held={list.held}
               more={list.more}
               failed={!!list.error}
               emptyText={
@@ -1368,140 +1254,3 @@ export default function GmailInbox({
     </main>
   );
 }
-
-export const Top = memo(function Top({
-  address,
-  write,
-  tabs,
-  several,
-  onSettings,
-}: {
-  address: string;
-  write: boolean;
-  tabs?: ReactNode;
-  several?: boolean;
-  onSettings?: () => void;
-}) {
-  return (
-    <header className="ink -mx-4 flex items-center gap-1 px-4 py-2 dark:border-b md:-mx-8 md:gap-2 md:px-8">
-      <Link
-        href="/inbox"
-        title="Trial inbox"
-        aria-label="Trial inbox"
-        className="mr-1 inline-flex shrink-0 items-center justify-center pointer-coarse:size-11"
-      >
-        <Mark className="size-8" />
-      </Link>
-      {!several && (
-        <span className="min-w-0 truncate text-sm">
-          {address || "Gmail"}
-          {!write && address && (
-            <span className="text-muted-foreground"> · Read only</span>
-          )}
-        </span>
-      )}
-      {tabs}
-      {onSettings && (
-        <button
-          type="button"
-          className="icon-button ml-auto"
-          aria-label="Settings"
-          title="Settings (,)"
-          onClick={onSettings}
-        >
-          <Settings size={18} strokeWidth={1.6} />
-        </button>
-      )}
-    </header>
-  );
-});
-
-const Bar = memo(function Bar({
-  folder,
-  query,
-  write,
-  blocked,
-  show,
-  onRefresh,
-  onCompose,
-}: {
-  folder: Folder;
-  query: string;
-  write: boolean;
-  blocked: boolean;
-  show: (folder: Folder, query: string) => void;
-  onRefresh: () => Promise<void>;
-  onCompose: () => void;
-}) {
-  const [input, setInput] = useState(query);
-  // Keep search box in sync with programmatic searches and Back.
-  useEffect(() => {
-    setInput(query);
-  }, [query]);
-  return (
-    <div
-      className="flex h-14 shrink-0 items-center gap-2 border-b sm:gap-3"
-      onClick={letGo}
-    >
-      <select
-        aria-label="Folder"
-        className="display h-10 shrink-0 bg-background text-[17px] pointer-coarse:h-11 sm:text-[22px]"
-        value={folder}
-        onChange={(e) => {
-          setInput("");
-          show(e.target.value as Folder, "");
-          e.target.blur();
-        }}
-      >
-        {Object.keys(folders).map((name) => (
-          <option key={name}>{name}</option>
-        ))}
-      </select>
-      <form
-        className="flex min-w-0 flex-1"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (input.trim() !== query) show(folder, input.trim());
-          (document.activeElement as HTMLElement)?.blur();
-        }}
-      >
-        <input
-          id="gmail-search"
-          type="search"
-          value={input}
-          onChange={(e) => {
-            setInput(e.target.value);
-            if (!e.target.value && query) show(folder, "");
-          }}
-          onKeyDown={(e) => {
-            if (e.key !== "Escape") return;
-            // Back to the list, where J and K move again.
-            e.preventDefault();
-            setInput("");
-            if (query) show(folder, "");
-            e.currentTarget.blur();
-          }}
-          placeholder="Search all Gmail"
-          className="min-w-0 flex-1 rounded-[2px] bg-muted px-3 py-2 pointer-coarse:min-h-11"
-        />
-      </form>
-      <button
-        className="icon-button"
-        disabled={blocked}
-        aria-label="Refresh"
-        onClick={() => void onRefresh()}
-      >
-        <RefreshCw size={17} />
-      </button>
-      {write && (
-        <button
-          className="icon-button max-md:hidden"
-          aria-label="Compose"
-          onClick={onCompose}
-        >
-          <PenLine size={18} />
-        </button>
-      )}
-    </div>
-  );
-});

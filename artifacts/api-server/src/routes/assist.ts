@@ -7,7 +7,8 @@ import {
 } from "express";
 import { ConfigureAIBody } from "@workspace/api-zod";
 import { ZodError } from "zod";
-import { configure, status, MailError } from "../lib/provider";
+import { MailError } from "../lib/mail-error";
+import { configure, status } from "../lib/provider";
 import { listDrafts, saveDraft, discardDraft } from "../lib/drafts";
 import { assist, automatic } from "../lib/mail-ai";
 const router: IRouter = Router();

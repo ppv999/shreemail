@@ -16,7 +16,8 @@ import {
   type Access,
   type Grant,
 } from "./google";
-import { MailError, open, seal } from "./provider";
+import { MailError } from "./mail-error";
+import { open, seal } from "./vault";
 import { reserve } from "./quota";
 
 // The server keeps one thing about each linked Gmail account: Google's long-lived
