@@ -13,6 +13,8 @@ export type Trip = {
   ask: Access;
   /** Somebody signed in already, who only links a mailbox. */
   owner?: string;
+  /** The mailbox this trip links again, by its name here. */
+  mailbox?: string;
   /** A page of the app to go on to. */
   to?: string;
 };
@@ -34,7 +36,7 @@ export type Grant = {
 export class Halt extends Error {
   constructor(
     public reason:
-      "expired" | "cancelled" | "refused" | "empty" | "off" | "silent",
+      "expired" | "cancelled" | "refused" | "empty" | "full" | "off" | "silent",
   ) {
     super(reason);
   }

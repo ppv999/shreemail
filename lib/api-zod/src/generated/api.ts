@@ -407,6 +407,14 @@ export const GetAdminResponse = zod.object({
 })
 
 
+export const getGmailQueryMailboxMax = 16;
+
+
+
+export const GetGmailQueryParams = zod.object({
+  "mailbox": zod.coerce.string().max(getGmailQueryMailboxMax).optional().describe('Which of the person\'s mailboxes, the first one without it')
+})
+
 export const GetGmailResponse = zod.object({
   "available": zod.boolean().describe('The app is set up with Google'),
   "linked": zod.boolean(),
@@ -415,13 +423,25 @@ export const GetGmailResponse = zod.object({
   "token": zod.string().optional().describe('Lets this browser use Gmail for up to an hour'),
   "seconds": zod.int().optional().describe('How long the token still works'),
   "url": zod.string().optional().describe('Google\'s page for starting a link'),
+  "mailbox": zod.string().optional().describe('The name of this mailbox here'),
+  "mailboxes": zod.array(zod.object({
+  "id": zod.string(),
+  "address": zod.string(),
+  "access": zod.enum(['readonly', 'modify']),
+  "linked": zod.boolean().describe('False once Google has ended the link')
+})).optional().describe('All mailboxes this person linked, in the order of their tabs'),
   "revoked": zod.boolean().optional().describe('Google confirmed that access has ended'),
   "shared": zod.boolean().optional().describe('Somebody else here has linked this address too, so Google was not asked to end access')
 })
 
 
+export const changeGmailBodyMailboxMax = 16;
+
+
+
 export const ChangeGmailBody = zod.object({
   "action": zod.enum(['start', 'renew', 'unlink']),
+  "mailbox": zod.string().max(changeGmailBodyMailboxMax).optional().describe('Which mailbox to link again, renew or unlink'),
   "access": zod.enum(['readonly', 'modify']).optional()
 })
 
@@ -433,6 +453,13 @@ export const ChangeGmailResponse = zod.object({
   "token": zod.string().optional().describe('Lets this browser use Gmail for up to an hour'),
   "seconds": zod.int().optional().describe('How long the token still works'),
   "url": zod.string().optional().describe('Google\'s page for starting a link'),
+  "mailbox": zod.string().optional().describe('The name of this mailbox here'),
+  "mailboxes": zod.array(zod.object({
+  "id": zod.string(),
+  "address": zod.string(),
+  "access": zod.enum(['readonly', 'modify']),
+  "linked": zod.boolean().describe('False once Google has ended the link')
+})).optional().describe('All mailboxes this person linked, in the order of their tabs'),
   "revoked": zod.boolean().optional().describe('Google confirmed that access has ended'),
   "shared": zod.boolean().optional().describe('Somebody else here has linked this address too, so Google was not asked to end access')
 })

@@ -10,7 +10,7 @@ import "@/lib/back";
 import { keepApp } from "@/lib/keep-app";
 import { remember, remembered } from "@/lib/linked";
 import { part } from "@/lib/part";
-import { useOver, usePerson } from "@/lib/session";
+import { isHere, useOver, usePerson } from "@/lib/session";
 import { restart } from "@/lib/unsent";
 import { Shell } from "@/components/shell";
 const Connect = part(() => import("./pages/connect"));
@@ -116,7 +116,7 @@ function Home({ owner }: { owner: string }) {
   useEffect(() => {
     if (linked) return;
     getGmail()
-      .then((found) => remember(owner, found))
+      .then((found) => isHere(owner) && remember(owner, found))
       .catch(() => {})
       .finally(() => setLinked(remembered(owner) ?? "none"));
   }, []);

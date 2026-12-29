@@ -13,6 +13,7 @@ import { useReading } from "@/hooks/use-reading";
 import { THEMES, useTheme } from "@/hooks/use-theme";
 import { useBack } from "@/lib/back";
 import { byTouch } from "@/lib/touch";
+import { useHeld } from "@/lib/unsent";
 import { cn } from "@/lib/utils";
 import { TraysSettings, type TrayEditorHandle } from "@/gmail/trays-settings";
 import { ConnectionsContent, type AssistantsControls } from "./connections";
@@ -434,6 +435,8 @@ function AccountSection({
   account: NonNullable<SettingsWindowProps["account"]>;
   onClose: () => void;
 }) {
+  // Another inbox behind this one can hold something too.
+  const held = useHeld();
   if (account.trial) {
     return (
       <div className="space-y-4 text-sm">
@@ -459,6 +462,7 @@ function AccountSection({
     );
   }
   const g = account.gmail;
+  const unsent = !!g?.pending || held;
   return (
     <div className="space-y-5 text-sm leading-relaxed">
       <div>
@@ -504,7 +508,7 @@ function AccountSection({
               <button
                 type="button"
                 className="btn-line"
-                disabled={g.pending}
+                disabled={unsent}
                 onClick={() => {
                   onClose();
                   g.signOut();
@@ -513,7 +517,7 @@ function AccountSection({
                 Sign out
               </button>
             </div>
-            {g.pending && (
+            {unsent && (
               <p className="mt-2 text-muted-foreground">
                 A message is still unsent. Send or discard it first.
               </p>
@@ -529,7 +533,7 @@ function AccountSection({
               <button
                 type="button"
                 className="btn-line"
-                disabled={g.pending || !g.online}
+                disabled={unsent || !g.online}
                 onClick={() => {
                   if (confirm("Revoke Google access for ShreeMail?")) {
                     onClose();

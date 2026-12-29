@@ -70,6 +70,22 @@ export const GmailStateAccess = {
   modify: 'modify',
 } as const;
 
+export type GmailMailboxAccess = typeof GmailMailboxAccess[keyof typeof GmailMailboxAccess];
+
+
+export const GmailMailboxAccess = {
+  readonly: 'readonly',
+  modify: 'modify',
+} as const;
+
+export interface GmailMailbox {
+  id: string;
+  address: string;
+  access: GmailMailboxAccess;
+  /** False once Google has ended the link */
+  linked: boolean;
+}
+
 export interface GmailState {
   /** The app is set up with Google */
   available: boolean;
@@ -82,6 +98,10 @@ export interface GmailState {
   seconds?: number;
   /** Google's page for starting a link */
   url?: string;
+  /** The name of this mailbox here */
+  mailbox?: string;
+  /** All mailboxes this person linked, in the order of their tabs */
+  mailboxes?: GmailMailbox[];
   /** Google confirmed that access has ended */
   revoked?: boolean;
   /** Somebody else here has linked this address too, so Google was not asked to end access */
@@ -107,6 +127,11 @@ export const GmailChangeAccess = {
 
 export interface GmailChange {
   action: GmailChangeAction;
+  /**
+     * Which mailbox to link again, renew or unlink
+     * @maxLength 16
+     */
+  mailbox?: string;
   access?: GmailChangeAccess;
 }
 
@@ -482,4 +507,12 @@ export const GetMailPageCategory = {
   important: 'important',
   other: 'other',
 } as const;
+
+export type GetGmailParams = {
+  /**
+   * Which of the person's mailboxes, the first one without it
+   * @maxLength 16
+   */
+  mailbox?: string;
+};
 

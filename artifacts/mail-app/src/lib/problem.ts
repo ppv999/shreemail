@@ -5,6 +5,7 @@ const words: Record<string, string> = {
   refused:
     "Google was not allowed to share Gmail. Start again and tick the Gmail box on Google’s page.",
   empty: "This Google account has no Gmail mailbox.",
+  full: "You already have five inboxes here. Disconnect one first.",
   off: "ShreeMail’s Google project is not ready. Tell the person who runs this app.",
   busy: "Too many attempts. Try again in a minute.",
   silent: "Google did not answer. Try again.",

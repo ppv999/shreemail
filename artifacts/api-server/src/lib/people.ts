@@ -1,6 +1,13 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { Request, Response } from "express";
-import { db, gmailAccounts, people, pool, sessions } from "@workspace/db";
+import {
+  db,
+  gmailAccounts,
+  gmailMore,
+  people,
+  pool,
+  sessions,
+} from "@workspace/db";
 import { and, eq, gt, sql } from "drizzle-orm";
 import { clearCookie, readCookie, setCookie } from "./cookies";
 import { release } from "./gmail";
@@ -109,16 +116,22 @@ const erase = (owner: string) =>
     // Whoever is writing for them finishes first, and nobody can after this.
     const me = eq(people.id, owner);
     await tx.select({ id: people.id }).from(people).where(me).for("update");
-    const [row] = await tx
-      .delete(gmailAccounts)
-      .where(eq(gmailAccounts.owner, owner))
-      .returning();
+    const rows = [
+      ...(await tx
+        .delete(gmailAccounts)
+        .where(eq(gmailAccounts.owner, owner))
+        .returning()),
+      ...(await tx
+        .delete(gmailMore)
+        .where(eq(gmailMore.owner, owner))
+        .returning()),
+    ];
     // Every other row that names them goes with this one.
     await tx.delete(people).where(me);
     await tx.execute(
       sql`delete from trial_usage where split_part(key, ':', 2) = ${owner}`,
     );
-    return row;
+    return rows;
   });
 /** Whether Postgres stopped this one because it and another waited in a ring. */
 const crossed = (error: unknown) =>
@@ -135,7 +148,7 @@ export async function remove(res: Response, owner: string) {
   const linked = await erase(owner).catch(again).catch(again).catch(again);
   forget(res);
   // Last, because it cannot be taken back.
-  if (linked) await release(linked);
+  for (const row of linked) await release(row);
 }
 
 /**

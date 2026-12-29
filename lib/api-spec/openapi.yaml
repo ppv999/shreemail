@@ -259,6 +259,8 @@ paths:
   /gmail:
     get:
       operationId: getGmail
+      parameters:
+        - { name: mailbox, in: query, required: false, description: "Which of the person's mailboxes, the first one without it", schema: { type: string, maxLength: 16 } }
       responses:
         "200":
           description: Success
@@ -425,13 +427,24 @@ components:
         token: { type: string, description: Lets this browser use Gmail for up to an hour }
         seconds: { type: integer, description: How long the token still works }
         url: { type: string, description: Google's page for starting a link }
+        mailbox: { type: string, description: The name of this mailbox here }
+        mailboxes: { type: array, description: "All mailboxes this person linked, in the order of their tabs", items: { $ref: "#/components/schemas/GmailMailbox" } }
         revoked: { type: boolean, description: Google confirmed that access has ended }
         shared: { type: boolean, description: "Somebody else here has linked this address too, so Google was not asked to end access" }
+    GmailMailbox:
+      type: object
+      required: [id, address, access, linked]
+      properties:
+        id: { type: string }
+        address: { type: string }
+        access: { type: string, enum: [readonly, modify] }
+        linked: { type: boolean, description: False once Google has ended the link }
     GmailChange:
       type: object
       required: [action]
       properties:
         action: { type: string, enum: [start, renew, unlink] }
+        mailbox: { type: string, maxLength: 16, description: "Which mailbox to link again, renew or unlink" }
         access: { type: string, enum: [readonly, modify] }
     AssistantState:
       type: object

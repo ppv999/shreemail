@@ -1,7 +1,7 @@
 import { Router, type IRouter, type Request, type Response } from "express";
 import { rateLimit } from "express-rate-limit";
 import { clearCookie, readCookie, setCookie } from "../lib/cookies";
-import { allows, link, linkOf } from "../lib/gmail";
+import { allows, link, linksOf, nameOf, most } from "../lib/gmail";
 import {
   callback,
   depart,
@@ -86,7 +86,7 @@ arrival.get(callback, async (req, res) => {
   clearCookie(res, "google");
   if (typeof code !== "string" || code.length > 1024)
     return stop(res, page, "cancelled", trip.to);
-  const { ask, owner, to = "/gmail" } = trip;
+  const { ask, owner, mailbox, to = "/gmail" } = trip;
   try {
     const { grant, person } = await exchange(trip, code);
     if (owner) {
@@ -94,29 +94,37 @@ arrival.get(callback, async (req, res) => {
       // Signed out meanwhile: only the sign-in page can say so.
       if (!now) page = "/sign-in";
       if (now !== owner) throw new Halt("expired");
-      await link(owner, ask, grant);
-      return res.redirect(303, to);
+      const shown = await link(owner, ask, grant, mailbox);
+      return res.redirect(
+        303,
+        shown && !trip.to ? `/gmail?mailbox=${shown}` : to,
+      );
     }
     await signIn(req, res, person);
     page = "/gmail";
-    const kept = await linkOf(person.id);
-    const open = !!kept?.token;
+    const kept = await linksOf(person.id);
+    const open = kept.some((one) => one.token);
+    const own = kept.some(
+      (one) => one.address.toLowerCase() === person.email.toLowerCase(),
+    );
+    const full = !own && kept.length >= most;
+    // The only one there is, and its link has ended: this one takes its place.
+    const ended = kept.length === 1 ? nameOf(kept[0]) : undefined;
     if (allows(grant, ask) && grant.refresh_token) {
       // Google has just opened this person's own mailbox. If they linked
-      // another one here by choice, that one stays.
-      if (!open || kept.address.toLowerCase() === person.email.toLowerCase())
-        await link(person.id, ask, grant);
-    } else if (!open && allows(grant, ask))
+      // others here by choice, those stay as they are.
+      if (own || (!open && !full)) await link(person.id, ask, grant, ended);
+    } else if (!open && !full && allows(grant, ask))
       // Nothing is linked, and Google gave no long-lived key: it does so only
       // when it asks for consent. This trip does.
       return send(
         res,
         depart(
-          { ask, owner: person.id, to: trip.to },
+          { ask, owner: person.id, to: trip.to, mailbox: ended },
           { prompt: "consent", login_hint: person.id },
         ),
       );
-    else if (!open) throw new Halt("refused");
+    else if (!open && !full) throw new Halt("refused");
     res.redirect(303, to);
   } catch (error) {
     if (!(error instanceof Halt || error instanceof MailError)) {

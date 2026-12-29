@@ -40,6 +40,7 @@ import type {
   Email,
   EmailInput,
   EmailUpdate,
+  GetGmailParams,
   GetMailPageParams,
   GmailChange,
   GmailState,
@@ -1562,17 +1563,24 @@ export function useGetAdmin<TData = Awaited<ReturnType<typeof getAdmin>>, TError
 
 
 
-export const getGetGmailUrl = () => {
+export const getGetGmailUrl = (params?: GetGmailParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/gmail`
+  return stringifiedParams.length > 0 ? `/api/gmail?${stringifiedParams}` : `/api/gmail`
 }
 
-export const getGmail = async ( options?: Parameters<typeof customFetch>[1]): Promise<GmailState> => {
+export const getGmail = async (params?: GetGmailParams, options?: Parameters<typeof customFetch>[1]): Promise<GmailState> => {
 
-  return customFetch<GmailState>(getGetGmailUrl(),
+  return customFetch<GmailState>(getGetGmailUrl(params),
   {
     ...options,
     method: 'GET'
@@ -1585,23 +1593,23 @@ export const getGmail = async ( options?: Parameters<typeof customFetch>[1]): Pr
 
 
 
-export const getGetGmailQueryKey = () => {
+export const getGetGmailQueryKey = (params?: GetGmailParams,) => {
     return [
-    `/api/gmail`
+    `/api/gmail`, ...(params ? [params] : [])
     ] as const;
     }
 
 
-export const getGetGmailQueryOptions = <TData = Awaited<ReturnType<typeof getGmail>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getGmail>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export const getGetGmailQueryOptions = <TData = Awaited<ReturnType<typeof getGmail>>, TError = ErrorType<unknown>>(params?: GetGmailParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getGmail>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getGetGmailQueryKey();
+  const queryKey =  queryOptions?.queryKey ?? getGetGmailQueryKey(params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getGmail>>> = ({ signal }) => getGmail({ signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getGmail>>> = ({ signal }) => getGmail(params, { signal, ...requestOptions });
 
 
 
@@ -1615,7 +1623,7 @@ export type GetGmailQueryError = ErrorType<unknown>
 
 
 export function useGetGmail<TData = Awaited<ReturnType<typeof getGmail>>, TError = ErrorType<unknown>>(
-  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getGmail>>, TError, TData>> & Pick<
+ params: undefined |  GetGmailParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getGmail>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getGmail>>,
           TError,
@@ -1625,7 +1633,7 @@ export function useGetGmail<TData = Awaited<ReturnType<typeof getGmail>>, TError
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useGetGmail<TData = Awaited<ReturnType<typeof getGmail>>, TError = ErrorType<unknown>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getGmail>>, TError, TData>> & Pick<
+ params?: GetGmailParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getGmail>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getGmail>>,
           TError,
@@ -1635,15 +1643,15 @@ export function useGetGmail<TData = Awaited<ReturnType<typeof getGmail>>, TError
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useGetGmail<TData = Awaited<ReturnType<typeof getGmail>>, TError = ErrorType<unknown>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getGmail>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ params?: GetGmailParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getGmail>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useGetGmail<TData = Awaited<ReturnType<typeof getGmail>>, TError = ErrorType<unknown>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getGmail>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ params?: GetGmailParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getGmail>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
-  const queryOptions = getGetGmailQueryOptions(options)
+  const queryOptions = getGetGmailQueryOptions(params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

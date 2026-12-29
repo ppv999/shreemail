@@ -10,6 +10,10 @@ export const explain = (error: unknown) =>
   (error as { data?: { error?: string } }).data?.error ??
   "ShreeMail did not answer. Check your connection and try again.";
 
+/** What the server says about one mailbox, or about the first one. */
+export const askGmail = (mailbox?: string) =>
+  mailbox ? getGmail({ mailbox }) : getGmail();
+
 /**
  * Hour-long keys from the link kept on the server. Asks for the next one a
  * minute early, so no request meets a key that has just ended. `heard` gets
@@ -19,6 +23,8 @@ export const explain = (error: unknown) =>
 export function linkKeys(
   first: Promise<GmailState>,
   heard: (state: GmailState) => void,
+  /** Which mailbox, once known. Without it the server gives the first one. */
+  mailbox?: string,
 ): Keys {
   let key = "",
     until = 0,
@@ -29,6 +35,7 @@ export function linkKeys(
       .then(
         (state) => {
           const { linked, address, token, seconds = 0 } = state;
+          mailbox ??= state.mailbox;
           // Another tab may have linked another address. Its mail must not
           // mix with this one's, or be answered in its place.
           if (linked && address !== (owner ??= address))
@@ -51,8 +58,8 @@ export function linkKeys(
   return (refused) =>
     asking ??
     (refused !== undefined && refused === key
-      ? take(changeGmail({ action: "renew" }))
+      ? take(changeGmail({ action: "renew", ...(mailbox && { mailbox }) }))
       : Date.now() < until
         ? key
-        : take(getGmail()));
+        : take(askGmail(mailbox)));
 }

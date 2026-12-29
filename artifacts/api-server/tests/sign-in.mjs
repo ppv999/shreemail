@@ -303,10 +303,46 @@ try {
     method: "POST",
     body: { action: "start", access: "readonly" },
   });
-  assert.equal(await b.follow(google.agree(other, eve)), "/gmail");
-  assert.equal((await b.ask("/gmail")).address, eve.email);
+  // It stands beside the first one, and the person comes back to it.
+  const added = await b.follow(google.agree(other, eve));
+  assert.match(added, /^\/gmail\?mailbox=[\w-]{16}$/);
+  assert.equal((await b.ask(added)).address, eve.email);
   assert.equal(await signIn(b, ben), "/gmail");
-  assert.equal((await b.ask("/gmail")).address, eve.email);
+  const both = await b.ask("/gmail");
+  assert.equal(both.address, ben.email);
+  assert.equal(both.access, "modify");
+  assert.deepEqual(
+    both.mailboxes.map(({ address }) => address),
+    [ben.email, eve.email],
+  );
+
+  // Alone and ended, a mailbox linked by choice gives its place to the
+  // person's own, also when Google has to ask a second time.
+  const him = [String(ben.sub)];
+  await pool.query("delete from gmail_more where owner=$1", him);
+  await pool.query(
+    "update gmail_accounts set address='old@x.example', token=null where owner=$1",
+    him,
+  );
+  const consent = await signIn(b, ben);
+  assert.match(consent, /prompt=consent/);
+  assert.equal(await b.follow(google.agree(consent, ben)), "/gmail");
+  assert.equal((await rows("gmail_accounts", ben))[0].address, ben.email);
+  assert.equal((await rows("gmail_more", ben)).length, 0);
+  // With no place left, they are signed in and see the ones that ended.
+  await pool.query(
+    "update gmail_accounts set address='old@x.example', token=null where owner=$1",
+    him,
+  );
+  await pool.query(
+    "insert into gmail_more(owner,address,access) select $1, n || '@x.example', 'modify' from generate_series(2,5) n",
+    him,
+  );
+  assert.equal(await signIn(b, ben), "/gmail");
+  assert.equal((await b.ask("/gmail")).mailboxes.length, 5);
+  await pool.query("delete from gmail_more where owner=$1", him);
+  const back = await signIn(b, ben);
+  assert.equal(await b.follow(google.agree(back, ben)), "/gmail");
 
   // Whoever starts linking must still be the one signed in at the end.
   await signIn(a, ana);

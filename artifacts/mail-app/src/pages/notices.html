@@ -162,7 +162,7 @@
       answer also says how many messages the mailbox has, which ShreeMail does
       not use or keep. After that the server uses the stored key only to get
       short-lived keys for your own browser, and to end the access at Google
-      when you disconnect, link another mailbox or delete your account.
+      when you disconnect or delete your account.
     </p>
 
     <h2>What ShreeMail stores, and what it never stores</h2>
@@ -186,9 +186,12 @@
       address, the date you joined and your visits in a list, to know how much
       ShreeMail is used. The list shows nothing from your mailbox.
     </p>
-    <p>For a linked Gmail account, the database also holds:</p>
+    <p>
+      You can link up to five Gmail accounts. For each one, the database also
+      holds:
+    </p>
     <ul>
-      <li>your Gmail address,</li>
+      <li>its Gmail address,</li>
       <li>the kind of access you chose and the date you linked the account,</li>
       <li>the long-lived key that Google gave for your mailbox, encrypted.</li>
     </ul>
@@ -275,7 +278,8 @@
         for your Gmail address, and a few entries without personal data stay in
         that browser until you clear its data. Other browsers you used can still
         hold your account ID, VIP contacts and Custom Trays too, until you clear
-        theirs, and the inbox list until ShreeMail is next open there.
+        theirs, and the inbox list and the addresses of several linked inboxes
+        until ShreeMail is next open there.
       </li>
       <li>
         <strong>Gmail link:</strong> to end only this, choose
@@ -283,9 +287,9 @@
         the link at once: the mailbox address, the kind of access, the date and
         the key. It also asks Google to end the access. The email address you
         sign in with stays until you delete your account. An AI key, and what
-        you allowed AI to do, stay too. You can remove both in Settings → AI. At
-        your next sign-in, Google asks again whether ShreeMail may use your
-        Gmail.
+        you allowed AI to do, stay too. You can remove both in Settings → AI. If
+        no other inbox is linked, Google asks again at your next sign-in whether
+        ShreeMail may use your Gmail.
       </li>
       <li>
         <strong>Shared mailboxes:</strong> if another ShreeMail account has
@@ -294,7 +298,8 @@
       </li>
       <li>
         <strong>Signing out:</strong> ends your session on this browser or on
-        all of them. It also deletes the inbox list kept in this browser.
+        all of them. It also deletes the inbox list and the addresses of several linked
+        inboxes kept in this browser.
         Another browser deletes its own the next time ShreeMail is open there. A
         session also ends by itself about 30 days after your last visit. Your
         account and the Gmail link stay, so that you find your mail when you
@@ -306,8 +311,9 @@
         <a href="https://myaccount.google.com/connections"
           >Google Account connections</a
         >. The key stops working, and ShreeMail erases it when it next tries to
-        use it. ShreeMail keeps your address, to help you link again. To have it
-        deleted too, delete your account. Google can still list ShreeMail there
+        use it. ShreeMail keeps the address, to help you link again. To have it
+        deleted too, choose <em>Remove this inbox</em> if you linked several, or
+        delete your account. Google can still list ShreeMail there
         after you delete your account: if the Gmail of the address you sign in
         with was not linked at that moment, if another ShreeMail account has
         linked it too, or if Google did not answer. ShreeMail does not tell you
@@ -499,6 +505,13 @@
         <code>shreemail.gmail</code> and
         <code>shreemail.gmail.permission</code>: your account ID, whether Gmail
         is linked and which access level you chose.
+      </li>
+      <li>
+        <code>shreemail.gmail.mailboxes</code>: only if you link several Gmail
+        accounts. It holds your account ID, their addresses, the access level of
+        each and which one you had open last, so that their tabs show at once.
+        It is deleted when you sign out here, or when ShreeMail is next open
+        here after your session has ended.
       </li>
       <li>
         <code>shreemail.inbox</code>: the top of your Gmail inbox list as you
