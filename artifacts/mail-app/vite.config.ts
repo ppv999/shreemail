@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { existsSync, readFileSync, writeFileSync } from 'fs';
 import path from 'path';
 import react from '@vitejs/plugin-react';
@@ -121,12 +122,65 @@ function plainPolicy(base: string): Plugin {
   };
 }
 
+/**
+ * Writes sw.js, which keeps the app in the browser. With `keep` off it instead
+ * removes itself and its files from every browser that has it.
+ */
+function keepFiles(base: string, keep: boolean): Plugin {
+  return {
+    name: 'keep-files',
+    apply: 'build',
+    config: () => ({
+      define: { 'import.meta.env.VITE_KEEP_APP': JSON.stringify(keep) },
+    }),
+    writeBundle({ dir }, bundle) {
+      const gone = `self.addEventListener("install",()=>self.skipWaiting());
+self.addEventListener("activate",(e)=>e.waitUntil(caches.keys().then((all)=>Promise.all(all.filter((k)=>k.startsWith("shreemail-app-")).map((k)=>caches.delete(k)))).then(()=>self.registration.unregister())));
+`;
+      const page = readFileSync(path.join(dir!, 'index.html'));
+      // Rarely opened screens, and letters few people need, come when asked for.
+      const files = Object.values(bundle)
+        .filter((f) =>
+          f.type === 'chunk'
+            ? !/\/pages\/(admin|connect|notices)\.tsx$/.test(f.facadeModuleId ?? '')
+            : /\.css$|-basic-.*\.woff2$/.test(f.fileName),
+        )
+        .map((f) => base + f.fileName);
+      const values: Record<string, unknown> = {
+        BASE: base,
+        FILES: files,
+        PAGES: Object.keys(pages)
+          .filter((page) => page !== '/admin')
+          .map((page) => base + page.slice(1)),
+        VERSION: createHash('sha256').update(page).digest('hex'),
+        // The kept page has its headers with it, so new ones are a new release.
+        RELEASE: createHash('sha256')
+          .update(page)
+          .update(
+            readFileSync(
+              path.resolve(import.meta.dirname, '../api-server/src/site.ts'),
+            ),
+          )
+          .digest('hex'),
+      };
+      const script = readFileSync(
+        path.resolve(import.meta.dirname, 'src/sw.js'),
+        'utf8',
+      ).replace(/\b(BASE|FILES|PAGES|VERSION|RELEASE)\b/g, (key) =>
+        JSON.stringify(values[key]),
+      );
+      writeFileSync(path.join(dir!, 'sw.js'), keep ? script : gone);
+    },
+  };
+}
+
 export default defineConfig({
   base: basePath,
   plugins: [
     react(),
     startEarly(basePath),
     plainPolicy(basePath),
+    keepFiles(basePath, true),
     tailwindcss({ optimize: false }),
   ],
   resolve: {
