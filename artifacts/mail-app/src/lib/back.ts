@@ -1,3 +1,5 @@
+// Load wouter first so our history.pushState wrapper runs outside its patch.
+import "wouter/use-browser-location";
 import { useEffect } from "react";
 import { useStable } from "./stable";
 import { coarse } from "./touch";
@@ -5,6 +7,7 @@ import { coarse } from "./touch";
 /** From the bottom up. Going back takes away what lies on top. */
 const levels = [
   "folder",
+  "tray",
   "search",
   "selection",
   "message",

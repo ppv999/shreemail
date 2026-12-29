@@ -937,3 +937,119 @@ test("back.ts: reload with a layer open cleans up stale steps without a dead Bac
   await tick(20);
   expect(location.pathname).toBe("/welcome");
 });
+
+test("phone Settings below 768 px keeps focus right with Custom Trays and the tray editor", async () => {
+  const { addTray } = await import("@/gmail/trays");
+  const added = addTray("me@example.invalid", {
+    name: "Team",
+    rule: "from:@example.invalid",
+    displayed: true,
+  });
+  expect(added.ok).toBe(true);
+
+  await act(async () =>
+    root.render(
+      <SettingsWindow
+        mode="gmail"
+        onClose={vi.fn()}
+        trays={{ address: "me@example.invalid", displayedCount: 1 }}
+        account={{ address: "me@example.invalid", kind: "Gmail" }}
+      />,
+    ),
+  );
+  await tick();
+
+  // Opening Custom Trays puts focus on its Back button.
+  await act(async () => button("Custom Trays").click());
+  await tick();
+  const backToSettings = $('[aria-label="Back to settings"]');
+  expect(backToSettings).not.toBeNull();
+  expect(document.activeElement).toBe(backToSettings);
+
+  // Opening the tray editor does not re-focus Back or move focus to the section list.
+  const editBtn = $('[aria-label="Edit Team"]');
+  act(() => {
+    editBtn.focus();
+    editBtn.click();
+  });
+  await tick();
+  const backToTrays = $('[aria-label="Back to trays"]');
+  expect(backToTrays).not.toBeNull();
+  expect(document.activeElement).not.toBe(backToTrays);
+  expect(button("Custom Trays")).toBeUndefined();
+
+  // Leaving the tray editor via Cancel does not move focus to Back to settings or section list.
+  const cancelBtn = button("Cancel");
+  act(() => {
+    cancelBtn.focus();
+    cancelBtn.click();
+  });
+  await tick();
+  expect($('[aria-label="Back to settings"]')).not.toBeNull();
+  expect(document.activeElement).not.toBe($('[aria-label="Back to settings"]'));
+
+  // Leaving the tray editor with unsaved changes keeps focus on Keep editing.
+  await act(async () => $('[aria-label="Edit Team"]').click());
+  await tick();
+  const nameField = $("#tray-name");
+  act(() => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    ).set.call(nameField, "Team Updated");
+    nameField.dispatchEvent(new Event("input", { bubbles: true }));
+    nameField.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await act(async () => $('[aria-label="Back to trays"]').click());
+  await tick();
+  expect(document.activeElement?.textContent?.trim()).toBe("Keep editing");
+  await act(async () => button("Discard").click());
+  await tick();
+  expect($('[aria-label="Back to settings"]')).not.toBeNull();
+
+  // Going back from Custom Trays returns focus to the Custom Trays button in the list.
+  await act(async () => $('[aria-label="Back to settings"]').click());
+  await tick(50);
+  expect(document.activeElement).toBe(button("Custom Trays"));
+});
+
+test("back.ts: closes message before tray, and tray before folder", async () => {
+  const closed = [];
+  function Layers({ open }) {
+    // Mounted out of order intentionally to verify level sorting.
+    useBack("folder", open.folder, () => closed.push("folder"));
+    useBack("message", open.message, () => closed.push("message"));
+    useBack("tray", open.tray, () => closed.push("tray"));
+    return null;
+  }
+
+  let state = { folder: true, tray: true, message: true };
+  const render = () => act(() => root.render(<Layers open={state} />));
+  await render();
+  await tick();
+  expect(history.state).toEqual({ layer: 3 });
+
+  act(() => {
+    history.replaceState({ layer: 2 }, "");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+  expect(closed).toEqual(["message"]);
+  state = { ...state, message: false };
+  await render();
+  await tick();
+
+  act(() => {
+    history.replaceState({ layer: 1 }, "");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+  expect(closed).toEqual(["message", "tray"]);
+  state = { ...state, tray: false };
+  await render();
+  await tick();
+
+  act(() => {
+    history.replaceState({ layer: 0 }, "");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+  expect(closed).toEqual(["message", "tray", "folder"]);
+});

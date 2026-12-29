@@ -18,7 +18,7 @@ ShreeMail is a web inbox for the Gmail account you already have. One key for eac
 <img src="docs/images/light-dark.png" alt="The same inbox in light and in dark" width="100%">
 
 - **Quiet on purpose.** Compact rows, a proper reading typeface, no ads and no badges.
-- **Yours to set.** Light or dark, four accent colors, text size and spacing.
+- **Yours to set.** Light or dark, four accent colors, text size, spacing, and optional Custom Trays (filtered views of your Gmail inbox stored in your browser only).
 
 ## AI, with your own key
 
@@ -48,7 +48,9 @@ Pictures in mail are not loaded, because they tell the sender that you opened it
 | Key | In your Gmail |
 |---|---|
 | <kbd>J</kbd> <kbd>K</kbd> | Next, previous |
-| <kbd>Enter</kbd> <kbd>Esc</kbd> | Open, back |
+| <kbd>Enter</kbd> <kbd>Esc</kbd> | Open, back (or return to Inbox from a tray) |
+| <kbd>[</kbd> <kbd>]</kbd> | Previous, next tray |
+| <kbd>0</kbd> / <kbd>1</kbd>–<kbd>5</kbd> | Inbox / tray 1–5 |
 | <kbd>E</kbd> | Archive |
 | <kbd>#</kbd> | Move to trash |
 | <kbd>U</kbd> | Mark read or unread |
@@ -57,7 +59,7 @@ Pictures in mail are not loaded, because they tell the sender that you opened it
 | <kbd>R</kbd> <kbd>A</kbd> <kbd>F</kbd> <kbd>C</kbd> | Reply, reply all, forward, compose |
 | <kbd>/</kbd> | Search all your mail |
 | <kbd>,</kbd> | Settings |
-| <kbd>Menu</kbd> / <kbd>Shift</kbd> <kbd>F10</kbd> | Message menu |
+| <kbd>Menu</kbd> / <kbd>Shift</kbd> <kbd>F10</kbd> | Message menu (or Edit tray on a tray) |
 | <kbd>Ctrl</kbd> <kbd>J</kbd> | Write with AI, while composing |
 | <kbd>Ctrl</kbd> <kbd>Enter</kbd> | Send |
 | <kbd>Ctrl</kbd> <kbd>K</kbd> | All shortcuts, or commands while composing |

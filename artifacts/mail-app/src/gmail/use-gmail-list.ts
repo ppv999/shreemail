@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useStable } from "@/lib/stable";
 import { NotNow, type Gmail, type Message } from "./client";
+import { matchesTrayMessage, staysInTray } from "./tray-rule";
+import type { ResolvedTray } from "./trays";
 
 export const folders = {
   Inbox: "in:inbox",
@@ -69,34 +71,57 @@ export function useGmailList(
   query: string,
   open: string | undefined,
   active: boolean,
+  tray?: ResolvedTray | null,
 ) {
   const [shown, setShown] = useState(nothing);
   const [busy, setBusy] = useState<"" | "list" | "older" | "refresh">("list");
   const [error, setError] = useState("");
   const [stamp, restamp] = useReducer((n: number) => n + 1, 0);
   const generation = useRef(0);
+  const inflight = useRef<AbortController | null>(null);
   const reading = useRef(open);
   reading.current = open;
   // Whether the problem on screen may pass by itself.
   const passing = useRef(false);
   // Gmail no longer said what changed, so everything has to be read again.
   const anew = useRef(false);
-  const search = query || folders[folder];
+  const activeTray = !query && folder === "Inbox" ? (tray ?? null) : null;
+  const search = query || (activeTray ? activeTray.query : folders[folder]);
 
   async function load(how: "list" | "older" | "refresh" | "quiet") {
     const ticket = ++generation.current;
+    inflight.current?.abort();
+    const controller = new AbortController();
+    inflight.current = controller;
     const token = how === "older" ? shown.next : undefined;
     let receiving = true;
-    const live = () => receiving && ticket === generation.current;
+    const live = () =>
+      receiving &&
+      ticket === generation.current &&
+      !controller.signal.aborted;
     if (how !== "quiet") {
       setBusy(how);
       setError("");
     }
     let empty = how === "older";
+    let provisional = false;
     if (how === "list") {
       const last = api.recall(search);
-      empty = !last;
-      setShown({ of: search, all: last?.rows ?? [], next: last?.next });
+      if (last) {
+        empty = false;
+        setShown({ of: search, all: last.rows, next: last.next });
+      } else if (activeTray) {
+        // Show already-known INBOX messages that match this tray immediately while Gmail answers.
+        const knownRows = api.knownMatching((m) =>
+          matchesTrayMessage(activeTray.tree, m, "preview"),
+        );
+        provisional = knownRows.length > 0;
+        empty = !provisional;
+        setShown({ of: search, all: knownRows });
+      } else {
+        empty = true;
+        setShown({ of: search, all: [] });
+      }
     }
     try {
       if (how === "refresh" || how === "quiet") {
@@ -119,6 +144,7 @@ export function useGmailList(
           if (empty && live()) setShown((old) => append(old, batch));
         },
         live,
+        controller.signal,
       );
       if (!live()) return;
       setError("");
@@ -128,7 +154,7 @@ export function useGmailList(
           next: result.next,
         }));
       else {
-        const all = anew.current;
+        const all = anew.current || provisional;
         anew.current = false;
         setShown((old) => refreshed(old, result, all, reading.current));
       }
@@ -140,6 +166,7 @@ export function useGmailList(
       }
     } finally {
       receiving = false;
+      if (inflight.current === controller) inflight.current = null;
       if (ticket === generation.current) setBusy("");
     }
   }
@@ -148,6 +175,8 @@ export function useGmailList(
     void run("list");
     return () => {
       generation.current++;
+      inflight.current?.abort();
+      inflight.current = null;
     };
   }, [api, search, run]);
 
@@ -178,21 +207,40 @@ export function useGmailList(
     };
   }, [active, check]);
 
+  const returned = useMemo(
+    () => new Map(shown.all.map((m) => [m.id, m])),
+    [shown],
+  );
+  const stays = useMemo(
+    () => (now: Message, base?: Message) =>
+      !!query ||
+      (activeTray
+        ? staysInTray(
+            activeTray.tree,
+            base ?? returned.get(now.id) ?? now,
+            now,
+          )
+        : belongs(folder, now.labels)),
+    [query, activeTray, folder, returned],
+  );
   const last = useRef<Message[]>([]);
   const rows = useMemo(() => {
     const now = shown.all
-      .map(api.current)
-      .filter((m) => query || m.id === open || belongs(folder, m.labels));
+      .map((base) => ({ base, current: api.current(base) }))
+      .filter(({ base, current }) => current.id === open || stays(current, base))
+      .map(({ current }) => current);
     // The same messages keep the same list, so nothing below draws again.
     return now.length === last.current.length &&
       now.every((m, i) => m === last.current[i])
       ? last.current
       : now;
-  }, [api, shown, stamp, folder, query, open]);
+  }, [api, shown, stamp, open, stays]);
   last.current = rows;
 
   return {
     rows,
+    /** Whether a message still belongs in this folder or tray. */
+    stays,
     /** The rows are those of this folder, not of the one before it. */
     settled: shown.of === search,
     busy,

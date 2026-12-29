@@ -18,12 +18,14 @@ export function Window({
   title,
   description,
   onClose,
+  onEscapeKeyDown,
   className,
   children,
 }: {
   title: string;
   description: string;
   onClose: () => void;
+  onEscapeKeyDown?: (event: KeyboardEvent) => void;
   className?: string;
   children: ReactNode;
 }) {
@@ -38,6 +40,7 @@ export function Window({
               "window pop-in sheet pointer-events-auto relative flex max-h-[84dvh] w-full flex-col overflow-hidden rounded-[2px] bg-popover text-popover-foreground outline-none max-md:max-h-[88%] max-md:max-w-none",
               className,
             )}
+            onEscapeKeyDown={onEscapeKeyDown}
             onOpenAutoFocus={(e) => {
               if (!byTouch()) return;
               // In a field it would bring up the keyboard over the choices.

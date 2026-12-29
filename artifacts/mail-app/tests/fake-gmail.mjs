@@ -161,39 +161,154 @@ export function fakeGmail({ address = "me@example.invalid" } = {}) {
     },
     respond,
     async fetch(input, init) {
-      const { status, headers, body } = await respond(
+      if (init?.signal?.aborted) {
+        throw new DOMException("The operation was aborted.", "AbortError");
+      }
+      const work = respond(
         init.method,
         new URL(input),
         new Headers(init.headers),
         init.body,
       );
+      const result = init?.signal
+        ? await new Promise((resolve, reject) => {
+            const onAbort = () =>
+              reject(
+                new DOMException("The operation was aborted.", "AbortError"),
+              );
+            init.signal.addEventListener("abort", onAbort, { once: true });
+            work.then(
+              (val) => {
+                init.signal.removeEventListener("abort", onAbort);
+                resolve(val);
+              },
+              (err) => {
+                init.signal.removeEventListener("abort", onAbort);
+                reject(err);
+              },
+            );
+          })
+        : await work;
+      const { status, headers, body } = result;
       return new Response(body, { status, headers });
     },
   };
 
-  const matches = (m, q) =>
-    q.split(/\s+/).every((word) => {
-      if (!word) return true;
-      const not = word.startsWith("-");
-      const [, place] = /^-?(?:in|is):(\w+)$/.exec(word) ?? [];
-      if (place) {
-        const found = m.labels.includes(
-          { drafts: "DRAFT" }[place] ?? place.toUpperCase(),
-        );
-        return found !== not;
+  function matchTerm(m, raw) {
+    const not = raw.startsWith("-");
+    const text = not ? raw.slice(1) : raw;
+    const colon = text.indexOf(":");
+    if (colon > 0) {
+      const op = text.slice(0, colon).toLowerCase();
+      let val = text.slice(colon + 1);
+      if (val.startsWith('"') && val.endsWith('"') && val.length >= 2) {
+        val = val.slice(1, -1);
       }
-      const [, fromAddr] = /^-?from:(.+)$/i.exec(word) ?? [];
-      if (fromAddr) {
-        const found = (m.from ?? "")
-          .toLowerCase()
-          .includes(fromAddr.toLowerCase());
-        return found !== not;
+      const lower = val.toLowerCase();
+      let found = false;
+      if (op === "in" || op === "is") {
+        found =
+          lower === "anywhere" ||
+          m.labels.includes({ drafts: "DRAFT" }[lower] ?? lower.toUpperCase());
+      } else if (op === "label") {
+        found = m.labels.some((l) => l.toLowerCase() === lower);
+      } else if (op === "from") {
+        found = (m.from ?? "").toLowerCase().includes(lower);
+      } else if (op === "to") {
+        found = `${m.to ?? ""} ${m.cc ?? ""}`.toLowerCase().includes(lower);
+      } else if (op === "subject") {
+        found = (m.subject ?? "").toLowerCase().includes(lower);
+      } else if (op === "has" && lower === "attachment") {
+        found = (m.attachments?.length ?? 0) > 0 || !!m.hasAttachments;
+      } else {
+        found = `${m.from} ${m.subject} ${m.text}`.toLowerCase().includes(lower);
       }
-      const found = `${m.from} ${m.subject} ${m.text}`
-        .toLowerCase()
-        .includes(word.replace("-", "").toLowerCase());
       return found !== not;
-    });
+    }
+    const word =
+      text.startsWith('"') && text.endsWith('"') && text.length >= 2
+        ? text.slice(1, -1)
+        : text;
+    const found = `${m.from} ${m.subject} ${m.text}`
+      .toLowerCase()
+      .includes(word.toLowerCase());
+    return found !== not;
+  }
+
+  function tokenizeQuery(q) {
+    const out = [];
+    let i = 0;
+    while (i < q.length) {
+      while (i < q.length && /\s/.test(q[i])) i++;
+      if (i >= q.length) break;
+      const ch = q[i];
+      if ("(){}".includes(ch)) {
+        out.push(ch);
+        i++;
+        continue;
+      }
+      let tok = "";
+      let inQuote = false;
+      while (i < q.length) {
+        const c = q[i];
+        if (c === '"') {
+          inQuote = !inQuote;
+          tok += c;
+          i++;
+          continue;
+        }
+        if (!inQuote && (/\s/.test(c) || "(){}".includes(c))) break;
+        tok += c;
+        i++;
+      }
+      if (tok) out.push(tok);
+    }
+    return out;
+  }
+
+  const matches = (m, q) => {
+    const tokens = tokenizeQuery(q);
+    if (!tokens.length) return true;
+    let pos = 0;
+    const parseExpr = (stop, implicitOr = false) => {
+      const orBranches = [];
+      let andItems = [];
+      while (pos < tokens.length && tokens[pos] !== stop) {
+        const tok = tokens[pos];
+        if (tok === "OR") {
+          pos++;
+          orBranches.push(andItems);
+          andItems = [];
+          continue;
+        }
+        if (tok === "AND") {
+          pos++;
+          continue;
+        }
+        let val;
+        if (tok === "(") {
+          pos++;
+          val = parseExpr(")", false);
+          if (tokens[pos] === ")") pos++;
+        } else if (tok === "{") {
+          pos++;
+          val = parseExpr("}", true);
+          if (tokens[pos] === "}") pos++;
+        } else {
+          pos++;
+          val = matchTerm(m, tok);
+        }
+        if (implicitOr) {
+          orBranches.push([val]);
+        } else {
+          andItems.push(val);
+        }
+      }
+      if (andItems.length) orBranches.push(andItems);
+      return orBranches.some((branch) => branch.every(Boolean));
+    };
+    return parseExpr(null, false);
+  };
   const page = (all, query, size) => {
     const from = Number(query.get("pageToken") ?? 0);
     const to = from + Number(query.get("maxResults") ?? size);
