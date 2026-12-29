@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { setSession, signOut } from "@workspace/api-client-react";
+import { early } from "./early";
 import { forget } from "./linked";
 import { isHeld, whenHeld } from "./unsent";
 
@@ -37,7 +38,11 @@ function check() {
   }
   listeners.forEach((tell) => tell());
 }
-setSession({ current: () => cookie() === person, ended: check });
+setSession({
+  current: () => cookie() === person,
+  ended: check,
+  asked: (url) => early(url, person),
+});
 whenHeld(check);
 // Another tab signed out or in, or this one was asleep meanwhile.
 window.addEventListener("storage", check);

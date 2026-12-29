@@ -71,6 +71,7 @@ jobs:
         run: |
           node --test tests/gmail.test.mjs
           node --test tests/tray-rule.test.mjs
+          node --test tests/early.test.mjs
 
       - name: Speed judging unit tests
         run: node --test scripts/speed/judge.test.mjs

@@ -3,6 +3,7 @@ import path from 'path';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig, type Plugin } from 'vite';
+import { firstRequest } from './src/lib/early';
 import { crops } from './src/lib/photos';
 
 // Settings of this computer. What is set already stays as it is.
@@ -53,17 +54,24 @@ function startEarly(base: string): Plugin {
             (f) => f !== entry?.fileName && !entry?.imports.includes(f),
           );
         }
-        const script = `(function(base,files,hero){
-          var signedIn=(location.protocol==="https:"?/(^|; )__Host-person=/:/(^|; )person=/).test(document.cookie),page=location.pathname.slice(base.length-1),linked="";
+        const script = `(function(base,files,hero,asks){
+          var who=((location.protocol==="https:"?/(?:^|; )__Host-person=(\\d+)/:/(?:^|; )person=(\\d+)/).exec(document.cookie)||[])[1],signedIn=!!who,page=location.pathname.slice(base.length-1),linked="",frame="";
           try{linked=localStorage.getItem("shreemail.gmail")||""}catch(e){}
+          if(linked.indexOf(who+" "))linked="";
           var gmail=/ (readonly|modify)$/.test(linked);
           function ahead(rel,href){var link=document.createElement("link");link.rel=rel;link.crossOrigin="";link.href=href;document.head.append(link)}
+          var ask=page==="/"&&!linked?"/gmail":"";
           if(signedIn&&page==="/")page=gmail?"/gmail":"/inbox";
-          if(signedIn&&(page==="/inbox"||page==="/gmail"&&!/ none$/.test(linked)))document.documentElement.classList.add("signed-in");
+          ask=asks[ask||page];
+          if(signedIn&&(page==="/inbox"||page==="/gmail"&&!/ none$/.test(linked)))frame="mail";
+          else if(page==="/demo")frame="demo";
+          else if(!signedIn)frame=page==="/"?"home":page==="/sign-in"?"sign-in":"";
+          if(frame)document.documentElement.dataset.frame=frame;
+          if(signedIn&&ask){var answer=fetch(ask);answer.catch(function(){});window.early={who:who,url:ask,answer:answer}}
           if(signedIn&&gmail&&page==="/gmail")ahead("preconnect","https://gmail.googleapis.com");
           (files[page]||[]).forEach(function(file){ahead("modulepreload",base+file)});
           if(page==="/")hero.forEach(function(crop){var link=document.createElement("link");link.rel="preload";link.as="image";link.fetchPriority="high";link.media=crop.media;link.imageSrcset=crop.srcSet;link.imageSizes=crop.sizes||"";document.head.append(link)});
-        })(${JSON.stringify(base)},${JSON.stringify(files)},${JSON.stringify(hero)})`;
+        })(${JSON.stringify(base)},${JSON.stringify(files)},${JSON.stringify(hero)},${JSON.stringify(firstRequest)})`;
         return [
           {
             tag: 'script',
