@@ -1,4 +1,4 @@
-// Measures first paint (vs. live) and next-message latency in real Chrome.
+// Measures first paint, mail appears (vs. live) and next-message latency in real Chrome.
 // Usage: DATABASE_URL=postgresql://...@127.0.0.1:5432/... node scripts/speed/measure.mjs --this <dir> --live <dir>
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes, X509Certificate } from "node:crypto";
@@ -15,6 +15,8 @@ import {
   assertLocalDatabaseUrl,
   isValidMeasurement,
   judgeFirstPaint,
+  keepPassingVerdict,
+  needsSecondSet,
   reportSummary,
   round1,
   summarizeKeydownSet,
@@ -266,11 +268,127 @@ function finishKeydownSet({
   });
 }
 
-async function measureFirstPaintOnce(browser, front, target) {
+const mailAppearsProbe = () => {
+  let resolveReady;
+  const state = (window.__mailAppears = {
+    time: null,
+    ready: new Promise((resolve) => {
+      resolveReady = resolve;
+    }),
+  });
+  let pending = false;
+
+  const hasMessageText = (row) => {
+    if (
+      !row ||
+      row.hidden ||
+      row.closest(
+        '[aria-hidden="true"], [aria-busy="true"], [data-placeholder], [data-testid="status-loading"]',
+      )
+    ) {
+      return false;
+    }
+    let text = "";
+    const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const parent = node.parentElement;
+      if (
+        parent &&
+        !parent.closest(
+          '.sr-only, .hidden, [hidden], [aria-hidden="true"], script, style',
+        )
+      ) {
+        text += " " + node.nodeValue;
+      }
+    }
+    const cleaned = text.replace(/\s+/g, " ").trim();
+    return (
+      /[\p{L}\p{N}]/u.test(cleaned) &&
+      !/^(loading(\s+messages?)?|placeholder)[\s.\u2026]*$/i.test(cleaned)
+    );
+  };
+
+  const isVisible = (row) => {
+    if (!row.isConnected) return false;
+    if (!row.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) {
+      return false;
+    }
+    const rect = row.getBoundingClientRect();
+    return (
+      rect.width > 0 &&
+      rect.height > 0 &&
+      rect.bottom > 0 &&
+      rect.top < window.innerHeight &&
+      rect.right > 0 &&
+      rect.left < window.innerWidth
+    );
+  };
+
+  const findMessageRow = (requireVisible = false) => {
+    if (!document.querySelector("[data-row]")) return null;
+    for (const row of document.querySelectorAll("[data-row]")) {
+      if (hasMessageText(row) && (!requireVisible || isVisible(row))) return row;
+    }
+    return null;
+  };
+
+  const waitUntilVisible = () => {
+    if (state.time !== null) {
+      pending = false;
+      return;
+    }
+    if (findMessageRow(true)) {
+      state.time = performance.now();
+      pending = false;
+      observer.disconnect();
+      resolveReady(state.time);
+      return;
+    }
+    if (!findMessageRow(false)) {
+      pending = false;
+      return;
+    }
+    requestAnimationFrame(waitUntilVisible);
+  };
+
+  const check = () => {
+    if (state.time !== null || pending) return;
+    if (!findMessageRow(false)) return;
+    pending = true;
+    requestAnimationFrame(() => {
+      if (!findMessageRow(false)) {
+        pending = false;
+        return;
+      }
+      requestAnimationFrame(waitUntilVisible);
+    });
+  };
+
+  const observer = new MutationObserver(check);
+  observer.observe(document, {
+    childList: true,
+    subtree: true,
+    characterData: true,
+    attributes: true,
+    attributeFilter: [
+      "data-row",
+      "hidden",
+      "aria-hidden",
+      "aria-busy",
+      "data-placeholder",
+      "class",
+      "style",
+    ],
+  });
+  check();
+};
+
+async function measureFirstVisitOnce(browser, front, target) {
   front.setTarget(target.edge.port);
   const cx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   try {
     await signIn(cx, target.pool);
+    await cx.addInitScript(mailAppearsProbe);
     const page = await cx.newPage();
     const cdp = await cx.newCDPSession(page);
     await cdp.send("Network.enable");
@@ -282,12 +400,34 @@ async function measureFirstPaintOnce(browser, front, target) {
     });
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
     await page.goto(BASE + "/inbox");
-    await page.waitForSelector("[data-row]", { timeout: 90_000 });
-    await page.waitForTimeout(500);
-    const fcp = await page.evaluate(
-      () => performance.getEntriesByName("first-contentful-paint")[0]?.startTime,
+    const ready = await page.evaluate(
+      (timeoutMs) =>
+        new Promise((resolve) => {
+          const probe = window.__mailAppears;
+          if (!probe?.ready) {
+            resolve(false);
+            return;
+          }
+          const timer = setTimeout(() => resolve(false), timeoutMs);
+          probe.ready.then(() => {
+            clearTimeout(timer);
+            resolve(true);
+          });
+        }),
+      90_000,
     );
-    return isValidMeasurement(fcp) ? round1(fcp) : null;
+    if (!ready) {
+      throw new Error("Timed out waiting for first message [data-row]");
+    }
+    await page.waitForTimeout(500);
+    const { fcp, mailAppears } = await page.evaluate(() => ({
+      fcp: performance.getEntriesByName("first-contentful-paint")[0]?.startTime,
+      mailAppears: window.__mailAppears?.time,
+    }));
+    return {
+      fcp: isValidMeasurement(fcp) ? round1(fcp) : null,
+      mailAppears: isValidMeasurement(mailAppears) ? round1(mailAppears) : null,
+    };
   } finally {
     await cx.close();
   }
@@ -478,48 +618,62 @@ async function main() {
 
     console.log("Warming up both servers...");
     for (let i = 0; i < 2; i++) {
-      await measureFirstPaintOnce(browser, front, targets.this);
-      await measureFirstPaintOnce(browser, front, targets.live);
+      await measureFirstVisitOnce(browser, front, targets.this);
+      await measureFirstVisitOnce(browser, front, targets.live);
     }
 
     const thisFp = [];
     const liveFp = [];
-    const runFpSet = async (setIndex, startRound) => {
-      console.log(`First paint set ${setIndex} (${roundsPerSet} alternating rounds):`);
+    const thisMail = [];
+    const liveMail = [];
+    const runVisitSet = async (setIndex, startRound) => {
+      console.log(`First visit set ${setIndex} (${roundsPerSet} alternating rounds):`);
       for (let i = 0; i < roundsPerSet; i++) {
         const roundNum = startRound + i;
         const order = roundNum % 2 === 0 ? ["this", "live"] : ["live", "this"];
         const roundResult = {};
         for (const key of order) {
-          roundResult[key] = await measureFirstPaintOnce(browser, front, targets[key]);
+          roundResult[key] = await measureFirstVisitOnce(browser, front, targets[key]);
         }
-        thisFp.push(roundResult.this);
-        liveFp.push(roundResult.live);
+        thisFp.push(roundResult.this.fcp);
+        liveFp.push(roundResult.live.fcp);
+        thisMail.push(roundResult.this.mailAppears);
+        liveMail.push(roundResult.live.mailAppears);
         console.log(
-          `  round ${roundNum + 1} (${order.join(" then ")}): this=${roundResult.this} ms, live=${roundResult.live} ms`,
+          `  round ${roundNum + 1} (${order.join(" then ")}): first paint this=${roundResult.this.fcp} ms, live=${roundResult.live.fcp} ms; mail appears this=${roundResult.this.mailAppears} ms, live=${roundResult.live.mailAppears} ms`,
         );
       }
     };
 
-    await runFpSet(1, 0);
-    let fpVerdict = judgeFirstPaint({
-      thisSamples: thisFp,
-      liveSamples: liveFp,
-      maxSlowerPercent: limits.firstPaintMaxSlowerPercent,
-    });
-    if (fpVerdict.valid && !fpVerdict.pass) {
-      console.log(
-        `First paint set 1 was over limit (${fpVerdict.actual} vs ${fpVerdict.live}); running second set...`,
-      );
-      await runFpSet(2, roundsPerSet);
-      fpVerdict = judgeFirstPaint({
+    const judgeVisits = () => ({
+      fpVerdict: judgeFirstPaint({
         thisSamples: thisFp,
         liveSamples: liveFp,
         maxSlowerPercent: limits.firstPaintMaxSlowerPercent,
-      });
+      }),
+      mailVerdict: judgeFirstPaint({
+        rule: "Mail appears (slow phone, first visit, 4x CPU)",
+        thisSamples: thisMail,
+        liveSamples: liveMail,
+        maxSlowerPercent: limits.mailAppearsMaxSlowerPercent,
+      }),
+    });
+
+    await runVisitSet(1, 0);
+    let { fpVerdict, mailVerdict } = judgeVisits();
+    if (needsSecondSet([fpVerdict, mailVerdict])) {
+      console.log(
+        `Set 1 was over limit (first paint: ${fpVerdict.actual} vs ${fpVerdict.live}; mail appears: ${mailVerdict.actual} vs ${mailVerdict.live}); running second set...`,
+      );
+      await runVisitSet(2, roundsPerSet);
+      const combined = judgeVisits();
+      fpVerdict = keepPassingVerdict(fpVerdict, combined.fpVerdict);
+      mailVerdict = keepPassingVerdict(mailVerdict, combined.mailVerdict);
     }
     console.log(`First paint all this ms: [${thisFp.join(", ")}]`);
     console.log(`First paint all live ms: [${liveFp.join(", ")}]`);
+    console.log(`Mail appears all this ms: [${thisMail.join(", ")}]`);
+    console.log(`Mail appears all live ms: [${liveMail.join(", ")}]`);
 
     const formatSet = (res) =>
       res ? `p50=${res.p50} ms p95=${res.p95} ms max=${res.max} ms` : "invalid";
@@ -562,7 +716,7 @@ async function main() {
       }
     }
 
-    const results = [fpVerdict, listCheck.verdict, readCheck.verdict];
+    const results = [fpVerdict, mailVerdict, listCheck.verdict, readCheck.verdict];
     reportSummary(results);
     if (results.some((r) => !r.pass)) {
       process.exitCode = 1;

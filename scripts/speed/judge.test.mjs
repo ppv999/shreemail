@@ -7,7 +7,9 @@ import {
   judgeNextMessage,
   judgeSize,
   KB,
+  keepPassingVerdict,
   median,
+  needsSecondSet,
   percentile,
   summarizeKeydownSet,
   updateNextMessageCheck,
@@ -156,6 +158,148 @@ test("first paint 5% rule judges medians accurately, including combined second s
   });
   assert.equal(combined.pass, true);
   assert.equal(combined.thisMedian, 1035);
+});
+
+test("judgeFirstPaint reuses the 5% median rule with a custom rule name for mail appears", () => {
+  const rule = "Mail appears (slow phone, first visit, 4x CPU)";
+
+  const exact = judgeFirstPaint({
+    rule,
+    thisSamples: [2100, 2100, 2100],
+    liveSamples: [2000, 2000, 2000],
+    maxSlowerPercent: 5,
+  });
+  assert.equal(exact.rule, rule);
+  assert.equal(exact.pass, true);
+  assert.equal(exact.valid, true);
+
+  const over = judgeFirstPaint({
+    rule,
+    thisSamples: [2100.1, 2100.1, 2100.1],
+    liveSamples: [2000, 2000, 2000],
+    maxSlowerPercent: 5,
+  });
+  assert.equal(over.rule, rule);
+  assert.equal(over.pass, false);
+  assert.equal(over.valid, true);
+
+  for (const bad of [null, undefined, 0, -1, Number.NaN, Infinity, "2000"]) {
+    const verdict = judgeFirstPaint({
+      rule,
+      thisSamples: [2000, bad],
+      liveSamples: [2000, 2000],
+      maxSlowerPercent: 5,
+    });
+    assert.equal(verdict.rule, rule);
+    assert.equal(verdict.pass, false);
+    assert.equal(verdict.valid, false);
+  }
+});
+
+test("needsSecondSet runs a second set when either first-visit rule is over limit and both are valid", () => {
+  const passFp = judgeFirstPaint({
+    thisSamples: [1000, 1000, 1000],
+    liveSamples: [1000, 1000, 1000],
+    maxSlowerPercent: 5,
+  });
+  const failFp = judgeFirstPaint({
+    thisSamples: [1060, 1060, 1060],
+    liveSamples: [1000, 1000, 1000],
+    maxSlowerPercent: 5,
+  });
+  const invalidFp = judgeFirstPaint({
+    thisSamples: [1000, 0, 1000],
+    liveSamples: [1000, 1000, 1000],
+    maxSlowerPercent: 5,
+  });
+  const mailRule = "Mail appears (slow phone, first visit, 4x CPU)";
+  const passMail = judgeFirstPaint({
+    rule: mailRule,
+    thisSamples: [2000, 2000, 2000],
+    liveSamples: [2000, 2000, 2000],
+    maxSlowerPercent: 5,
+  });
+  const failMail = judgeFirstPaint({
+    rule: mailRule,
+    thisSamples: [2120, 2120, 2120],
+    liveSamples: [2000, 2000, 2000],
+    maxSlowerPercent: 5,
+  });
+  const invalidMail = judgeFirstPaint({
+    rule: mailRule,
+    thisSamples: [2000, null, 2000],
+    liveSamples: [2000, 2000, 2000],
+    maxSlowerPercent: 5,
+  });
+
+  assert.equal(needsSecondSet([passFp, passMail]), false);
+  assert.equal(needsSecondSet([failFp, passMail]), true);
+  assert.equal(needsSecondSet([passFp, failMail]), true);
+  assert.equal(needsSecondSet([failFp, failMail]), true);
+  assert.equal(needsSecondSet([invalidFp, failMail]), false);
+  assert.equal(needsSecondSet([failFp, invalidMail]), false);
+  assert.equal(needsSecondSet([invalidFp, passMail]), false);
+  assert.equal(needsSecondSet([passFp, invalidMail]), false);
+  assert.equal(needsSecondSet([]), false);
+});
+
+test("keepPassingVerdict locks in a set 1 pass and re-judges an over-limit rule on both sets", () => {
+  const mailRule = "Mail appears (slow phone, first visit, 4x CPU)";
+
+  // First paint passed set 1; noisy or invalid set 2 must not overturn it.
+  const fpSet1Pass = judgeFirstPaint({
+    thisSamples: [1000, 1020, 1030],
+    liveSamples: [1000, 1000, 1000],
+    maxSlowerPercent: 5,
+  });
+  const fpCombinedFail = judgeFirstPaint({
+    thisSamples: [1000, 1020, 1030, 1200, 1210, 1220],
+    liveSamples: [1000, 1000, 1000, 1000, 1000, 1000],
+    maxSlowerPercent: 5,
+  });
+  const fpCombinedInvalid = judgeFirstPaint({
+    thisSamples: [1000, 1020, 1030, null, 1010, 1020],
+    liveSamples: [1000, 1000, 1000, 1000, 1000, 1000],
+    maxSlowerPercent: 5,
+  });
+  assert.equal(fpSet1Pass.pass, true);
+  assert.equal(fpCombinedFail.pass, false);
+  assert.equal(fpCombinedInvalid.valid, false);
+  assert.equal(keepPassingVerdict(fpSet1Pass, fpCombinedFail), fpSet1Pass);
+  assert.equal(keepPassingVerdict(fpSet1Pass, fpCombinedInvalid), fpSet1Pass);
+
+  // Mail appears was over in set 1; it uses the verdict judged on all rounds of both sets.
+  const mailSet1Fail = judgeFirstPaint({
+    rule: mailRule,
+    thisSamples: [2120, 2140, 2160],
+    liveSamples: [2000, 2000, 2000],
+    maxSlowerPercent: 5,
+  });
+  const mailCombinedPass = judgeFirstPaint({
+    rule: mailRule,
+    thisSamples: [2120, 2140, 2160, 2010, 2020, 2030],
+    liveSamples: [2000, 2000, 2000, 2000, 2000, 2000],
+    maxSlowerPercent: 5,
+  });
+  const mailCombinedFail = judgeFirstPaint({
+    rule: mailRule,
+    thisSamples: [2120, 2140, 2160, 2150, 2160, 2170],
+    liveSamples: [2000, 2000, 2000, 2000, 2000, 2000],
+    maxSlowerPercent: 5,
+  });
+  assert.equal(mailSet1Fail.pass, false);
+  assert.equal(mailCombinedPass.pass, true);
+  assert.equal(mailCombinedFail.pass, false);
+  assert.equal(keepPassingVerdict(mailSet1Fail, mailCombinedPass), mailCombinedPass);
+  assert.equal(keepPassingVerdict(mailSet1Fail, mailCombinedFail), mailCombinedFail);
+
+  // Invalid set 1 verdict is never treated as a locked pass.
+  const invalidSet1 = judgeFirstPaint({
+    thisSamples: [1000, null, 1000],
+    liveSamples: [1000, 1000, 1000],
+    maxSlowerPercent: 5,
+  });
+  assert.equal(keepPassingVerdict(invalidSet1, fpCombinedFail), fpCombinedFail);
 });
 
 test("nextMessage takes the best median of up to 3 sets and enforces 50 ms limit", () => {
@@ -370,6 +514,12 @@ test("formatSummaryTable produces a readable Markdown table with PASS and FAIL",
       liveSamples: [1035, 1040, 1045],
       maxSlowerPercent: 5,
     }),
+    judgeFirstPaint({
+      rule: "Mail appears (slow phone, first visit, 4x CPU)",
+      thisSamples: [2040, 2045, 2050],
+      liveSamples: [2000, 2005, 2010],
+      maxSlowerPercent: 5,
+    }),
     judgeNextMessage({
       rule: "Next message in list (median, 4x CPU)",
       sets: [32],
@@ -382,6 +532,8 @@ test("formatSummaryTable produces a readable Markdown table with PASS and FAIL",
     }),
   ]);
   assert.match(table, /\| Rule \| Limit \| This version \| Live version \| Result \|/);
+  assert.match(table, /First paint \(slow phone, first visit\)/);
+  assert.match(table, /Mail appears \(slow phone, first visit, 4x CPU\)/);
   assert.match(table, /Next message in list \(median, 4x CPU\)/);
   assert.match(table, /Next message while reading \(median, 4x CPU\)/);
   assert.match(table, /\| PASS \|/);

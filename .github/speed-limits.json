@@ -2,5 +2,6 @@
   "mainBundleGzipKB": 125,
   "gmailBundleGzipKB": 40,
   "firstPaintMaxSlowerPercent": 5,
+  "mailAppearsMaxSlowerPercent": 5,
   "nextMessageMedianMs": 50
 }
