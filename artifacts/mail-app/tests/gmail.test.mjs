@@ -641,7 +641,7 @@ test("badly made mail reads as it would in a browser", () => {
     // Closing tags are often left out. What was hidden ends all the same.
     '<p style="display:none">Preview<p>Hello<p>there': "Hello\n\nthere",
     '<table><tr><td style="display:none">a<td>b<td>c<tr><td>d</table>e':
-      "b c\n\nd\n\ne",
+      "b c\nd\ne",
     "<ul><li>One<li>Two<ul><li>Three</ul><li>Four</ul>":
       "One\nTwo\nThree\nFour",
     "<ul><li><p>One</p></li><li></li></ul>Two": "One\n\nTwo",
@@ -701,6 +701,87 @@ test("badly made mail reads as it would in a browser", () => {
   };
   for (const [html, text] of Object.entries(cases))
     assert.equal(flat(readable(html)), text, html);
+});
+
+test("lines stand as close or as far apart as their sender made them", () => {
+  const cases = {
+    // A sign-off laid out as a table, as our own campaign mails have it.
+    '<ul><li>Last</li></ul><table style="margin:15px 0"><tr><td style="padding:0">Regards,</td></tr>\r\n<tr><td style="padding:0">Ana</td></tr><tr><td>Example</td></tr></table>':
+      "Last\n\nRegards,\nAna\nExample",
+    // Lines typed in Gmail, with and without an empty one between them.
+    "<div>Regards,</div><div>Ana</div>": "Regards,\nAna",
+    "<div>Hello,</div><div><br></div><div>Text</div>": "Hello,\n\nText",
+    "<div>One<br></div><div>Two</div>": "One\nTwo",
+    "One<br><br>Two": "One\n\nTwo",
+    "<p>One</p><p>Two</p>": "One\n\nTwo",
+    // Outlook says it for each paragraph, or once for all of them.
+    '<p style="margin:0">One</p><p style="margin:0">Two</p>': "One\nTwo",
+    '<p style="margin:0 0 10px">One</p><p style="margin:0">Two</p>':
+      "One\n\nTwo",
+    "<style>P {margin-top:0;margin-bottom:0;}</style><p>One</p><p>Two</p>":
+      "One\nTwo",
+    '<style><!-- p.MsoNormal, li.MsoNormal {margin:0in;} --></style><p class="MsoNormal">One</p><p class="MsoNormal">\u00a0</p><p class="MsoNormal">Two</p><p class="MsoNormal">Three</p>':
+      "One\n\nTwo\nThree",
+    "<style>.end p {margin:0}</style><p>One</p><p>Two</p>": "One\n\nTwo",
+    // Newsletters leave gaps with room inside boxes and rows without words.
+    '<div style="margin-bottom:16px">One</div><div>Two</div>': "One\n\nTwo",
+    '<table><tr><td style="padding:0 0 1em">One</td><td>1</td></tr><tr><td>Two</td></tr></table>':
+      "One 1\n\nTwo",
+    '<table><tr><td>One</td></tr><tr><td height="20"></td></tr><tr><td>Two</td></tr></table>':
+      "One\n\nTwo",
+  };
+  for (const [html, text] of Object.entries(cases))
+    assert.equal(textOf(readable(html)), text, html);
+});
+
+test("what a sender says about spacing is read as mail programs read it", () => {
+  const say = (html) => textOf(readable(html));
+  const two = "<p>One</p><p>Two</p>";
+  for (const [html, text] of [
+    ['<p style="margin:16px 0 !important">One</p><p style="margin:0">Two</p>', "One\n\nTwo"],
+    ['<div style="padding:16px 0 !important">One</div><div>Two</div>', "One\n\nTwo"],
+    // Rules for small screens only are not for everybody.
+    [`<style>@media (max-width:600px){ .x{color:red} p{margin:0} }</style>${two}`, "One\n\nTwo"],
+    [`<style>@media print{a{b:c}} p{margin:0}</style>${two}`, "One\nTwo"],
+    [`<style>@charset "UTF-8"; p { margin: 0; }</style>${two}`, "One\nTwo"],
+    [`<style>/* @tab Body Text */ p { margin: 0; }</style>${two}`, "One\nTwo"],
+    [`<style>/* { */ .x::before { content: "}{"; } p { margin: 0; }</style>${two}`, "One\nTwo"],
+    ["<table><tr><td>&nbsp;</td><td><div>One</div></td></tr><tr><td>&nbsp;</td><td><div>Two</div></td></tr></table>", "One\nTwo"],
+    ["<table><tr><td>One</td></tr><tr><td>&nbsp;</td></tr><tr><td>Two</td></tr></table>", "One\n\nTwo"],
+    // An icon or an empty cell beside the words is no empty row.
+    ['<table><tr><td height="40"><img src="i.png"></td><td>One</td></tr><tr><td height="40"><img src="i.png"></td><td>Two</td></tr></table>', "One\nTwo"],
+    ['<table><tr><td>One</td></tr><tr><td height="40"></td></tr><tr><td>Two</td></tr></table>', "One\n\nTwo"],
+    ["<table><tr><td><div>One</div></td><td>&nbsp;</td></tr><tr><td><div>Two</div></td><td>&nbsp;</td></tr></table>", "One\nTwo"],
+    ['<table><tr><td><p style="margin:0">One</p><p style="margin:0">&nbsp;</p><p style="margin:0">Two</p></td></tr></table>', "One\n\nTwo"],
+    ['<p style="margin:0">One</p><p style="margin:0">&nbsp;<span style="display:none"><br></span></p><p style="margin:0">Two</p>', "One\n\nTwo"],
+  ])
+    assert.equal(say(html), text, html);
+  // Quotes and backslashes without an end must not take long.
+  for (const odd of ['"\\', "'", "/*", "@{", '/*"'])
+    for (const size of [50_000, 50_001]) {
+      const from = performance.now();
+      say(`<style>${odd.repeat(size / odd.length)}\\</style><p>One</p>`);
+      assert(performance.now() - from < 500, odd);
+    }
+  const struck = (style) =>
+    JSON.stringify(readable(`<span style="${style}">x</span>`)).includes("struck");
+  assert(struck("text-decoration: none; text-decoration: line-through"));
+  assert(!struck("text-decoration: line-through; text-decoration: none"));
+});
+test("crossed-out words stay crossed out", () => {
+  assert.deepEqual(
+    readable(
+      'Now <b>750</b> <s>8,600</s> or <span style="text-decoration: line-through">900</span>',
+    ),
+    [
+      "Now ",
+      { text: "750", bold: true },
+      " ",
+      { text: "8,600", struck: true },
+      " or ",
+      { text: "900", struck: true },
+    ],
+  );
 });
 
 test("a link that names another site shows where it really leads", () => {

@@ -578,6 +578,7 @@ const isBreakOnly = (p: Styled) =>
   !p.href &&
   !p.bold &&
   !p.italic &&
+  !p.struck &&
   !p.heading &&
   !p.list &&
   /^\n+$/.test(p.text);
@@ -622,6 +623,8 @@ function trimEdgeBreaks(run: Piece[], lead: boolean, trail: boolean): Piece[] {
 }
 
 function renderSpan(piece: Styled, key: number): ReactNode {
+  if (piece.struck)
+    return <s key={key}>{renderSpan({ ...piece, struck: undefined }, 0)}</s>;
   if (piece.bold && piece.italic)
     return (
       <strong key={key}>
@@ -750,6 +753,27 @@ function renderFlow(pieces: Piece[], depth = 0): ReactNode[] {
     i = j;
   }
 
+  /**
+   * The gap between a list and what is next to it: as much as between two
+   * paragraphs, but little to its own heading or a list inside it.
+   */
+  function near(idx: number, step: 1 | -1) {
+    const next = segments[idx + step];
+    const inside =
+      next?.kind === "inline" &&
+      next.pieces.length === 1 &&
+      asStyled(next.pieces[0]).text === "\n" &&
+      segments[idx + 2 * step]?.kind === "list";
+    const titled =
+      step < 0 &&
+      (next?.kind === "heading" ||
+        (next?.kind === "inline" &&
+          next.pieces.every((p) => isBreakOnly(asStyled(p))) &&
+          segments[idx - 2]?.kind === "heading"));
+    if (step < 0) return inside ? "mt-1" : titled ? "mt-3" : "mt-[1lh]";
+    return inside ? "mb-1" : "mb-[1lh]";
+  }
+
   return segments.flatMap((seg, idx): ReactNode[] => {
     if (seg.kind === "quote") {
       return [
@@ -779,7 +803,7 @@ function renderFlow(pieces: Piece[], depth = 0): ReactNode[] {
         <Tag
           key={idx}
           start={start}
-          className={`my-3 space-y-1 pl-6 first:mt-0 ${Tag === "ul" ? "list-disc" : "list-decimal"}`}
+          className={`${near(idx, -1)} ${near(idx, 1)} space-y-1 pl-6 first:mt-0 ${Tag === "ul" ? "list-disc" : "list-decimal"}`}
         >
           {seg.items.map((item, k) => (
             <li key={k} className="whitespace-pre-wrap">
