@@ -199,8 +199,7 @@ export default defineConfig({
   server: {
     port,
     strictPort: true,
-    host: '0.0.0.0',
-    allowedHosts: true,
+    host: 'localhost',
     proxy: { '/api': api, '/.well-known': api },
     fs: {
       strict: true,
@@ -208,7 +207,6 @@ export default defineConfig({
   },
   preview: {
     port,
-    host: '0.0.0.0',
-    allowedHosts: true,
+    host: 'localhost',
   },
 });

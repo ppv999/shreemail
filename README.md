@@ -12,10 +12,11 @@ ShreeMail is a web inbox for the Gmail account you already have. One key for eac
 - **It shows at once.** Your change is on the screen before Gmail has answered, and is taken back if Gmail refuses.
 - **The next message is ready.** ShreeMail reads a little ahead, so opening one rarely means waiting.
 - **Ten seconds to change your mind.** Every message you send can be called back.
+- **Up to five Gmail accounts.** Each has a tab in the top bar, with its own drafts. One shortcut changes between them.
 
 ## Light and dark
 
-<img src="docs/images/light-dark.png" alt="The same inbox in light and in dark" width="100%">
+<img src="docs/images/light-dark.png" alt="The same inbox in light and in dark, with a tab for each of three Gmail accounts" width="100%">
 
 - **Quiet on purpose.** Compact rows, a proper reading typeface, no ads and no badges.
 - **Yours to set.** Light or dark, four accent colors, text size, spacing, and optional Custom Trays (filtered views of your Gmail inbox stored in your browser only).
@@ -33,13 +34,13 @@ ShreeMail is a web inbox for the Gmail account you already have. One key for eac
 
 ## Private
 
-Your mail travels between **your browser and Google**. The server keeps your account, when and how long you use the app, your AI and trial inbox settings, and an encrypted key to your Gmail. It does not keep your Gmail messages. Your browser keeps the top of your inbox list until you sign out, so it opens at once.
+Your mail travels between **your browser and Google**. The server keeps your account, when and how long you use the app, your AI settings, your trial inbox, the assistants you connect to it, and an encrypted key to each Gmail account you link. It does not keep your Gmail messages. Your browser keeps the top of your inbox list until you sign out, so it opens at once.
 
 | | Goes through the ShreeMail server | Stored there |
 |---|---|---|
 | Reading, searching, downloading attachments, sending | No | No |
 | What you use AI for | Yes, on its way to the provider you chose | No |
-| Your Gmail link and AI key | Yes | Yes, encrypted |
+| Your Gmail links and AI key | Yes | Yes, encrypted |
 
 Pictures in mail are not loaded, because they tell the sender that you opened it. [The privacy policy](https://shreemail.onrender.com/notices) says everything in full.
 
@@ -51,6 +52,7 @@ Pictures in mail are not loaded, because they tell the sender that you opened it
 | <kbd>Enter</kbd> <kbd>Esc</kbd> | Open, back (or return to Inbox from a tray) |
 | <kbd>[</kbd> <kbd>]</kbd> | Previous, next tray |
 | <kbd>0</kbd> / <kbd>1</kbd>–<kbd>5</kbd> | Inbox / tray 1–5 |
+| <kbd>Alt</kbd> <kbd>1</kbd>–<kbd>5</kbd> | Change between your Gmail accounts |
 | <kbd>E</kbd> | Archive |
 | <kbd>#</kbd> | Move to trash |
 | <kbd>U</kbd> | Mark read or unread |
@@ -64,7 +66,7 @@ Pictures in mail are not loaded, because they tell the sender that you opened it
 | <kbd>Ctrl</kbd> <kbd>Enter</kbd> | Send |
 | <kbd>Ctrl</kbd> <kbd>K</kbd> | All shortcuts, or commands while composing |
 
-On a Mac, use <kbd>⌘</kbd> instead of <kbd>Ctrl</kbd>. On a phone, swipe a message left to archive, swipe right to star, pull down to refresh, and use Back or the edge swipe to step back; see [On a phone](docs/phone.md).
+On a Mac, use <kbd>⌘</kbd> instead of <kbd>Ctrl</kbd>, and <kbd>Option</kbd> or <kbd>Control</kbd> with a number for your accounts. Browsers on Linux keep <kbd>Alt</kbd> with a number for their own tabs, so click there. On a phone, swipe a message left to archive, swipe right to star, pull down to refresh, and use Back or the edge swipe to step back; see [On a phone](docs/phone.md).
 
 ## Two inboxes
 
@@ -97,7 +99,7 @@ Open <http://localhost:3000/demo>. No account, no database, no keys. The server 
 1. **Database.** Create an empty PostgreSQL 16 database, for example with Docker:
 
    ```sh
-   docker run --name shreemail-db -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=shreemail -p 5432:5432 -d postgres:16
+   docker run --name shreemail-db -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=shreemail -p 127.0.0.1:5432:5432 -d postgres:16
    ```
 
 2. **Google.** Make a client as described in [Setting up Google](docs/gmail.md#setting-up-google), with the redirect address `http://localhost:3000/api/gmail/oauth/callback`.
@@ -123,7 +125,7 @@ Open <http://localhost:3000/demo>. No account, no database, no keys. The server 
 | Name | What it is |
 |---|---|
 | `PORT` | Where the server listens |
-| `MCP_PUBLIC_ORIGIN` | The one address people open, such as `https://mail.example.com`. Signing in from any other is refused |
+| `MCP_PUBLIC_ORIGIN` | The one address people open, such as `https://mail.example.com`. Signing in works only there |
 | `DATABASE_URL` | PostgreSQL connection |
 | `MAIL_VAULT_KEY` | 64 hexadecimal characters that seal Gmail links and AI keys. Keep it: with another one, everybody has to connect again |
 | `GMAIL_OAUTH_CLIENT_ID`, `GMAIL_OAUTH_CLIENT_SECRET` | The Google client |
@@ -132,9 +134,15 @@ Open <http://localhost:3000/demo>. No account, no database, no keys. The server 
 
 ### Put it online
 
-[`render.yaml`](render.yaml) describes the whole service for [Render](https://render.com): one web service and one small database, on paid plans. Fork this repository, set `MCP_PUBLIC_ORIGIN` in the file to your own address, and create a Blueprint from your fork. Render asks for the secrets.
+[`render.yaml`](render.yaml) describes the whole service for [Render](https://render.com): one web service and one small database, on paid plans.
 
-Until Google has verified your copy, people see a warning when they sign in, and at most 100 can link their Gmail.
+1. **Fork this repository**, and turn on Actions in your fork. Render publishes a version only after its checks pass.
+2. **Make the privacy policy yours.** [`notices.html`](artifacts/mail-app/src/pages/notices.html) names the address, contact and server location of shreemail.onrender.com. Put in your own before anybody else signs in to your copy.
+3. **Set your address** as `MCP_PUBLIC_ORIGIN` in `render.yaml`.
+4. **Create a Blueprint** on Render from the `main` branch of your fork. Render asks for the secrets.
+5. **Compare the address.** If Render gave you another one, correct `MCP_PUBLIC_ORIGIN` and the privacy policy, and push again. Then add `<your address>/api/gmail/oauth/callback` to your Google client.
+
+Until Google has verified your copy, people see a warning when they sign in, and at most 100 Google accounts can be linked. For yourself and people you know, that is enough.
 
 ## How it is built
 

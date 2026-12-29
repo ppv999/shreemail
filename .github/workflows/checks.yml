@@ -2,8 +2,10 @@ name: Checks
 
 on:
   push:
-    # The branch Render publishes from must be in this list.
+    # The branch Render publishes from must be in this list. This project
+    # publishes from render-migration, most copies from main.
     branches:
+      - main
       - render-migration
       - "check/**"
   pull_request:
