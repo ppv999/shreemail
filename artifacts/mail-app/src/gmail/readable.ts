@@ -4,6 +4,7 @@ export type Styled = {
   href?: string;
   bold?: true;
   italic?: true;
+  struck?: true;
   heading?: 1 | 2 | 3;
   list?: "ul" | "ol";
   item?: number;
@@ -29,6 +30,7 @@ function styled(text: string, style: Style): Piece {
   if (style.href) out.href = style.href;
   if (style.bold) out.bold = true;
   if (style.italic) out.italic = true;
+  if (style.struck) out.struck = true;
   if (style.heading) out.heading = style.heading;
   if (style.list) {
     out.list = style.list;
@@ -439,6 +441,7 @@ const headingOf = (tag: string): 0 | 1 | 2 | 3 =>
         : 0;
 const boldTags = new Set(["b", "strong"]);
 const italicTags = new Set(["i", "em"]);
+const struckTags = new Set(["s", "strike", "del"]);
 const boldWeights = new Set(["bold", "bolder", "600", "700", "800", "900"]);
 const normalWeights = new Set(["normal", "lighter", "100", "200", "300", "400"]);
 
@@ -458,6 +461,78 @@ const inTable = new Set("table caption thead tbody tfoot tr td th".split(" "));
 const unseen = new Set("noscript template xml".split(" "));
 const declaration =
   /(?:^|;)\s*(display|visibility|white-space|font-weight|font-style)\s*:\s*([\w-]+)/gi;
+const decoration = /(?:^|;)\s*text-decoration(?:-line)?\s*:([^;]*)/gi;
+/** Whether a style crosses words out. The last declaration counts. */
+const crossed = (style = "") =>
+  /\bline-through\b/i.test([...style.matchAll(decoration)].at(-1)?.[1] ?? "");
+const spacing =
+  /(?:^|;)\s*(margin|padding|height)(-top|-bottom)?\s*:\s*([^;]*)/gi;
+const units: Record<string, number> = {
+  em: 16,
+  rem: 16,
+  ex: 8,
+  pt: 1.33,
+  mm: 3.8,
+  cm: 38,
+  in: 96,
+  "%": 0,
+};
+/** Whether a length is enough to see as a gap between two lines. */
+function tall(length = "") {
+  const [, number, unit] =
+    /^\s*(-?[\d.]+)\s*([a-z%]*)/i.exec(length) ?? [];
+  return Number(number) * (units[unit?.toLowerCase()] ?? 1) >= 6;
+}
+/** Line breaks above and below something, and whether it has a height. */
+type Gaps = { above?: number; below?: number; high?: boolean };
+/** What a style asks for: 2 for a gap, 1 for none. Only what it says is set. */
+function gaps(style = ""): Gaps {
+  const room: Record<string, boolean> = {};
+  for (const [, name, side, said] of style.matchAll(spacing)) {
+    const kind = name.toLowerCase();
+    const is = said.split("!", 1)[0];
+    if (side) room[kind + side.toLowerCase()] = tall(is);
+    else {
+      const [top, , bottom = top] = is.trim().split(/\s+/, 3);
+      room[kind + "-top"] = tall(top);
+      room[kind + "-bottom"] = tall(bottom);
+    }
+  }
+  const out: Gaps = {};
+  for (const side of ["above", "below"] as const) {
+    const at = side === "above" ? "-top" : "-bottom";
+    if (room["padding" + at] || room["margin" + at]) out[side] = 2;
+    else if (room["margin" + at] === false) out[side] = 1;
+  }
+  if (room["height-top"]) out.high = true;
+  return out;
+}
+/** What a mail program says once about all its paragraphs. */
+const paragraphRule =
+  /(?:^|[,;}/]|<!--)\s*p(?:\.msonormal)?\s*(?:,[^{}]{0,200})?\{([^}]{0,600})\}/gi;
+/** Comments and quoted words in a style, which can hold any sign. */
+const aside =
+  /\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]?|[^"\\\n])*(?:"|\n|$)|'(?:\\[\s\S]?|[^'\\\n])*(?:'|\n|$)/g;
+/** The rules that always count, without those for some screens (`@media`). */
+function always(style: string) {
+  const css = style.replace(aside, " ");
+  let rules = "",
+    from = 0,
+    depth = 0,
+    skip = false;
+  for (const { 0: brace, index } of css.matchAll(/[{}]/g)) {
+    if (brace === "{") {
+      if (!depth++) {
+        const before = css.slice(from, index);
+        skip = before.lastIndexOf("@") > before.lastIndexOf(";");
+      }
+    } else if (depth && !--depth) {
+      if (!skip) rules += css.slice(from, index + 1);
+      from = index + 1;
+    }
+  }
+  return rules;
+}
 const single = new Set(
   "area base br col embed hr img input link meta param source track wbr".split(
     " ",
@@ -686,6 +761,14 @@ type Open = {
   listId?: number;
   ownBold?: boolean;
   ownItalic?: boolean;
+  struck: number;
+  ownStruck?: boolean;
+  /** How much had been said before it. */
+  start: number;
+  /** The line breaks that follow it. */
+  below?: number;
+  /** How much had been read before it, for one that is only there for its height. */
+  empty?: number;
   /** Where the innermost paragraph, list or the like around it stands. */
   block: number;
 };
@@ -694,6 +777,7 @@ type PartStyle = {
   link?: { href: string; targets: string[] };
   bold?: true;
   italic?: true;
+  struck?: true;
   heading?: 1 | 2 | 3;
   list?: "ul" | "ol";
   item?: number;
@@ -706,6 +790,7 @@ const samePartStyle = (a: PartStyle, b: PartStyle) =>
   a.link === b.link &&
   a.bold === b.bold &&
   a.italic === b.italic &&
+  a.struck === b.struck &&
   a.heading === b.heading &&
   a.list === b.list &&
   a.item === b.item &&
@@ -721,7 +806,7 @@ const samePartStyle = (a: PartStyle, b: PartStyle) =>
 export function readable(html: string): Body {
   const parts: Part[] = [{ text: "" }];
   const open: Open[] = [
-    { tag: "", from: 0, exact: false, bold: 0, italic: 0, heading: 0, quote: 0, block: 0 },
+    { tag: "", from: 0, start: 0, exact: false, bold: 0, italic: 0, struck: 0, heading: 0, quote: 0, block: 0 },
   ];
   const places = new Map<string, number[]>();
   let at = 0,
@@ -731,6 +816,16 @@ export function readable(html: string): Body {
   let breaks = 0,
     space = false,
     cut = false;
+  // A line with nothing but a hard space on it, which is how many leave a gap.
+  let blank = false;
+  let paragraph: Gaps = {};
+  /** Ends the line, with room for a gap after it when `count` is 2. */
+  function end(count: number) {
+    if (!count) return;
+    if (blank && breaks) breaks++;
+    blank = false;
+    breaks = Math.max(breaks, count);
+  }
   // Where the outermost hidden element stands in `open`, 0 for none.
   let veil = 0;
   // The last one shown after all, and how much may still be read twice for it.
@@ -744,7 +839,14 @@ export function readable(html: string): Body {
       text = text.replace(padding, "").replace(invisible, "$1");
     if (/^\s/.test(text)) space = true;
     let words = text.trim();
-    if (!words) return;
+    if (!words) {
+      // An empty cell beside a full one leaves no gap.
+      const beside =
+        open[place("tr")].start !== letters &&
+        open[place("td", "th")].start === letters;
+      if (text.includes("\u00A0") && !beside) blank = true;
+      return;
+    }
     words = words.replace(/\s+/g, " ");
     const room = most.letters - letters;
     cut = words.length > room;
@@ -754,6 +856,7 @@ export function readable(html: string): Body {
     if (cur.link) style.link = cur.link;
     if (cur.bold > 0) style.bold = true;
     if (cur.italic > 0) style.italic = true;
+    if (cur.struck > 0) style.struck = true;
     if (cur.heading) style.heading = cur.heading;
     if (cur.list) {
       style.list = cur.list;
@@ -804,6 +907,7 @@ export function readable(html: string): Body {
           }
           if (last.bold && style.bold) sep.bold = true;
           if (last.italic && style.italic) sep.italic = true;
+          if (last.struck && style.struck) sep.struck = true;
         }
         if (samePartStyle(last, sep)) {
           last.text += before;
@@ -834,6 +938,7 @@ export function readable(html: string): Body {
     last.text += words;
     letters += before.length + words.length;
     breaks = 0;
+    blank = false;
     space = /\s$/.test(text);
   }
   /** Says text of which the line breaks count. */
@@ -894,6 +999,9 @@ export function readable(html: string): Body {
       if (closed.ownItalic)
         for (let i = from; i < open.length; i++)
           open[i].italic = Math.max(0, open[i].italic - 1);
+      if (closed.ownStruck)
+        for (let i = from; i < open.length; i++)
+          open[i].struck = Math.max(0, open[i].struck - 1);
       closed.tag = "";
       places.get(tag)!.pop();
       return false;
@@ -904,9 +1012,22 @@ export function readable(html: string): Body {
       const last = leave();
       if (hidden) continue;
       if ((last.tag === "ul" || last.tag === "ol") && open.at(-1)?.list)
-        breaks = Math.max(breaks, 1);
-      else breaks += gap(last.tag);
-      if (last.tag === "td" || last.tag === "th") space = true;
+        end(1);
+      else if (last.tag === "td" || last.tag === "th") {
+        // The gap below a cell comes after its whole row.
+        const row = open[place("tr")];
+        if (row.tag === "tr") {
+          if (last.below === 2) row.below = 2;
+          // A hard space leaves a gap only when the whole row has no more.
+          if (
+            row.start === letters &&
+            (last.empty === letters || (blank && last.start === letters))
+          )
+            row.empty = letters;
+        }
+        if (last.start === letters) blank = false;
+        space = true;
+      } else end(last.empty === letters ? 2 : (last.below ?? gap(last.tag)));
       if (last.tag === "a") link = last.link;
     }
     if (veil === from) veil = 0;
@@ -919,6 +1040,9 @@ export function readable(html: string): Body {
         listBox: undefined,
         ownBold: false,
         ownItalic: false,
+        ownStruck: false,
+        below: undefined,
+        empty: undefined,
       });
     return false;
   }
@@ -957,6 +1081,7 @@ export function readable(html: string): Body {
     let href: string | undefined,
       alt: string | undefined,
       style: string | undefined,
+      height: string | undefined,
       startAttr: string | undefined;
     let hidden = unseen.has(tag);
     attribute.lastIndex = tagStart.lastIndex;
@@ -968,12 +1093,16 @@ export function readable(html: string): Body {
       if (name === "href") href ??= text;
       else if (name === "alt") alt ??= text;
       else if (name === "style") style ??= text;
+      else if (name === "height") height ??= text;
       else if (name === "start") startAttr ??= text;
       else if (name === "hidden") hidden = true;
     }
     pass(tagEnd, at);
     if (tag === "br") {
-      if (!veil) breaks++;
+      if (!veil) {
+        breaks++;
+        blank = false;
+      }
       continue;
     }
     if (found[1]) {
@@ -982,11 +1111,18 @@ export function readable(html: string): Body {
     }
     // In a drawing, a slash ends an element right away.
     if (html[at - 2] === "/" && place("svg", "math")) continue;
-    const end = endless.has(tag) ? undefined : raw.get(tag);
-    if (end) {
-      end.lastIndex = at;
-      const stop = end.exec(html);
-      if (stop) at = stop.index;
+    const last = endless.has(tag) ? undefined : raw.get(tag);
+    if (last) {
+      last.lastIndex = at;
+      const stop = last.exec(html);
+      if (stop) {
+        if (tag === "style")
+          for (const [, rule] of always(
+            html.slice(at, Math.min(stop.index, at + 50_000)),
+          ).matchAll(paragraphRule))
+            paragraph = { ...paragraph, ...gaps(rule) };
+        at = stop.index;
+      }
       else endless.add(tag);
       continue;
     }
@@ -1005,11 +1141,19 @@ export function readable(html: string): Body {
     hidden ||= styles.display === "none" || styles.visibility === "hidden";
     hidden &&= from > shown && again > 0;
     const parent = open.at(-1)!;
+    const usual = gap(tag);
+    // Lists, quotes and headings always stand apart here.
+    const cell = tag === "td" || tag === "th";
+    const room: Gaps = {
+      ...(tag === "p" && paragraph),
+      ...((tag === "p" || cell || usual === 1) && gaps(style)),
+    };
+    if (height && (cell || usual === 1) && tall(height)) room.high = true;
     if (!veil && !hidden) {
       // Nested list inside an item separates by one line, not a full paragraph gap.
-      if ((tag === "ul" || tag === "ol") && parent.list) breaks += 1;
-      else if (tag === "li" && breaks > 0) breaks = Math.max(breaks, 1);
-      else breaks += gap(tag);
+      if ((tag === "ul" || tag === "ol") && parent.list) end(1);
+      // Cells share a line, so only the first one can leave a gap above it.
+      else if (!cell || breaks) end(room.above ?? usual);
       if (tag === "img" && alt) recite(value(alt));
     }
     if (single.has(tag) || open.length >= most.depth) continue;
@@ -1029,6 +1173,7 @@ export function readable(html: string): Body {
       fontStyle === "normal" && !italicTags.has(tag)
         ? 0
         : parent.italic + (ownItalic ? 1 : 0);
+    const ownStruck = struckTags.has(tag) || crossed(style);
     const heading = headingOf(tag) || parent.heading;
     const quote =
       tag === "blockquote" ? Math.min(parent.quote + 1, 3) : parent.quote;
@@ -1072,6 +1217,7 @@ export function readable(html: string): Body {
     enter({
       tag,
       from,
+      start: letters,
       exact: spaces ? spaces.startsWith("pre") : parent.exact || tag === "pre",
       link: tag !== "a" ? parent.link : parseLink(target),
       bold,
@@ -1084,6 +1230,10 @@ export function readable(html: string): Body {
       listId,
       ownBold,
       ownItalic,
+      struck: parent.struck + (ownStruck ? 1 : 0),
+      ownStruck,
+      below: room.below,
+      empty: room.high ? letters : undefined,
       block: gap(tag) ? open.length : parent.block,
     });
   }
@@ -1124,6 +1274,7 @@ export function readable(html: string): Body {
             href: link.href,
             bold: p.bold,
             italic: p.italic,
+            struck: p.struck,
             heading: p.heading,
             list: p.list,
             item: p.item,
@@ -1136,6 +1287,7 @@ export function readable(html: string): Body {
       const style: Style = {
         bold: part.bold,
         italic: part.italic,
+        struck: part.struck,
         heading: part.heading,
         list: part.list,
         item: part.item,
