@@ -13,6 +13,7 @@
   },
   "private": true,
   "devDependencies": {
+    "playwright-core": "1.65.0",
     "prettier": "^3.10.1",
     "typescript": "~5.9.3"
   }

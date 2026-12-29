@@ -7,8 +7,10 @@ import { Help, RemindMe, Window } from "@/components/mail/overlays";
 import { SettingsWindow } from "@/components/mail/settings";
 import { Swipes } from "@/components/mail/swipe";
 import { SwipeHint } from "@/components/mail/thumb";
+import { setReading } from "@/hooks/use-reading";
 import { useSwipe } from "@/hooks/use-swipe";
 import { useBack } from "@/lib/back";
+import Demo from "@/pages/demo";
 import Welcome from "@/pages/welcome";
 
 let root, coarsePointer, wideScreen;
@@ -1052,4 +1054,61 @@ test("back.ts: closes message before tray, and tray before folder", async () => 
     window.dispatchEvent(new PopStateEvent("popstate"));
   });
   expect(closed).toEqual(["message", "tray", "folder"]);
+});
+
+test("Demo: narrow non-touch windows show sender on a two-line row in both densities without clipping", async () => {
+  coarsePointer = false;
+  const { hook } = memoryLocation({ path: "/demo" });
+  try {
+    for (const [density, desktopHeight] of [
+      ["Relaxed", "lg:h-[52px]"],
+      ["Compact", "lg:h-10"],
+    ]) {
+      act(() => setReading({ density }));
+      await act(async () =>
+        root.render(
+          <Router hook={hook}>
+            <Route path="/demo" component={Demo} />
+          </Router>,
+        ),
+      );
+      await tick();
+
+      const row = $('[data-testid="button-trial-1"]');
+      expect(row).not.toBeNull();
+      const rowClasses = row.className.split(/\s+/);
+      expect(rowClasses).toContain("max-lg:h-16");
+      expect(rowClasses).toContain("max-lg:content-center");
+      expect(rowClasses).toContain("max-lg:gap-y-0");
+      expect(rowClasses).toContain(desktopHeight);
+      expect(rowClasses).toContain("lg:grid-cols-[150px_minmax(0,1fr)_auto]");
+      // No unprefixed or md: height may compete with max-lg:h-16 below lg.
+      for (const bad of [
+        "h-9",
+        "h-10",
+        "h-11",
+        "md:h-10",
+        "md:h-[52px]",
+        "pointer-coarse:max-lg:h-16",
+      ]) {
+        expect(rowClasses).not.toContain(bad);
+      }
+
+      const [sender, subject] = row.querySelectorAll("span");
+      expect(sender.textContent).toBe("Ines Marchetti");
+      expect(sender.className.split(/\s+/)).not.toContain("hidden");
+      const subjectClasses = subject.className.split(/\s+/);
+      expect(subjectClasses).toContain("max-lg:order-last");
+      expect(subjectClasses).toContain("max-lg:col-span-2");
+      expect(subjectClasses).not.toContain("pointer-coarse:max-lg:order-last");
+
+      const listClasses = row.closest("ul").parentElement.className.split(/\s+/);
+      expect(listClasses).toContain("max-lg:min-h-80");
+      expect(listClasses).toContain("lg:min-h-[260px]");
+      expect(listClasses).not.toContain("md:min-h-[260px]");
+      expect(listClasses).not.toContain("pointer-coarse:max-lg:min-h-80");
+    }
+  } finally {
+    act(() => setReading({ density: "Relaxed" }));
+  }
 });

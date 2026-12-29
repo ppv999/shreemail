@@ -23,7 +23,8 @@ projects:
               grep -qE "Changes applied|No changes detected" /tmp/drizzle-push.log
             startCommand: NODE_ENV=production node --enable-source-maps artifacts/api-server/dist/index.mjs
             healthCheckPath: /api/healthz
-            autoDeployTrigger: commit
+            # Deploy only after the GitHub checks on this commit pass.
+            autoDeployTrigger: checksPass
             envVars:
               - key: NODE_VERSION
                 value: 24.13.0

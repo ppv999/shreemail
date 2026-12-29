@@ -1,0 +1,160 @@
+name: Checks
+
+on:
+  push:
+    # The branch Render publishes from must be in this list.
+    branches:
+      - render-migration
+      - "check/**"
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: tests
+    # Skip PRs only when pushes to that head branch already run in this repo.
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name != github.repository ||
+      (github.head_ref != 'render-migration' && !startsWith(github.head_ref, 'check/'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: shreemail
+          POSTGRES_PASSWORD: testpassword
+          POSTGRES_DB: shreemail_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U shreemail -d shreemail_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24.13.0"
+
+      - name: Enable pnpm
+        run: corepack enable && corepack prepare pnpm@10.34.7 --activate
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24.13.0"
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm run typecheck
+
+      - name: Build
+        run: BASE_PATH=/ PORT=8080 pnpm run build
+
+      - name: Mail app navigation tests
+        run: pnpm --filter @workspace/mail-app run test:navigation
+
+      - name: Mail app unit tests
+        working-directory: artifacts/mail-app
+        run: |
+          node --test tests/gmail.test.mjs
+          node --test tests/tray-rule.test.mjs
+
+      - name: Speed judging unit tests
+        run: node --test scripts/speed/judge.test.mjs
+
+      - name: Push database schema
+        env:
+          DATABASE_URL: postgresql://shreemail:testpassword@127.0.0.1:5432/shreemail_test
+        run: pnpm --filter @workspace/db run push-force </dev/null
+
+      - name: Server tests
+        working-directory: artifacts/api-server
+        env:
+          DATABASE_URL: postgresql://shreemail:testpassword@127.0.0.1:5432/shreemail_test
+        run: |
+          export MAIL_VAULT_KEY="$(node -e 'console.log(require("node:crypto").randomBytes(32).toString("hex"))')"
+          node tests/sign-in.mjs
+          node tests/gmail.mjs
+          node tests/trial.mjs
+          node tests/personal.mjs
+          node tests/mcp.mjs
+          node tests/service.mjs
+
+      - name: Check bundle sizes
+        run: node scripts/speed/check-sizes.mjs
+
+  speed:
+    name: speed
+    # Skip PRs only when pushes to that head branch already run in this repo.
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name != github.repository ||
+      (github.head_ref != 'render-migration' && !startsWith(github.head_ref, 'check/'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: shreemail
+          POSTGRES_PASSWORD: testpassword
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U shreemail -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: this
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          path: live
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24.13.0"
+
+      - name: Enable pnpm
+        run: corepack enable && corepack prepare pnpm@10.34.7 --activate
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24.13.0"
+          cache: pnpm
+          cache-dependency-path: this/pnpm-lock.yaml
+
+      - name: Install and build this version
+        working-directory: this
+        run: |
+          pnpm install --frozen-lockfile
+          BASE_PATH=/ PORT=8080 pnpm run build
+
+      - name: Install and build live version
+        working-directory: live
+        run: |
+          pnpm install --frozen-lockfile
+          BASE_PATH=/ PORT=8080 pnpm run build
+
+      - name: Measure speed
+        env:
+          DATABASE_URL: postgresql://shreemail:testpassword@127.0.0.1:5432/postgres
+        run: node this/scripts/speed/measure.mjs --this this --live live
