@@ -3667,3 +3667,24 @@ test("search shows what is here from the first letter, and Gmail's answer once t
   type("#gmail-search", "");
   expect(rows()).toEqual(["new", "m0", "m1", "m2"]);
 });
+
+test("the list of shortcuts is the same in the inbox and while writing", async () => {
+  // The menu keeps the chosen command in view, which this stand-in cannot.
+  Element.prototype.scrollIntoView ??= () => {};
+  await open({ count: 1 });
+  key("k", { ctrlKey: true });
+  await tick();
+  const list = $('[role="dialog"]').textContent;
+  expect(list).toContain("A · Reply all");
+  key("Escape", { on: document.activeElement });
+  key("c");
+  await tick();
+  key("k", { ctrlKey: true, on: $("form textarea") });
+  await tick();
+  const all = [...document.querySelectorAll("[cmdk-item]")].find((item) =>
+    item.textContent.startsWith("All keyboard shortcuts"),
+  );
+  await click(all);
+  await tick();
+  expect($('[role="dialog"]').textContent).toBe(list);
+});

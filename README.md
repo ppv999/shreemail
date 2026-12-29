@@ -161,6 +161,6 @@ ShreeMail is named after Shree, a Labrador. The dog in the pictures was generate
 
 ## License
 
-The code is under the [MIT license](LICENSE). The fonts Archivo, Newsreader and Google Sans are under the SIL Open Font License, included in `artifacts/mail-app/public/fonts`.
+The code is under the [MIT license](LICENSE). The name ShreeMail, its logo and the pictures of the dog are not covered by it. Keep them in a copy you run for yourself or use to contribute here, and replace them in anything else you publish. The fonts Archivo, Newsreader and Google Sans are under the SIL Open Font License, included in `artifacts/mail-app/public/fonts`.
 
 ShreeMail is an independent project. It is not made or endorsed by Google. Gmail is a trademark of Google LLC.

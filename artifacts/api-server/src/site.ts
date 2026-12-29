@@ -72,6 +72,9 @@ export const files = html
 /** The file Google Search Console asks for, to see whose address this is. */
 const proof = process.env.GOOGLE_SITE_VERIFICATION?.trim();
 
+/** Pages for everybody. Search engines leave out the others. */
+const open = /^\/(demo|sign-in)?\/?$/;
+
 /** Every other address is a page of the app. */
 export const pages: RequestHandler = (req, res) => {
   res.set("Cache-Control", "no-cache");
@@ -93,5 +96,6 @@ export const pages: RequestHandler = (req, res) => {
     res.status(404).type("text").send("Not found");
     return;
   }
+  if (!open.test(req.path)) res.set("X-Robots-Tag", "noindex");
   res.set(page).type("html").send(html);
 };

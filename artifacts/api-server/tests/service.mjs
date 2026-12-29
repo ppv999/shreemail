@@ -56,6 +56,12 @@ try {
     assert.match(page.seen("content-security-policy"), /object-src 'none'/);
     assert.equal(page.seen("x-frame-options"), "DENY");
   }
+  // Search engines list the pages for everybody, and nobody's inbox.
+  for (const path of ["/", "/demo", "/sign-in"])
+    assert.equal((await get(path)).seen("x-robots-tag"), "", path);
+  for (const path of ["/gmail", "/inbox", "/account", "/admin", "/nothing"])
+    assert.equal((await get(path)).seen("x-robots-tag"), "noindex", path);
+  assert.doesNotMatch(page.body, /name="robots"/);
   // Built files are kept for good. An error in their place is not kept at all.
   const [script] = page.body.match(/\/assets\/[^"]+\.js/);
   const built = await get(script);
