@@ -7,6 +7,7 @@ import { Provider as TooltipProvider } from "@radix-ui/react-tooltip";
 import { inboxPrefetch } from "@/hooks/use-mailbox";
 import { useTimeSpent } from "@/hooks/use-time-spent";
 import "@/lib/back";
+import { keepApp } from "@/lib/keep-app";
 import { remember, remembered } from "@/lib/linked";
 import { part } from "@/lib/part";
 import { useOver, usePerson } from "@/lib/session";
@@ -134,6 +135,7 @@ function Routes() {
   const person = usePerson();
   const over = useOver();
   useTimeSpent(over ? undefined : person);
+  useEffect(() => (person ? keepApp() : undefined), [person]);
   return (
     // The page takes what the bar below it leaves, so it is never covered.
     <div className="flex h-dvh flex-col">

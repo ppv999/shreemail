@@ -56,13 +56,15 @@ export const files = html
         void res.set(
           name.endsWith(".html")
             ? page
-            : {
-                "Cache-Control": name.startsWith(
-                  path.join(root, "assets") + path.sep,
-                )
-                  ? "public, max-age=31536000, immutable"
-                  : "public, max-age=3600",
-              },
+            : name === path.join(root, "sw.js")
+              ? { "Cache-Control": "no-cache" }
+              : {
+                  "Cache-Control": name.startsWith(
+                    path.join(root, "assets") + path.sep,
+                  )
+                    ? "public, max-age=31536000, immutable"
+                    : "public, max-age=3600",
+                },
         ),
     })
   : Router();
