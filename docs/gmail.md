@@ -13,6 +13,7 @@ People sign in with Google, and the same trip links their Gmail. There is no pas
 | Server memory | The current hour-long key, so several tabs share it |
 | Browser memory | The hour-long key, the messages already read and AI's answers. Gone when the tab closes |
 | Browser storage, `shreemail.gmail` | The person's ID and `readonly`, `modify` or `none`, so the app opens on the right screen |
+| Browser storage, `shreemail.inbox` | The top of the inbox list (up to 50 rows, headers and preview only) with the owner, the address, the time and where Gmail's history stood. `src/lib/kept.ts` writes it when the page is hidden and removes it at sign-out, unlinking, another person, damage or after seven days. The list shows it at once, then asks Gmail only for what changed |
 | Browser storage, `shreemail.trays:<address>` | Custom Trays for that Gmail account (names, rules, order, which are displayed, and whether to show the tray icon). Stays in that browser only and is never sent to ShreeMail's server |
 | Cookies | `__Host-session` (HttpOnly) proves who is signed in. `__Host-person` only tells the page whose screen to draw. `__Host-google` (HttpOnly) holds the trip to Google, sealed, for ten minutes. Browsers let no other site set a cookie with this prefix. It is left out only where `MCP_PUBLIC_ORIGIN` is an `http://localhost` address, as on your own computer |
 

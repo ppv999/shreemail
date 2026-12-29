@@ -39,10 +39,11 @@
         agree.
       </li>
       <li>
-        Your browser reads your Gmail messages straight from Google. ShreeMail
-        never stores them. A message passes through its server only when you use
-        AI on it or on your answer to it. It then goes on to OpenAI or
-        Anthropic, whichever you chose.
+        Your browser reads your Gmail messages straight from Google. ShreeMail’s
+        server never stores them. Your browser keeps the top of your inbox list
+        until you sign out, so that it opens at once. A message passes through
+        ShreeMail’s server only when you use AI on it or on your answer to it.
+        It then goes on to OpenAI or Anthropic, whichever you chose.
       </li>
       <li>
         ShreeMail stores your name, your email address, an encrypted key to your
@@ -196,12 +197,12 @@
       hour. The server and your browser hold them in memory only.
     </p>
     <p>
-      ShreeMail never stores your Gmail messages, drafts, subjects, senders,
-      recipients or attachments, your Gmail searches or what you write in the
-      Gmail inbox. Drafts you save in the Gmail inbox are kept in Gmail itself,
-      not by ShreeMail. Your browser exchanges all of that with Google directly,
-      including attachment downloads when you click them, and holds open
-      messages in the memory of the tab until you close it. Attachments are
+      ShreeMail’s server never stores your Gmail messages, drafts, subjects,
+      senders, recipients or attachments, your Gmail searches or what you write
+      in the Gmail inbox. Drafts you save in the Gmail inbox are kept in Gmail
+      itself, not by ShreeMail. Your browser exchanges all of that with Google
+      directly, including attachment downloads when you click them, and holds
+      open messages in the memory of the tab until you close it. Attachments are
       never sent to ShreeMail’s server and never stored by ShreeMail. The one
       exception for message text is AI: the texts named under
       <a href="#ai">AI with your own key</a> and the answers pass through
@@ -274,7 +275,7 @@
         for your Gmail address, and a few entries without personal data stay in
         that browser until you clear its data. Other browsers you used can still
         hold your account ID, VIP contacts and Custom Trays too, until you clear
-        theirs.
+        theirs, and the inbox list until ShreeMail is next open there.
       </li>
       <li>
         <strong>Gmail link:</strong> to end only this, choose
@@ -293,10 +294,12 @@
       </li>
       <li>
         <strong>Signing out:</strong> ends your session on this browser or on
-        all of them. A session also ends by itself about 30 days after your last
-        visit. Your account and the Gmail link stay, so that you find your mail
-        when you sign in again. A Gmail page that is still open in another
-        browser can go on for up to an hour.
+        all of them. It also deletes the inbox list kept in this browser.
+        Another browser deletes its own the next time ShreeMail is open there. A
+        session also ends by itself about 30 days after your last visit. Your
+        account and the Gmail link stay, so that you find your mail when you
+        sign in again. A Gmail page that is still open in another browser can go
+        on for up to an hour.
       </li>
       <li>
         <strong>At Google:</strong> you can also remove ShreeMail in your
@@ -496,6 +499,16 @@
         <code>shreemail.gmail</code> and
         <code>shreemail.gmail.permission</code>: your account ID, whether Gmail
         is linked and which access level you chose.
+      </li>
+      <li>
+        <code>shreemail.inbox</code>: the top of your Gmail inbox list as you
+        last saw it, up to 50 messages, so that it opens at once next time. It
+        holds what the list and an answer need: senders, recipients, subjects,
+        the short preview, dates, labels and message IDs, with your Gmail
+        address and account ID. It never holds whole messages, attachments or
+        keys. It stays in this browser and is never sent to ShreeMail’s server.
+        It is deleted when you sign out, disconnect Gmail or delete your
+        account, and is not used after seven days: the next visit deletes it.
       </li>
       <li>
         <code>shreemail.trays:&lt;address&gt;</code>: your Custom Trays

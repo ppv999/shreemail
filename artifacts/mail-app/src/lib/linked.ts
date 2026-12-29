@@ -1,4 +1,5 @@
 import type { GmailState } from "@workspace/api-client-react";
+import { dropInbox } from "./kept";
 
 // What this device last knew, so the app opens on the right screen at once.
 // It names the account and the access, never the mailbox or a key.
@@ -15,7 +16,9 @@ export function remembered(owner: string): Linked | undefined {
   }
   return;
 }
+/** Also forgets the list kept of that mailbox. */
 export function forget() {
+  dropInbox();
   try {
     localStorage.removeItem(place);
   } catch {
@@ -23,6 +26,7 @@ export function forget() {
   }
 }
 export function remember(owner: string, { linked, access }: GmailState) {
+  if (!linked) dropInbox();
   try {
     localStorage.setItem(
       place,

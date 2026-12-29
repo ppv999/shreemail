@@ -62,8 +62,8 @@ export default function SignIn() {
           </div>
           <footer className="mx-auto w-full max-w-[390px] border-t pt-4 text-[13px] leading-5 text-muted-foreground">
             <p>
-              Your messages go straight from Gmail to this browser. ShreeMail
-              doesn’t store them.
+              Your messages go straight from Gmail to this browser. ShreeMail’s
+              server doesn’t store them.
             </p>
             <div className="mt-2 flex flex-wrap justify-between gap-x-4 font-medium text-foreground">
               <Link

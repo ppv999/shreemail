@@ -7,16 +7,22 @@ import {
   type GmailState,
 } from "@workspace/api-client-react";
 import { GmailAI } from "@/gmail/ai";
-import { gmailClient, type Access, type Gmail } from "@/gmail/client";
+import {
+  gmailClient,
+  type Access,
+  type Gmail,
+  type Kept,
+} from "@/gmail/client";
 import GmailInbox from "@/gmail/inbox";
 import { explain, linkKeys } from "@/gmail/link";
 import { Mark } from "@/components/mail/bits";
 import { Photo } from "@/components/photo";
 import { Shell } from "@/components/shell";
 import { useTheme } from "@/hooks/use-theme";
+import { dropInbox, keepInbox, keptInbox } from "@/lib/kept";
 import { forget, remember, remembered } from "@/lib/linked";
 import { takeProblem } from "@/lib/problem";
-import { leave } from "@/lib/session";
+import { isHere, leave } from "@/lib/session";
 import { useStable } from "@/lib/stable";
 import { isHeld } from "@/lib/unsent";
 
@@ -38,6 +44,17 @@ export default function GmailPage({
   const [busy, setBusy] = useState(false);
   const running = useRef<Gmail>(undefined);
   const alive = useRef(true);
+  // Whose mail is on screen, also before the server has said so.
+  const [address, setAddress] = useState("");
+  const shown = useRef(address);
+  // Another mailbox starts with a screen of its own.
+  const [turn, setTurn] = useState(0);
+  // Whether its list may be kept: not once the link has ended.
+  const keeps = useRef(false);
+  function show(next = "") {
+    shown.current = next;
+    setAddress(next);
+  }
 
   function stop() {
     running.current?.close();
@@ -45,12 +62,21 @@ export default function GmailPage({
     setApi(undefined);
     setEnded(false);
   }
-  function begin(link: Promise<GmailState>, access: Access) {
+  function begin(link: Promise<GmailState>, access: Access, kept?: Kept) {
     running.current?.close();
-    const next = gmailClient(linkKeys(link, learn), access, () => {
-      if (running.current === next) setEnded(true);
-    });
+    const next = gmailClient(
+      linkKeys(link, learn),
+      access,
+      () => {
+        if (running.current !== next) return;
+        setEnded(true);
+        keeps.current = false;
+        dropInbox();
+      },
+      kept,
+    );
     running.current = next;
+    keeps.current = true;
     setEnded(false);
     setApi(next);
   }
@@ -61,7 +87,20 @@ export default function GmailPage({
     setState(found);
     const access = found.access ?? "readonly";
     if (found.linked) {
-      if (running.current?.access !== access)
+      // The list kept here may be of a mailbox linked before this one.
+      const other = !!shown.current && shown.current !== found.address;
+      if (other) {
+        dropInbox();
+        // Something written in that mailbox must not go out from this one.
+        if (isHeld()) {
+          running.current?.close();
+          setEnded(true);
+          return;
+        }
+        setTurn((now) => now + 1);
+      }
+      show(found.address);
+      if (other || running.current?.access !== access)
         begin(Promise.resolve(found), access);
     }
     // Whatever is written stays on screen, to be copied.
@@ -83,15 +122,36 @@ export default function GmailPage({
     if (!last || last === "none" || problem) void check();
     // Linked last time: open the mailbox now and hear the details later.
     // The list explains a server that does not answer.
-    else begin(getGmail(), last);
+    else {
+      const kept = keptInbox(owner);
+      show(kept?.address);
+      begin(getGmail(), last, kept);
+    }
     // Google's page keeps this one waiting in memory. Coming back frees it.
     const back = (e: PageTransitionEvent) => {
       if (e.persisted) setBusy(false);
     };
     window.addEventListener("pageshow", back);
+    // The last moment a browser promises before a page may be gone.
+    const keep = () => {
+      if (!document.hidden || !shown.current || !keeps.current) return;
+      const linked = remembered(owner);
+      if (!isHere(owner) || !linked || linked === "none") return;
+      const inbox = running.current?.keep();
+      if (inbox) keepInbox(owner, shown.current, inbox);
+    };
+    document.addEventListener("visibilitychange", keep);
+    // Another tab unlinked this mailbox, perhaps to link another one.
+    const unlinked = () => {
+      const linked = remembered(owner);
+      if (!linked || linked === "none") keeps.current = false;
+    };
+    window.addEventListener("storage", unlinked);
     return () => {
       alive.current = false;
       window.removeEventListener("pageshow", back);
+      document.removeEventListener("visibilitychange", keep);
+      window.removeEventListener("storage", unlinked);
       running.current?.close();
       running.current = undefined;
     };
@@ -117,10 +177,11 @@ export default function GmailPage({
     return (
       <GmailAI owner={owner} active={active && !ended}>
         <GmailInbox
+          key={turn}
           api={api}
           active={active}
           expired={ended}
-          address={state?.address ?? ""}
+          address={address}
           close={() => {
             stop();
             void check();
@@ -290,8 +351,9 @@ function Setup({
           <ShieldCheck className="shrink-0" size={18} />
           ShreeMail keeps an encrypted key to your mailbox until you disconnect.
           Your messages go straight from Gmail to this browser. They aren’t
-          stored by ShreeMail or copied to the trial inbox, and go to AI only
-          when you ask for it.
+          stored on ShreeMail’s server or copied to the trial inbox, and go to
+          AI only when you ask for it. This browser keeps the top of your inbox
+          list until you sign out, so it opens at once.
         </p>
       </div>
     </main>

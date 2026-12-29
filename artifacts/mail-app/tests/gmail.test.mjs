@@ -1608,3 +1608,97 @@ test("getDraft normalizes complete To/Cc entries to bare addresses, keeps unfini
   assert.equal(reloaded.to, "alice@example.com, asha@example.com");
   assert.equal(reloaded.cc, 'dev@example.com, "Unfinished, Name"');
 });
+
+/** Reads the inbox once, and gives what the browser would keep of it. */
+async function keptFrom(api) {
+  assert.equal(api.keep(), undefined);
+  await api.list("in:inbox");
+  return JSON.parse(JSON.stringify(api.keep()));
+}
+const headersAsked = (gmail) =>
+  gmail.asked.filter((r) => /^messages\/[^/]+$/.test(r.path)).length;
+
+test("a kept inbox is there at once, and only what changed is asked for", async (t) => {
+  const { gmail, api } = mailbox(t, { count: 20 });
+  const kept = await keptFrom(api);
+  assert.equal(kept.rows.length, 20);
+  gmail.relabel("m1", ["STARRED"], ["UNREAD"]);
+  gmail.relabel("m2", [], ["INBOX"]);
+  gmail.add({ id: "new", date: 9999 });
+  gmail.asked.length = 0;
+  const next = gmailClient("good", "modify", () => {}, kept);
+  const before = next.recall("in:inbox");
+  assert.equal(before.unsure, true);
+  assert.deepEqual(ids(before.rows), ids(kept.rows));
+  assert.equal(next.keep(), undefined);
+  assert.equal(gmail.asked.length, 0);
+  const { rows } = await next.list("in:inbox");
+  assert.deepEqual(ids(rows).slice(0, 4), ["new", "m0", "m1", "m3"]);
+  assert.deepEqual(rows[2].labels.sort(), ["INBOX", "STARRED"]);
+  assert.equal(headersAsked(gmail), 1);
+  assert.equal(next.recall("in:inbox").unsure, false);
+  assert.equal(next.keep().rows.length, 20);
+});
+test("a list kept too long for Gmail to say what changed is read anew", async (t) => {
+  const { gmail, api } = mailbox(t, { count: 5 });
+  const kept = await keptFrom(api);
+  gmail.relabel("m1", ["STARRED"], ["UNREAD"]);
+  gmail.forget();
+  gmail.relabel("m0", ["STARRED"], []);
+  gmail.forget();
+  const next = gmailClient("good", "modify", () => {}, kept);
+  const { rows } = await next.list("in:inbox");
+  assert.deepEqual(rows[0].labels.sort(), ["INBOX", "STARRED", "UNREAD"]);
+  assert.deepEqual(rows[1].labels.sort(), ["INBOX", "STARRED"]);
+  // From here on changes are followed as always.
+  gmail.relabel("m2", [], ["UNREAD"]);
+  assert.equal(await next.sync(), true);
+  assert.deepEqual(next.current(rows[2]).labels, ["INBOX"]);
+});
+test("while Gmail does not answer the kept list stays unsure, and the next try catches up", async (t) => {
+  const { gmail, api } = mailbox(t, { count: 3 });
+  const kept = await keptFrom(api);
+  gmail.relabel("m0", ["STARRED"], []);
+  const next = gmailClient("good", "modify", () => {}, kept);
+  gmail.refuse = () => 400;
+  await assert.rejects(next.list("in:inbox"));
+  assert.equal(next.recall("in:inbox").unsure, true);
+  gmail.refuse = () => undefined;
+  const { rows } = await next.list("in:inbox");
+  assert.ok(rows[0].labels.includes("STARRED"));
+});
+test("a message whose change is still on its way is not kept", async (t) => {
+  const { gmail, api } = mailbox(t, { count: 3 });
+  await api.list("in:inbox");
+  let answer;
+  gmail.refuse = ({ method }) =>
+    method === "POST" ? new Promise((done) => (answer = done)) : undefined;
+  const change = api.labels("m1", ["STARRED"], []);
+  await settle();
+  assert.deepEqual(ids(api.keep().rows), ["m0", "m2"]);
+  answer(undefined);
+  await change;
+  assert.deepEqual(ids(api.keep().rows), ["m0", "m1", "m2"]);
+});
+test("a first load cut short keeps the inbox marked as last time's", async (t) => {
+  const { gmail, api } = mailbox(t, { count: 3 });
+  const kept = await keptFrom(api);
+  gmail.add({ id: "new", date: 9999 });
+  const next = gmailClient("good", "modify", () => {}, kept);
+  await next.list("is:starred");
+  assert.equal(next.recall("in:inbox").unsure, true);
+  assert.equal(next.keep(), undefined);
+  await next.list("in:inbox");
+  assert.equal(next.recall("in:inbox").unsure, false);
+  assert.deepEqual(ids(next.keep().rows), ["new", "m0", "m1", "m2"]);
+});
+test("a message deleted for good since the last visit is known no more", async (t) => {
+  const { gmail, api } = mailbox(t, { count: 3 });
+  const kept = await keptFrom(api);
+  const [draft] = [gmail.addDraft({ id: "gone", draftId: "gone-d" })];
+  kept.rows.push({ ...kept.rows[0], id: draft.id });
+  const next = gmailClient("good", "modify", () => {}, kept);
+  await next.deleteDraft("gone-d");
+  await next.sync();
+  assert.ok(!ids(next.knownMatching(() => true)).includes("gone"));
+});
