@@ -1,5 +1,6 @@
 import { memo, useEffect, useState, useRef } from "react";
-import type { Gmail, Message } from "./client";
+import type { Gmail } from "./client";
+import type { Message } from "./message";
 import { sender } from "./people";
 import { listTime } from "@/lib/mail";
 export const GmailActivity = memo(function GmailActivity({

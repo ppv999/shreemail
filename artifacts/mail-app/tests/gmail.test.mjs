@@ -1,15 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
+import { gmailClient, LinkEnded, price } from "../src/gmail/client.ts";
 import {
   cleanFilename,
-  gmailClient,
-  LinkEnded,
   normalizeDraftRecipients,
   outgoing,
-  price,
   reportedOpen,
-} from "../src/gmail/client.ts";
+} from "../src/gmail/message.ts";
 import { answerTo, replyAllTo, senderAddress, who } from "../src/gmail/people.ts";
 import {
   blocks,

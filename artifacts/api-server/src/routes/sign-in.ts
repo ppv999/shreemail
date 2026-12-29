@@ -12,7 +12,7 @@ import {
 } from "../lib/google";
 import { logger } from "../lib/logger";
 import { signedIn, signIn } from "../lib/people";
-import { MailError } from "../lib/provider";
+import { MailError } from "../lib/mail-error";
 
 /** Holds the trip in the person's browser until Google sends them back. */
 export const hold = (res: Response, held: string) =>

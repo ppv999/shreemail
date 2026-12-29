@@ -1,7 +1,7 @@
 import { db, savedDrafts as d, emailsTable as mail } from "@workspace/db";
 import { and, eq, desc, sql } from "drizzle-orm";
 import { SaveDraftBody, DiscardDraftBody } from "@workspace/api-zod";
-import { MailError } from "./provider";
+import { MailError } from "./mail-error";
 export function draftFilter(
   owner: string,
   ref: ReturnType<typeof DiscardDraftBody.parse>,

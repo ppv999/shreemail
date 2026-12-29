@@ -4,7 +4,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Provider as TooltipProvider } from "@radix-ui/react-tooltip";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import MailPage from "@/pages/mail";
+import { snippets } from "@/components/mail/writing-commands";
 import { isHeld } from "@/lib/unsent";
+import { reading } from "../../api-server/src/mcp/reading.ts";
+import { builtIn } from "../../api-server/src/mcp/snippets.ts";
 
 // Fixture starts after list sync. Exercise the real key handler, list window,
 // React Query, generated HTTP client, reader and read-state effect together.
@@ -1253,4 +1256,40 @@ test("connected assistants shows exact trial send, countdown, cancellation and r
     ["cancel", "request"],
     ["revoke", "grant"],
   ]);
+});
+
+test("how a person reads is sent in a form the server accepts", async () => {
+  const fallback = global.fetch;
+  const state = {
+    url: "https://shreemail.example/api/mcp",
+    preview: true,
+    grants: [],
+    requests: [],
+    events: [],
+    profile: { version: 0, vip: [], reading: {}, snippets: [] },
+  };
+  const sent = [];
+  vi.stubGlobal("fetch", async (input, init) => {
+    const path = new URL(input, location.href).pathname;
+    if (path === "/api/assistants") return Response.json(state);
+    if (path === "/api/assistants/change") {
+      const change = JSON.parse(init.body);
+      sent.push(change);
+      if (!reading.safeParse(change.reading).success)
+        return Response.json({ error: "Invalid request." }, { status: 400 });
+      state.profile = { ...state.profile, ...change, version: 1 };
+      return Response.json(state);
+    }
+    return fallback(input, init);
+  });
+  mount(10, "fixture-reading");
+  await tick(300);
+  await tick(1000);
+  expect(sent.length).toBe(1);
+  expect(reading.parse(sent[0].reading).accent).toBe("Apricot");
+  expect(document.body.textContent).not.toContain("could not sync");
+});
+
+test("the page and assistants offer the same snippets", () => {
+  expect(snippets.map(([name, text]) => ({ name, text }))).toEqual(builtIn);
 });

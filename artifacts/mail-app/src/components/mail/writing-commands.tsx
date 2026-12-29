@@ -7,7 +7,8 @@ import { Command } from "cmdk";
 import { Key } from "./bits";
 import { Window, Help } from "./overlays";
 
-const snippets = [
+/** The server's copy, for assistants, is mcp/snippets.ts. */
+export const snippets = [
   [
     "Acknowledge",
     "Thanks for the update. I’ll review this and get back to you.",

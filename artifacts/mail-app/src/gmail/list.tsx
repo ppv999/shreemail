@@ -5,7 +5,7 @@ import { useRowWindow } from "@/hooks/use-row-window";
 import { useSwipe, type Ways } from "@/hooks/use-swipe";
 import { listTime } from "@/lib/mail";
 import { coarse } from "@/lib/touch";
-import type { Message } from "./client";
+import type { Message } from "./message";
 import { who } from "./people";
 
 const received = (m: Message) => m.date;

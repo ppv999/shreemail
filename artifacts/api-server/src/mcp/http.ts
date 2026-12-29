@@ -5,7 +5,6 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { pool } from "@workspace/db";
 import { z } from "zod";
 import {
-  origin,
   oauth,
   metadata,
   authenticate,
@@ -17,7 +16,8 @@ import { pending, decide } from "./actions";
 import { profile, patch } from "./profile";
 import { tools } from "./tools";
 import { reserve } from "../lib/quota";
-import { MailError } from "../lib/provider";
+import { MailError } from "../lib/mail-error";
+import { origin } from "../lib/origin";
 
 export const remote: IRouter = Router();
 remote.use(oauth);

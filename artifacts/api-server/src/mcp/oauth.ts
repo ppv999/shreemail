@@ -14,7 +14,8 @@ import {
   InvalidRequestError,
   InvalidTokenError,
 } from "@modelcontextprotocol/sdk/server/auth/errors.js";
-import { MailError } from "../lib/provider";
+import { MailError } from "../lib/mail-error";
+import { origin } from "../lib/origin";
 
 const scopes = [
   "mail.read",
@@ -25,13 +26,6 @@ const scopes = [
   "mail.ai",
   "offline_access",
 ];
-// Never derive an issuer from an arbitrary Host or forwarded header.
-const host = process.env.MCP_PUBLIC_ORIGIN;
-const allowed =
-  process.env.NODE_ENV === "production"
-    ? /^https:\/\/[\w.-]+$/
-    : /^(https:\/\/[\w.-]+|http:\/\/localhost(:\d+)?)$/;
-export const origin = host && allowed.test(host) ? host : "";
 export const resource = origin ? origin + "/api/mcp" : "";
 export const metadata =
   origin + "/.well-known/oauth-protected-resource/api/mcp";
@@ -84,7 +78,7 @@ function checkAudience(r?: URL) {
   if (!resource || (r && r.href !== resource))
     throw new InvalidGrantError("Wrong mailbox resource");
 }
-const bindName = "__Host-ink-consent";
+const bindName = "__Host-consent";
 function bound(req: Request, id: string) {
   return req.headers.cookie?.split(/;\s*/).includes(`${bindName}=${id}`);
 }

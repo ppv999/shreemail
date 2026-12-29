@@ -1,4 +1,5 @@
-import type { Kept, Message } from "@/gmail/client";
+import type { Kept } from "@/gmail/client";
+import type { Message } from "@/gmail/message";
 
 // The top of the inbox as it was last on this device, so it is there at once
 // next time. Only in this browser, only while its person is signed in, and

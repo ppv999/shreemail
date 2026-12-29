@@ -9,7 +9,7 @@ import {
 } from "@/components/mail/writing-commands";
 import { useReading } from "@/hooks/use-reading";
 import { useBack } from "@/lib/back";
-import type { Message, ThreadMeta } from "./client";
+import { singleAddress, type Message, type ThreadMeta } from "./message";
 
 export type Draft = {
   to: string;
@@ -380,14 +380,13 @@ export function GmailCompose({
       onSubmit={(e) => {
         e.preventDefault();
         if (!online || sent.current || source || busy || forwardBlocked) return;
-        const addrRe = /^[^\s@<>,;\x00-\x1F\x7F]+@[^\s@<>,;\x00-\x1F\x7F]+$/;
         const badList = (raw: string, required: boolean) => {
           const items = raw
             .split(",")
             .map((s) => s.trim())
             .filter(Boolean);
           if (required && !items.length) return "Add a recipient.";
-          if (items.some((a) => !addrRe.test(a)))
+          if (items.some((a) => !singleAddress.test(a)))
             return "Enter valid email addresses separated by commas.";
           return "";
         };

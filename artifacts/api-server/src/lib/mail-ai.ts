@@ -8,7 +8,8 @@ import {
 import { and, eq, ne, sql, desc, getTableColumns } from "drizzle-orm";
 import { AssistMailBody, GetEmailResponse } from "@workspace/api-zod";
 import { z } from "zod";
-import { model, settings, using, MailError } from "./provider";
+import { MailError } from "./mail-error";
+import { model, settings, using } from "./provider";
 import { reserve } from "./quota";
 
 function json(raw: string) {

@@ -23,7 +23,8 @@ import {
   Star,
   Trash2,
 } from "lucide-react";
-import type { Attachment, Gmail, Message } from "./client";
+import type { Gmail } from "./client";
+import type { Attachment, Message } from "./message";
 import { Assist } from "@/components/mail/assist";
 import { Personal } from "@/components/mail/personal";
 import { Thumb, ThumbBar } from "@/components/mail/thumb";

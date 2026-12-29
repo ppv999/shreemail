@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useStable } from "@/lib/stable";
-import { NotNow, type Gmail, type Message } from "./client";
+import { NotNow, type Gmail } from "./client";
+import type { Message } from "./message";
 import { matchesTrayMessage, staysInTray } from "./tray-rule";
 import type { ResolvedTray } from "./trays";
 
