@@ -1,7 +1,10 @@
 import { memo, useEffect, useRef, type RefObject } from "react";
-import { Star } from "lucide-react";
+import { Paperclip, Star, Trash2 } from "lucide-react";
+import { Swipes } from "@/components/mail/swipe";
 import { useRowWindow } from "@/hooks/use-row-window";
+import { useSwipe, type Ways } from "@/hooks/use-swipe";
 import { listTime } from "@/lib/mail";
+import { coarse } from "@/lib/touch";
 import type { Message } from "./client";
 import { who } from "./people";
 
@@ -16,9 +19,13 @@ export const GmailList = memo(function GmailList({
   failed,
   point,
   onOpen,
+  onContextMenu,
+  onDeleteDraft,
   onOlder,
   onNearEnd,
   onScroll,
+  ways,
+  onRefresh,
 }: {
   rows: Message[];
   index: number;
@@ -29,11 +36,27 @@ export const GmailList = memo(function GmailList({
   failed: boolean;
   point: (id?: string) => void;
   onOpen: (message: Message) => void;
+  onContextMenu?: (message: Message, x: number, y: number) => void;
+  onDeleteDraft?: (message: Message) => void;
   onOlder: () => void;
   onNearEnd: () => void;
-  onScroll: () => void;
+  onScroll: (atEnd: boolean) => void;
+  /** What a finger can do with a message, one action to each side. */
+  ways: (message: Message) => Ways;
+  onRefresh: () => Promise<unknown>;
 }) {
   const scroller = useRef<HTMLElement>(null);
+  const swipes = useRef<HTMLDivElement>(null);
+  useSwipe({
+    pane: scroller,
+    swipes,
+    rows,
+    refresh: onRefresh,
+    ways(id) {
+      const message = rows.find((m) => m.id === id);
+      return message && ways(message);
+    },
+  });
   const range = useRowWindow(
     scroller,
     rows,
@@ -46,13 +69,18 @@ export const GmailList = memo(function GmailList({
   const near = range.end === rows.length || index >= rows.length - 12;
   useEffect(() => {
     if (near) onNearEnd();
-  }, [near, rows.length, index, busy, failed, onNearEnd]);
+  }, [near, rows.length, index, more, busy, failed, onNearEnd]);
   return (
     <section
       ref={scroller}
-      onScroll={onScroll}
-      className="pane-scroll min-w-0 flex-1 [overflow-anchor:none]"
+      onScroll={(e) => {
+        const el = e.currentTarget;
+        const total = rows.length * range.height;
+        onScroll(el.scrollTop + el.clientHeight >= total - range.height * 8);
+      }}
+      className="pane-scroll relative min-w-0 flex-1 overflow-x-hidden [overflow-anchor:none] max-md:pb-24"
     >
+      <Swipes ref={swipes} />
       <div aria-hidden style={{ height: range.before }} />
       {rows.slice(range.start, range.end).map((m, i) => (
         <Row
@@ -62,6 +90,8 @@ export const GmailList = memo(function GmailList({
           height={range.height}
           point={point}
           onOpen={onOpen}
+          onContextMenu={onContextMenu}
+          onDeleteDraft={onDeleteDraft}
         />
       ))}
       <div aria-hidden style={{ height: range.after }} />
@@ -113,28 +143,43 @@ const Row = memo(function Row({
   height,
   point,
   onOpen,
+  onContextMenu,
+  onDeleteDraft,
 }: {
   message: Message;
   current: boolean;
   height: number;
   point: (id?: string) => void;
   onOpen: (message: Message) => void;
+  onContextMenu?: (message: Message, x: number, y: number) => void;
+  onDeleteDraft?: (message: Message) => void;
 }) {
   const unread = m.labels.includes("UNREAD");
-  return (
+  const isDraft = m.labels.includes("DRAFT");
+  const handleContext = onContextMenu
+    ? (e: React.MouseEvent) => {
+        if (coarse() || !window.matchMedia("(min-width: 768px)").matches)
+          return;
+        e.preventDefault();
+        onContextMenu(m, e.clientX, e.clientY);
+      }
+    : undefined;
+  const rowButton = (
     <button
       id={`gmail-${m.id}`}
+      data-swipe={isDraft ? undefined : m.id}
       onPointerEnter={() => point(m.id)}
       onPointerLeave={() => point()}
       onFocus={() => point(m.id)}
       onBlur={() => point()}
+      onContextMenu={handleContext}
       onClick={(e) => {
         e.currentTarget.blur();
         onOpen(m);
       }}
       aria-current={current}
       style={{ height }}
-      className={`mail-row grid w-full grid-cols-[minmax(0,1fr)_auto] content-center items-center gap-x-4 gap-y-0.5 px-4 text-left text-[14px] md:grid-cols-[min(19vw,212px)_minmax(0,1fr)_auto] md:px-8 ${current ? "mail-current" : "hover:bg-muted"}`}
+      className={`mail-row grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] content-center items-center gap-x-4 gap-y-0.5 px-4 text-left text-[14px] md:grid-cols-[min(19vw,212px)_minmax(0,1fr)_auto] md:px-8 ${isDraft && onDeleteDraft ? "pr-2 md:pr-2" : "w-full"} ${current ? "mail-current" : "hover:bg-muted"}`}
     >
       <span className={`truncate ${unread ? "font-bold" : "font-medium"}`}>
         {m.labels.includes("STARRED") && (
@@ -155,8 +200,39 @@ const Row = memo(function Row({
         </span>
       </span>
       <span className="text-[13px] text-muted-foreground">
+        {m.hasAttachments && (
+          <Paperclip
+            size={13}
+            aria-label="Has attachments"
+            className="mr-1.5 inline align-[-2px]"
+          />
+        )}
         {listTime(new Date(m.date).toISOString())}
       </span>
     </button>
   );
+  if (isDraft && onDeleteDraft) {
+    return (
+      <div
+        className={`flex items-center ${current ? "mail-current" : "hover:bg-muted"}`}
+        style={{ height }}
+      >
+        {rowButton}
+        <button
+          type="button"
+          className="icon-button mr-2 shrink-0 md:mr-6"
+          aria-label="Delete draft"
+          title="Delete draft"
+          onClick={(e) => {
+            e.stopPropagation();
+            e.currentTarget.blur();
+            onDeleteDraft(m);
+          }}
+        >
+          <Trash2 size={15} aria-hidden="true" />
+        </button>
+      </div>
+    );
+  }
+  return rowButton;
 });

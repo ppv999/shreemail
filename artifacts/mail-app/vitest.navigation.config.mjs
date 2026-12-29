@@ -11,6 +11,7 @@ export default defineConfig({
       "tests/app.test.jsx",
       "tests/use-apply.test.jsx",
       "tests/bulk-undo.test.jsx",
+      "tests/phone.test.jsx",
     ],
     testTimeout: 15000,
   },

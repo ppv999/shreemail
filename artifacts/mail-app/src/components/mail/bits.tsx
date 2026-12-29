@@ -34,7 +34,7 @@ export function Tip({
           side={side}
           sideOffset={7}
           collisionPadding={10}
-          className="pointer-events-none z-[70] flex h-8 items-center gap-2.5 rounded-[2px] bg-foreground px-2.5 text-[13px] font-medium text-background"
+          className="tip pointer-events-none z-[70] flex h-8 items-center gap-2.5 rounded-[2px] bg-foreground px-2.5 text-[13px] font-medium text-background"
         >
           {label}
           {keys.length > 0 && (
@@ -70,15 +70,18 @@ export function Notice({
   notice,
   onUndo,
   aboveOutbox,
+  aboveBar,
 }: {
   aboveOutbox?: boolean;
+  /** On a phone the actions of an open message are below it. */
+  aboveBar?: boolean;
   notice: NoticeState | null;
   onUndo: () => void;
 }) {
   return (
     <div
       aria-live="polite"
-      className={cn("pointer-events-none absolute inset-x-3 z-[60] flex justify-center", aboveOutbox ? "top-5" : "bottom-5")}
+      className={cn("pointer-events-none absolute inset-x-3 z-[60] flex justify-center", aboveOutbox ? "top-5" : "afloat", aboveBar ? "max-md:mb-[60px]" : "max-md:justify-start max-md:pr-[76px]")}
     >
       {notice && (
         <div
@@ -98,7 +101,7 @@ export function Notice({
               type="button"
               data-testid="button-undo"
               onClick={onUndo}
-              className="flex h-7 items-center gap-2 rounded-[2px] px-2.5 font-semibold transition-colors duration-75 hover:bg-background hover:text-foreground"
+              className="flex h-7 items-center gap-2 rounded-[2px] px-2.5 font-semibold pointer-coarse:h-11 pointer-coarse:px-4 transition-colors duration-75 hover:bg-background hover:text-foreground"
             >
               Undo <Key>Z</Key>
             </button>

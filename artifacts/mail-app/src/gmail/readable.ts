@@ -1,46 +1,300 @@
-/** A message as text, with its links kept apart when it has any. */
-export type Piece = string | { text: string; href: string };
+/** A formatted or linked run of text in a message. */
+export type Styled = {
+  text: string;
+  href?: string;
+  bold?: true;
+  italic?: true;
+  heading?: 1 | 2 | 3;
+  list?: "ul" | "ol";
+  item?: number;
+  quote?: number;
+};
+/** A message as text, with its formatting and links kept apart when it has any. */
+export type Piece = string | Styled;
 export type Body = string | Piece[];
 
 // A message can be as long as its sender likes. This much of it is shown,
 // about a short book, so opening one never keeps the browser busy.
-const most = { letters: 200_000, steps: 50_000 };
+const most = { letters: 200_000, steps: 50_000, depth: 200, pieces: 10_000 };
 const rest = "\n\n…\n\nThe rest of this long message is in Gmail.";
 
 const address = /\bhttps?:\/\/[^\s<>"'`]+/gi;
-/** Makes web addresses in plain text open when clicked. */
-function split(text: string): Piece[] {
+const wordChar = /[\p{L}\p{N}]/u;
+const boldBoundary = /[\p{L}\p{N}*]/u;
+const urlBoundary = /[\p{L}\p{N}_]/u;
+
+type Style = Omit<Styled, "text">;
+function styled(text: string, style: Style): Piece {
+  const out: Styled = { text };
+  if (style.href) out.href = style.href;
+  if (style.bold) out.bold = true;
+  if (style.italic) out.italic = true;
+  if (style.heading) out.heading = style.heading;
+  if (style.list) {
+    out.list = style.list;
+    if (style.item) out.item = style.item;
+  }
+  if (style.quote) out.quote = style.quote;
+  return Object.keys(out).length === 1 ? text : out;
+}
+
+/** Makes bare web addresses in text open when clicked, keeping surrounding marks. */
+function autoLink(text: string, style: Style = {}, limit = most.pieces): Piece[] {
   const pieces: Piece[] = [];
   let from = 0;
   for (const { 0: found, index } of text.matchAll(address)) {
+    if (pieces.length >= limit) break;
     // Punctuation after an address belongs to the sentence around it.
     let end = found.length;
     while (".,;:!?]}".includes(found[end - 1])) end--;
-    let href = found.slice(0, end);
-    if (href.endsWith(")") && !href.includes("(")) href = href.slice(0, -1);
-    if (!goals(href)) continue;
-    if (index > from) pieces.push(text.slice(from, index));
-    pieces.push({
-      href,
-      text: honest(href.length > 72 ? href.slice(0, 64) + "…" : href, href),
-    });
-    from = index + href.length;
+    let rawHref = found.slice(0, end);
+    if (rawHref.endsWith(")") && !rawHref.includes("("))
+      rawHref = rawHref.slice(0, -1);
+    const parsed = parseLink(rawHref);
+    if (!parsed) continue;
+    if (index > from) pieces.push(styled(text.slice(from, index), style));
+    pieces.push(
+      styled(
+        honest(
+          rawHref.length > 72 ? rawHref.slice(0, 64) + "…" : rawHref,
+          parsed.targets,
+        ),
+        { ...style, href: parsed.href },
+      ),
+    );
+    from = index + rawHref.length;
   }
-  if (from < text.length) pieces.push(text.slice(from));
+  if (from < text.length && pieces.length < limit)
+    pieces.push(styled(text.slice(from), style));
   return pieces;
 }
+
+/**
+ * Turns plain text into pieces: collapses three or more line breaks to two,
+ * recognizes quoted lines (`> `), `[words](https://...)` links, bare web
+ * addresses, and conservative whole-word `*bold*`. Single linear pass.
+ */
+function parsePlainSegment(
+  segment: string,
+  quote: number,
+  pieces: Piece[],
+): boolean {
+  const base: Style = quote ? { quote } : {};
+  const len = segment.length;
+  let buf = "";
+  let i = 0;
+  let nextParen = -2;
+  const pushPiece = (piece: Piece) => {
+    if (typeof piece === "string" && typeof pieces.at(-1) === "string")
+      pieces[pieces.length - 1] = (pieces.at(-1) as string) + piece;
+    else pieces.push(piece);
+  };
+  const flush = () => {
+    if (!buf) return;
+    pushPiece(styled(buf, base));
+    buf = "";
+  };
+  while (i < len) {
+    if (pieces.length >= most.pieces) return true;
+    const ch = segment[i];
+    // Markdown-style link: [words](https://address)
+    if (ch === "[" && nextParen !== -1) {
+      const maxClose = Math.min(len, i + 302);
+      let closeBracket = -1;
+      for (let j = i + 1; j < maxClose; j++) {
+        const c = segment[j];
+        if (c === "\n" || c === "[") break;
+        if (c === "]") {
+          closeBracket = j;
+          break;
+        }
+      }
+      if (closeBracket > i + 1 && segment[closeBracket + 1] === "(") {
+        const urlStart = closeBracket + 2;
+        const head = segment.slice(urlStart, urlStart + 8).toLowerCase();
+        if (head.startsWith("https://") || head.startsWith("http://")) {
+          const maxEnd = Math.min(len, urlStart + 2048);
+          if (nextParen < urlStart) nextParen = segment.indexOf(")", urlStart);
+          if (nextParen >= 0 && nextParen < maxEnd) {
+            let parens = 0;
+            let closeParen = -1;
+            for (let j = urlStart; j < maxEnd; j++) {
+              const c = segment[j];
+              if (/[\s<>"'`]/.test(c)) break;
+              if (c === "(") {
+                parens++;
+                if (parens > 2) break;
+              } else if (c === ")") {
+                if (parens === 0) {
+                  closeParen = j;
+                  break;
+                }
+                parens--;
+              }
+            }
+            if (closeParen > urlStart) {
+              const label = segment.slice(i + 1, closeBracket).trim();
+              const parsed = parseLink(segment.slice(urlStart, closeParen));
+              if (label && parsed) {
+                flush();
+                if (pieces.length >= most.pieces) return true;
+                pushPiece(
+                  styled(honest(label, parsed.targets), {
+                    ...base,
+                    href: parsed.href,
+                  }),
+                );
+                i = closeParen + 1;
+                continue;
+              }
+            }
+          }
+        }
+      }
+    }
+    // Bare web address: http://... or https://...
+    if (
+      (ch === "h" || ch === "H") &&
+      (i === 0 || !urlBoundary.test(segment[i - 1]))
+    ) {
+      const head = segment.slice(i, i + 8).toLowerCase();
+      if (head.startsWith("https://") || head.startsWith("http://")) {
+        let j = i + (head.startsWith("https://") ? 8 : 7);
+        while (j < len && !/[\s<>"'`]/.test(segment[j])) j++;
+        let end = j;
+        while (end > i && ".,;:!?]}".includes(segment[end - 1])) end--;
+        let rawHref = segment.slice(i, end);
+        if (rawHref.endsWith(")") && !rawHref.includes("("))
+          rawHref = rawHref.slice(0, -1);
+        const parsed = parseLink(rawHref);
+        if (parsed) {
+          flush();
+          if (pieces.length >= most.pieces) return true;
+          pushPiece(
+            styled(
+              honest(
+                rawHref.length > 72 ? rawHref.slice(0, 64) + "…" : rawHref,
+                parsed.targets,
+              ),
+              { ...base, href: parsed.href },
+            ),
+          );
+          i += rawHref.length;
+          continue;
+        }
+        buf += segment.slice(i, j);
+        i = j;
+        continue;
+      }
+    }
+    // Conservative whole-word *bold* on a single line.
+    if (
+      ch === "*" &&
+      (i === 0 || !boldBoundary.test(segment[i - 1])) &&
+      i + 1 < len &&
+      !/[\s*]/.test(segment[i + 1])
+    ) {
+      const maxEnd = Math.min(len, i + 160);
+      let close = -1;
+      for (let j = i + 1; j < maxEnd; j++) {
+        const c = segment[j];
+        if (c === "\n") break;
+        if (c === "*") {
+          if (
+            j > i + 1 &&
+            !/[\s*]/.test(segment[j - 1]) &&
+            (j + 1 === len || !boldBoundary.test(segment[j + 1])) &&
+            wordChar.test(segment.slice(i + 1, j))
+          ) {
+            close = j;
+          }
+          break;
+        }
+      }
+      if (close > i + 1) {
+        flush();
+        if (pieces.length >= most.pieces) return true;
+        pieces.push(styled(segment.slice(i + 1, close), { ...base, bold: true }));
+        i = close + 1;
+        continue;
+      }
+    }
+    buf += ch;
+    i++;
+  }
+  flush();
+  return false;
+}
+
 const simple = (pieces: Piece[]): Body =>
   pieces.every((piece) => typeof piece === "string") ? pieces.join("") : pieces;
-export const linked = (text: string) =>
-  simple(
-    split(
-      text.length > most.letters ? text.slice(0, most.letters) + rest : text,
-    ),
-  );
+
+/** Normalizes line endings, strips trailing spaces/tabs before line breaks, and collapses 3+ line breaks to 2 in a single linear pass. */
+function normalizePlain(input: string): string {
+  const lines = input.replace(/\r\n?/g, "\n").split("\n");
+  const last = lines.length - 1;
+  for (let i = 0; i < last; i++) {
+    const line = lines[i];
+    let end = line.length;
+    while (end > 0 && (line[end - 1] === " " || line[end - 1] === "\t")) end--;
+    if (end < line.length) lines[i] = line.slice(0, end);
+  }
+  return lines.join("\n").replace(/\n{3,}/g, "\n\n");
+}
+
+export function linked(text: string): Body {
+  let cut = false;
+  // Bound raw input before normalizing so multi-megabyte plain text stays fast.
+  let source = text;
+  if (source.length > most.letters * 4) {
+    source = source.slice(0, most.letters * 4);
+    cut = true;
+  }
+  source = normalizePlain(source);
+  if (source.length > most.letters) {
+    source = source.slice(0, most.letters);
+    cut = true;
+  }
+  // Group consecutive lines by `>` quote depth.
+  const lines = source.split("\n");
+  const groups: { quote: number; lines: string[] }[] = [];
+  for (const line of lines) {
+    let q = 0;
+    let at = 0;
+    while (at < line.length && line[at] === ">") {
+      q++;
+      at++;
+      if (line[at] === " " || line[at] === "\t") at++;
+    }
+    const quote = Math.min(q, 3);
+    const content = q ? line.slice(at) : line;
+    const prev = groups.at(-1);
+    if (prev && prev.quote === quote) prev.lines.push(content);
+    else groups.push({ quote, lines: [content] });
+  }
+  const pieces: Piece[] = [];
+  for (let g = 0; g < groups.length; g++) {
+    const group = groups[g];
+    if (g > 0) {
+      const common = Math.min(groups[g - 1].quote, group.quote);
+      const sep = styled("\n", common ? { quote: common } : {});
+      if (typeof sep === "string" && typeof pieces.at(-1) === "string")
+        pieces[pieces.length - 1] = (pieces.at(-1) as string) + sep;
+      else pieces.push(sep);
+    }
+    if (parsePlainSegment(group.lines.join("\n"), group.quote, pieces)) {
+      cut = true;
+      break;
+    }
+  }
+  if (cut) pieces.push(rest);
+  return simple(pieces);
+}
+
 const each = (body: Body) => (typeof body === "string" ? [body] : body);
 const wordsOf = (piece: Piece) =>
   typeof piece === "string" ? piece : piece.text;
-/** The text alone, without where its links lead. */
+/** The text alone, without marks or where its links lead. */
 export const textOf = (body: Body = "") => each(body).map(wordsOf).join("");
 export const size = (body: Body) =>
   each(body).reduce((sum, piece) => sum + wordsOf(piece).length, 0);
@@ -67,7 +321,7 @@ export function blocks(body: Body): Piece[][] {
   const all: Piece[][] = [];
   let room = 0;
   for (const piece of each(body))
-    for (let text = wordsOf(piece); text;) {
+    for (let text = wordsOf(piece); text; ) {
       if (!room) {
         all.push([]);
         room = block.most;
@@ -101,12 +355,30 @@ function people(link: string) {
     .map((one) => encodeURI(one.trim()).toLowerCase())
     .filter(Boolean);
 }
-/** The site or the people a link leads to, if it may be opened from here. */
-function goals(href: string) {
+/** Phone target for a `tel:` link, if well-formed. */
+function phone(link: string) {
+  const raw = decodeURIComponent(link.slice(4)).trim();
+  if (!/\d/.test(raw) || raw.length > 64) return;
+  if (!/^[+\d\s().\-*#,;a-z=]+$/i.test(raw)) return;
+  return [`tel:${raw}`];
+}
+/**
+ * Parses and normalizes an allowed link (`http:`, `https:`, `mailto:`, `tel:`),
+ * returning the parser-normalized `href` along with the site, people, or number
+ * it leads to.
+ */
+function parseLink(
+  rawHref: string,
+): { href: string; targets: string[] } | undefined {
   try {
-    const { protocol, hostname, href: link } = new URL(href);
-    if (/^https?:$/.test(protocol)) return [hostname.replace(/^www\./, "")];
-    if (protocol === "mailto:") return people(link);
+    const { protocol, hostname, href } = new URL(rawHref);
+    if (/^https?:$/.test(protocol))
+      return { href, targets: [hostname.replace(/^www\./, "")] };
+    if (protocol === "mailto:") return { href, targets: people(href) };
+    if (protocol === "tel:") {
+      const targets = phone(href);
+      return targets ? { href, targets } : undefined;
+    }
   } catch {
     /* Not an address. */
   }
@@ -125,8 +397,7 @@ const names = [
  * person. The browser writes foreign letters in a site as "xn--", and in an
  * address they are written out as well, so those always show it.
  */
-function honest(text: string, href: string) {
-  const real = goals(href);
+function honest(text: string, real: string[] | undefined) {
   if (!real || !/[.\uFF0E\u2024]/.test(text)) return text;
   const words = text
     .slice(0, 300)
@@ -158,6 +429,19 @@ const lines = new Set(
   ),
 );
 const gap = (tag: string) => (paragraphs.has(tag) ? 2 : lines.has(tag) ? 1 : 0);
+const headingOf = (tag: string): 0 | 1 | 2 | 3 =>
+  tag === "h1"
+    ? 1
+    : tag === "h2"
+      ? 2
+      : tag === "h3" || tag === "h4" || tag === "h5" || tag === "h6"
+        ? 3
+        : 0;
+const boldTags = new Set(["b", "strong"]);
+const italicTags = new Set(["i", "em"]);
+const boldWeights = new Set(["bold", "bolder", "600", "700", "800", "900"]);
+const normalWeights = new Set(["normal", "lighter", "100", "200", "300", "400"]);
+
 /** What these hold is no markup and nothing to read. Each ends at its own tag. */
 const raw = new Map(
   "style script title iframe"
@@ -173,7 +457,7 @@ const siblings = new Map(
 const inTable = new Set("table caption thead tbody tfoot tr td th".split(" "));
 const unseen = new Set("noscript template xml".split(" "));
 const declaration =
-  /(?:^|;)\s*(display|visibility|white-space)\s*:\s*([\w-]+)/gi;
+  /(?:^|;)\s*(display|visibility|white-space|font-weight|font-style)\s*:\s*([\w-]+)/gi;
 const single = new Set(
   "area base br col embed hr img input link meta param source track wbr".split(
     " ",
@@ -202,6 +486,186 @@ function decoded(text: string) {
 const value = (text: string) =>
   decoded(text.replace(/&(?!\w+;|#\d|#x[\da-f])/gi, "&amp;"));
 
+const cidRef = /\bcid:([^\s"'<>)]+)/gi;
+/** Content-IDs referenced as `cid:...` inside an HTML message. */
+export function cids(html: string): Set<string> {
+  const found = new Set<string>();
+  const sample = html.length > 500_000 ? html.slice(0, 500_000) : html;
+  for (const match of sample.matchAll(cidRef)) {
+    let id = match[1];
+    try {
+      id = decodeURIComponent(id);
+    } catch {
+      /* Keep raw cid if percent-encoding is invalid. */
+    }
+    found.add(id.trim().toLowerCase());
+  }
+  return found;
+}
+
+const plainDraftBlockTags = new Set(["html", "head", "body", "div", "p", "span"]);
+const plainDraftDirValues = new Set(["ltr", "rtl", "auto"]);
+const plainDraftLinkAttrs = new Set(["href", "target", "rel", "dir"]);
+const attrNameRe = /[a-z][a-z0-9:-]*/iy;
+const attrValueRe = /(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/y;
+
+function isPlainSelfLink(text: string, href: string): boolean {
+  const label = text.trim();
+  const target = href.trim();
+  if (!label || !target || /\s/.test(label)) return false;
+  if (/^mailto:/i.test(target)) {
+    if (target.includes("?")) return false;
+    return target.slice(7).toLowerCase() === label.toLowerCase();
+  }
+  const match = /^(https?:\/\/)(.+)$/i.exec(target);
+  if (!match) return false;
+  const stripped = match[2];
+  const withoutSlash = stripped.endsWith("/") ? stripped.slice(0, -1) : stripped;
+  const labelMatch = /^(https?:\/\/)(.+)$/i.exec(label);
+  if (labelMatch) {
+    if (labelMatch[1].toLowerCase() !== match[1].toLowerCase()) return false;
+    return labelMatch[2] === stripped || labelMatch[2] === withoutSlash;
+  }
+  return label === stripped || label === withoutSlash;
+}
+
+/**
+ * Whether an HTML draft holds nothing but plain paragraphs, line breaks, and
+ * auto-linked URLs whose visible text matches their target. Any formatting,
+ * styling, classes, images, tables, lists, quotes, signatures, comments, or
+ * uncertain markup returns false so the draft opens in Gmail instead.
+ */
+export function isPlainDraftHtml(html: string): boolean {
+  if (html.length > most.letters) return false;
+  let at = 0;
+  const lead = /^\s*<!doctype\s+html\s*>/i.exec(html);
+  if (lead) at = lead[0].length;
+  const stack: string[] = [];
+  let activeLink: { href: string; text: string } | undefined;
+  let tags = 0;
+
+  while (at < html.length) {
+    const next = html.indexOf("<", at);
+    const to = next < 0 ? html.length : next;
+    if (to > at) {
+      const text = html.slice(at, to);
+      if (stack.includes("head") && text.trim()) return false;
+      if (activeLink) activeLink.text += decoded(text);
+    }
+    if (next < 0) break;
+    at = next;
+    if (++tags > 5000) return false;
+
+    tagStart.lastIndex = at;
+    const found = tagStart.exec(html);
+    if (!found) return false;
+    const closing = !!found[1];
+    const tag = found[2].toLowerCase();
+    at = tagStart.lastIndex;
+
+    if (closing) {
+      while (at < html.length && /\s/.test(html[at])) at++;
+      if (html[at] !== ">") return false;
+      at++;
+      if (tag === "br" || tag === "meta") return false;
+      if (tag === "a") {
+        if (!activeLink || stack.at(-1) !== "a") return false;
+        if (!isPlainSelfLink(activeLink.text, activeLink.href)) return false;
+        activeLink = undefined;
+        stack.pop();
+        continue;
+      }
+      if (!plainDraftBlockTags.has(tag)) return false;
+      if (stack.pop() !== tag) return false;
+      continue;
+    }
+
+    const attrs: [string, string][] = [];
+    let selfClosing = false;
+    let closed = false;
+    while (at < html.length) {
+      while (at < html.length && /\s/.test(html[at])) at++;
+      if (at >= html.length) return false;
+      if (html[at] === ">") {
+        at++;
+        closed = true;
+        break;
+      }
+      if (html[at] === "/" && html[at + 1] === ">") {
+        selfClosing = true;
+        at += 2;
+        closed = true;
+        break;
+      }
+      attrNameRe.lastIndex = at;
+      const nameMatch = attrNameRe.exec(html);
+      if (!nameMatch) return false;
+      const name = nameMatch[0].toLowerCase();
+      at = attrNameRe.lastIndex;
+      while (at < html.length && /\s/.test(html[at])) at++;
+      if (html[at] !== "=") return false;
+      at++;
+      while (at < html.length && /\s/.test(html[at])) at++;
+      attrValueRe.lastIndex = at;
+      const valMatch = attrValueRe.exec(html);
+      if (!valMatch) return false;
+      const val = valMatch[1] ?? valMatch[2] ?? valMatch[3] ?? "";
+      at = attrValueRe.lastIndex;
+      attrs.push([name, val]);
+    }
+    if (!closed) return false;
+    if (activeLink) return false;
+
+    if (tag === "br") {
+      if (attrs.length > 0) return false;
+      continue;
+    }
+    if (tag === "meta") {
+      if (stack.at(-1) !== "head") return false;
+      const names = new Set(attrs.map(([k]) => k));
+      const onlyCharset = names.size === 1 && names.has("charset");
+      const contentType =
+        names.size === 2 &&
+        names.has("http-equiv") &&
+        names.has("content") &&
+        attrs.find(([k]) => k === "http-equiv")?.[1].trim().toLowerCase() ===
+          "content-type";
+      if (!onlyCharset && !contentType) return false;
+      continue;
+    }
+    if (tag === "a") {
+      if (selfClosing) return false;
+      let href = "";
+      for (const [k, v] of attrs) {
+        if (!plainDraftLinkAttrs.has(k)) return false;
+        if (k === "dir" && !plainDraftDirValues.has(v.trim().toLowerCase()))
+          return false;
+        if (k === "href") href = value(v);
+      }
+      if (!href) return false;
+      activeLink = { href, text: "" };
+      stack.push("a");
+      continue;
+    }
+    if (plainDraftBlockTags.has(tag)) {
+      for (const [k, v] of attrs) {
+        if (k === "dir") {
+          if (!plainDraftDirValues.has(v.trim().toLowerCase())) return false;
+        } else if (k === "lang") {
+          if (!/^[a-z0-9-]+$/i.test(v.trim())) return false;
+        } else {
+          return false;
+        }
+      }
+      if (!selfClosing) stack.push(tag);
+      continue;
+    }
+    return false;
+  }
+
+  return !activeLink && stack.length === 0;
+}
+
 /** What the words being read stand in. */
 type Open = {
   tag: string;
@@ -209,26 +673,63 @@ type Open = {
   from: number;
   /** Its own line breaks count. */
   exact: boolean;
-  link?: { href: string };
+  link?: { href: string; targets: string[] };
+  bold: number;
+  italic: number;
+  heading: 0 | 1 | 2 | 3;
+  quote: number;
+  /** Enclosing `ul` or `ol` counter state. */
+  listBox?: { kind: "ul" | "ol"; count: number; id: number };
+  /** Active `li` formatting inherited by descendants. */
+  list?: "ul" | "ol";
+  item?: number;
+  listId?: number;
+  ownBold?: boolean;
+  ownItalic?: boolean;
   /** Where the innermost paragraph, list or the like around it stands. */
   block: number;
 };
 
+type PartStyle = {
+  link?: { href: string; targets: string[] };
+  bold?: true;
+  italic?: true;
+  heading?: 1 | 2 | 3;
+  list?: "ul" | "ol";
+  item?: number;
+  listId?: number;
+  quote?: number;
+};
+type Part = PartStyle & { text: string };
+
+const samePartStyle = (a: PartStyle, b: PartStyle) =>
+  a.link === b.link &&
+  a.bold === b.bold &&
+  a.italic === b.italic &&
+  a.heading === b.heading &&
+  a.list === b.list &&
+  a.item === b.item &&
+  a.listId === b.listId &&
+  a.quote === b.quote;
+
 /**
- * Reads formatted mail for its words and links, once from start to end. The
- * browser's own reader would need minutes for a small message that is broken on
- * purpose. Nothing in a message runs, and no picture or style is requested.
+ * Reads formatted mail for its words, formatting and links, once from start to
+ * end. The browser's own reader would need minutes for a small message that is
+ * broken on purpose. Nothing in a message runs, and no picture or style is
+ * requested.
  */
 export function readable(html: string): Body {
-  const parts: { text: string; link?: Open["link"] }[] = [{ text: "" }];
-  const open: Open[] = [{ tag: "", from: 0, exact: false, block: 0 }];
+  const parts: Part[] = [{ text: "" }];
+  const open: Open[] = [
+    { tag: "", from: 0, exact: false, bold: 0, italic: 0, heading: 0, quote: 0, block: 0 },
+  ];
   const places = new Map<string, number[]>();
   let at = 0,
-    letters = 0;
+    letters = 0,
+    nextListId = 0;
   // What will stand between the last words and the next ones.
   let breaks = 0,
     space = false,
-    bullet = "",
     cut = false;
   // Where the outermost hidden element stands in `open`, 0 for none.
   let veil = 0;
@@ -248,25 +749,91 @@ export function readable(html: string): Body {
     const room = most.letters - letters;
     cut = words.length > room;
     if (room <= 0) return;
-    const { link } = open.at(-1)!;
+    const cur = open.at(-1)!;
+    const style: PartStyle = {};
+    if (cur.link) style.link = cur.link;
+    if (cur.bold > 0) style.bold = true;
+    if (cur.italic > 0) style.italic = true;
+    if (cur.heading) style.heading = cur.heading;
+    if (cur.list) {
+      style.list = cur.list;
+      style.item = cur.item;
+      style.listId = cur.listId;
+    }
+    if (cur.quote > 0) style.quote = Math.min(cur.quote, 3);
+
     let last = parts.at(-1)!;
+    const sameListNextItem =
+      !!last.list &&
+      last.list === style.list &&
+      (last.listId === style.listId ? last.item !== style.item : breaks <= 2);
+    const breakCount = sameListNextItem
+      ? Math.min(breaks || 1, 1)
+      : Math.min(breaks, 2);
     const before =
-      (letters && breaks
-        ? "\n".repeat(Math.min(breaks, 2))
+      letters && breakCount
+        ? "\n".repeat(breakCount)
         : letters && space
           ? " "
-          : "") + bullet;
-    if (last.link !== link) {
-      // Links hold only their words, not the space around them.
-      if (last.link) parts.push((last = { text: "" }));
+          : "";
+
+    if (!letters) {
+      parts[0] = { text: "", ...style };
+      last = parts[0];
+    } else if (!(style.heading && breakCount >= 2) && samePartStyle(last, style)) {
       last.text += before;
-      if (link) parts.push((last = { text: "", link }));
-    } else last.text += before;
+    } else {
+      let placed = false;
+      if (before) {
+        const sep: PartStyle = {};
+        const commonQuote = Math.min(last.quote ?? 0, style.quote ?? 0);
+        if (commonQuote > 0) sep.quote = commonQuote;
+        if (last.link && last.link === style.link) sep.link = last.link;
+        if (!breakCount) {
+          if (last.heading && last.heading === style.heading)
+            sep.heading = last.heading;
+          if (
+            last.list &&
+            last.list === style.list &&
+            last.item === style.item &&
+            last.listId === style.listId
+          ) {
+            sep.list = last.list;
+            sep.item = last.item;
+            sep.listId = last.listId;
+          }
+          if (last.bold && style.bold) sep.bold = true;
+          if (last.italic && style.italic) sep.italic = true;
+        }
+        if (samePartStyle(last, sep)) {
+          last.text += before;
+        } else if (samePartStyle(sep, style) && !style.link) {
+          if (parts.length >= most.pieces) {
+            cut = true;
+            return;
+          }
+          parts.push((last = { text: before, ...style }));
+          placed = true;
+        } else {
+          if (parts.length >= most.pieces) {
+            cut = true;
+            return;
+          }
+          parts.push((last = { text: before, ...sep }));
+        }
+      }
+      if (!placed) {
+        if (parts.length >= most.pieces) {
+          cut = true;
+          return;
+        }
+        parts.push((last = { text: "", ...style }));
+      }
+    }
     words = words.slice(0, room);
     last.text += words;
     letters += before.length + words.length;
     breaks = 0;
-    bullet = "";
     space = /\s$/.test(text);
   }
   /** Says text of which the line breaks count. */
@@ -277,6 +844,7 @@ export function readable(html: string): Body {
     });
   }
   function enter(one: Open) {
+    if (open.length >= most.depth) return;
     if (!places.has(one.tag)) places.set(one.tag, []);
     places.get(one.tag)!.push(open.length);
     open.push(one);
@@ -317,8 +885,16 @@ export function readable(html: string): Body {
     // they end then, and the paragraph goes on.
     const inline = !gap(tag) && !inTable.has(tag);
     if (inline && open.at(-1)!.block > from && !hidden) {
-      if (tag === "a") for (const one of open.slice(from)) delete one.link;
-      open[from].tag = "";
+      const closed = open[from];
+      if (tag === "a")
+        for (let i = from; i < open.length; i++) delete open[i].link;
+      if (closed.ownBold)
+        for (let i = from; i < open.length; i++)
+          open[i].bold = Math.max(0, open[i].bold - 1);
+      if (closed.ownItalic)
+        for (let i = from; i < open.length; i++)
+          open[i].italic = Math.max(0, open[i].italic - 1);
+      closed.tag = "";
       places.get(tag)!.pop();
       return false;
     }
@@ -327,15 +903,23 @@ export function readable(html: string): Body {
     while (open.length > from) {
       const last = leave();
       if (hidden) continue;
-      breaks += gap(last.tag);
+      if ((last.tag === "ul" || last.tag === "ol") && open.at(-1)?.list)
+        breaks = Math.max(breaks, 1);
+      else breaks += gap(last.tag);
       if (last.tag === "td" || last.tag === "th") space = true;
-      if (last.tag === "li") bullet = "";
       if (last.tag === "a") link = last.link;
     }
     if (veil === from) veil = 0;
     // A link goes on past the bold words or paragraph it was started in.
     if (link && tag !== "a" && !inTable.has(tag))
-      enter({ ...open.at(-1)!, tag: "a", link });
+      enter({
+        ...open.at(-1)!,
+        tag: "a",
+        link,
+        listBox: undefined,
+        ownBold: false,
+        ownItalic: false,
+      });
     return false;
   }
   /** Moves on to just after the mark, or to the end without one. */
@@ -345,7 +929,7 @@ export function readable(html: string): Body {
   }
 
   for (let step = 0; ; step++) {
-    if (letters >= most.letters || step >= most.steps) break;
+    if (letters >= most.letters || step >= most.steps || cut) break;
     if (at >= html.length && !(veil && unveil())) break;
     const next = html.indexOf("<", at);
     const to = next < 0 ? html.length : next;
@@ -372,7 +956,8 @@ export function readable(html: string): Body {
     const tag = found[2].toLowerCase();
     let href: string | undefined,
       alt: string | undefined,
-      style: string | undefined;
+      style: string | undefined,
+      startAttr: string | undefined;
     let hidden = unseen.has(tag);
     attribute.lastIndex = tagStart.lastIndex;
     for (at = attribute.lastIndex; ; at = attribute.lastIndex) {
@@ -383,6 +968,7 @@ export function readable(html: string): Body {
       if (name === "href") href ??= text;
       else if (name === "alt") alt ??= text;
       else if (name === "style") style ??= text;
+      else if (name === "start") startAttr ??= text;
       else if (name === "hidden") hidden = true;
     }
     pass(tagEnd, at);
@@ -418,36 +1004,149 @@ export function readable(html: string): Body {
       styles[name.toLowerCase()] = is.toLowerCase();
     hidden ||= styles.display === "none" || styles.visibility === "hidden";
     hidden &&= from > shown && again > 0;
+    const parent = open.at(-1)!;
     if (!veil && !hidden) {
-      breaks += gap(tag);
-      if (tag === "li") bullet = "• ";
+      // Nested list inside an item separates by one line, not a full paragraph gap.
+      if ((tag === "ul" || tag === "ol") && parent.list) breaks += 1;
+      else if (tag === "li" && breaks > 0) breaks = Math.max(breaks, 1);
+      else breaks += gap(tag);
       if (tag === "img" && alt) recite(value(alt));
     }
-    if (single.has(tag)) continue;
+    if (single.has(tag) || open.length >= most.depth) continue;
     if (hidden) veil ||= open.length;
-    const parent = open.at(-1)!;
     const spaces = styles["white-space"];
     const target = tag === "a" && href ? value(href) : "";
+    const weight = styles["font-weight"];
+    const fontStyle = styles["font-style"];
+    const ownBold = boldTags.has(tag) || (!!weight && boldWeights.has(weight));
+    const bold =
+      weight && normalWeights.has(weight) && !boldTags.has(tag)
+        ? 0
+        : parent.bold + (ownBold ? 1 : 0);
+    const ownItalic =
+      italicTags.has(tag) || fontStyle === "italic" || fontStyle === "oblique";
+    const italic =
+      fontStyle === "normal" && !italicTags.has(tag)
+        ? 0
+        : parent.italic + (ownItalic ? 1 : 0);
+    const heading = headingOf(tag) || parent.heading;
+    const quote =
+      tag === "blockquote" ? Math.min(parent.quote + 1, 3) : parent.quote;
+    let listBox: Open["listBox"];
+    if (tag === "ul" || tag === "ol") {
+      const startNum =
+        tag === "ol" && startAttr ? Number.parseInt(startAttr, 10) : NaN;
+      const initial =
+        Number.isFinite(startNum) && startNum > 0 && startNum < 100_000
+          ? startNum - 1
+          : 0;
+      listBox = { kind: tag, count: initial, id: ++nextListId };
+    }
+    let list = parent.list;
+    let item = parent.item;
+    let listId = parent.listId;
+    if (tag === "li") {
+      let owner: Open["listBox"];
+      for (let i = open.length - 1; i >= 0; i--) {
+        if (open[i].listBox) {
+          owner = open[i].listBox;
+          break;
+        }
+      }
+      if (owner) {
+        owner.count++;
+        list = owner.kind;
+        item = owner.count;
+        listId = owner.id;
+      } else {
+        list = "ul";
+        item = 1;
+        listId = ++nextListId;
+      }
+    } else if (tag === "ul" || tag === "ol") {
+      // Text directly in a nested list starts fresh when its own <li> opens.
+      list = undefined;
+      item = undefined;
+      listId = undefined;
+    }
     enter({
       tag,
       from,
       exact: spaces ? spaces.startsWith("pre") : parent.exact || tag === "pre",
-      link:
-        tag !== "a"
-          ? parent.link
-          : goals(target)
-            ? { href: target }
-            : undefined,
+      link: tag !== "a" ? parent.link : parseLink(target),
+      bold,
+      italic,
+      heading,
+      quote,
+      listBox,
+      list,
+      item,
+      listId,
+      ownBold,
+      ownItalic,
       block: gap(tag) ? open.length : parent.block,
     });
   }
-  const pieces = parts.flatMap(({ text, link }): Piece[] =>
-    !text
-      ? []
-      : link
-        ? [{ text: honest(text, link.href), href: link.href }]
-        : split(text),
-  );
+
+  // Convert accumulated parts into Pieces, running honest() across full link
+  // runs so split inline tags (e.g. <b>bank</b>.example) cannot fool it.
+  const pieces: Piece[] = [];
+  for (let i = 0; i < parts.length; ) {
+    if (pieces.length >= most.pieces) {
+      cut = true;
+      break;
+    }
+    const part = parts[i];
+    if (!part.text) {
+      i++;
+      continue;
+    }
+    if (part.link) {
+      const link = part.link;
+      let j = i + 1;
+      while (j < parts.length && parts[j].link === link) j++;
+      const combined = parts
+        .slice(i, j)
+        .map((p) => p.text)
+        .join("");
+      const checked = honest(combined, link.targets);
+      const suffix =
+        checked.length > combined.length ? checked.slice(combined.length) : "";
+      for (let k = i; k < j; k++) {
+        if (pieces.length >= most.pieces) {
+          cut = true;
+          break;
+        }
+        const p = parts[k];
+        const text = k === j - 1 ? p.text + suffix : p.text;
+        pieces.push(
+          styled(text, {
+            href: link.href,
+            bold: p.bold,
+            italic: p.italic,
+            heading: p.heading,
+            list: p.list,
+            item: p.item,
+            quote: p.quote,
+          }),
+        );
+      }
+      i = j;
+    } else {
+      const style: Style = {
+        bold: part.bold,
+        italic: part.italic,
+        heading: part.heading,
+        list: part.list,
+        item: part.item,
+        quote: part.quote,
+      };
+      const remaining = most.pieces - pieces.length;
+      const linkedParts = autoLink(part.text, style, remaining);
+      pieces.push(...linkedParts);
+      i++;
+    }
+  }
   if (cut || at < html.length) pieces.push(rest);
   return simple(pieces);
 }

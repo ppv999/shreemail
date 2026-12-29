@@ -3,6 +3,46 @@
 // partial answers, a history of changes, page tokens, and its refusals.
 const encode = (text) => Buffer.from(text).toString("base64url");
 
+function decodeEncodedWords(value) {
+  return value.replace(
+    /=\?UTF-8\?B\?([^?]+)\?=/gi,
+    (_, b64) => Buffer.from(b64, "base64").toString(),
+  );
+}
+
+function parseRawMime(rawBase64Url) {
+  const raw = Buffer.from(rawBase64Url, "base64url").toString();
+  const sep = raw.indexOf("\r\n\r\n");
+  const head = sep >= 0 ? raw.slice(0, sep) : raw;
+  const bodyPart = sep >= 0 ? raw.slice(sep + 4) : "";
+  const unfolded = head.replace(/\r\n[ \t]+/g, " ");
+  const headers = {};
+  for (const line of unfolded.split("\r\n")) {
+    const colon = line.indexOf(":");
+    if (colon < 0) continue;
+    const name = line.slice(0, colon).trim().toLowerCase();
+    const val = line.slice(colon + 1).trim();
+    headers[name] = val;
+  }
+  const encoding = (headers["content-transfer-encoding"] ?? "").toLowerCase();
+  const text =
+    encoding === "base64"
+      ? Buffer.from(bodyPart.replace(/\s+/g, ""), "base64").toString()
+      : bodyPart;
+  const subject = decodeEncodedWords(
+    (headers.subject ?? "").replace(/\?=\s+=\?UTF-8\?B\?/gi, "?==?UTF-8?B?"),
+  );
+  return {
+    raw,
+    to: headers.to ?? "",
+    cc: headers.cc ?? "",
+    subject,
+    inReplyTo: headers["in-reply-to"] ?? "",
+    references: headers.references ?? "",
+    text,
+  };
+}
+
 /** The part of an answer that `fields` asks for, as in "id,payload(body/data)". */
 function pick(value, fields) {
   let at = 0;
@@ -48,6 +88,7 @@ function pick(value, fields) {
 
 export function fakeGmail({ address = "me@example.invalid" } = {}) {
   const box = new Map();
+  const drafts = new Map();
   const log = [];
   const asked = [];
   let step = 1000;
@@ -56,6 +97,8 @@ export function fakeGmail({ address = "me@example.invalid" } = {}) {
   const gmail = {
     /** Every message, by its id. */
     box,
+    /** Every draft, by its draft id -> message id. */
+    drafts,
     /** Every single request, bundled or not, in the order they came. */
     asked,
     /** How many requests travelled. A bundle is one. */
@@ -75,9 +118,29 @@ export function fakeGmail({ address = "me@example.invalid" } = {}) {
         date: Date.now(),
         ...message,
       };
+      m.threadId ??= "t-" + m.id;
       box.set(m.id, m);
+      if (m.labels.includes("DRAFT")) {
+        const draftId = m.draftId ?? "d-" + m.id;
+        m.draftId = draftId;
+        drafts.set(draftId, m.id);
+      }
       record({ messagesAdded: [{ message: { id: m.id } }] });
       return m;
+    },
+    addDraft(draft = {}) {
+      const id = draft.id ?? "dm" + ++step;
+      const draftId = draft.draftId ?? "d" + step;
+      return gmail.add({
+        from: address,
+        to: "",
+        subject: "",
+        text: "",
+        ...draft,
+        id,
+        draftId,
+        labels: ["DRAFT"],
+      });
     },
     relabel(id, added, removed) {
       const m = box.get(id);
@@ -85,12 +148,14 @@ export function fakeGmail({ address = "me@example.invalid" } = {}) {
         .filter((label) => !removed.includes(label))
         .concat(added.filter((label) => !m.labels.includes(label)));
       const change = (labelIds) => [
-        { message: { id, threadId: "t-" + id, labelIds: m.labels }, labelIds },
+        { message: { id, threadId: m.threadId, labelIds: m.labels }, labelIds },
       ];
       if (added.length) record({ labelsAdded: change(added) });
       if (removed.length) record({ labelsRemoved: change(removed) });
     },
     remove(id) {
+      const m = box.get(id);
+      if (m?.draftId) drafts.delete(m.draftId);
       box.delete(id);
       record({ messagesDeleted: [{ message: { id } }] });
     },
@@ -108,13 +173,25 @@ export function fakeGmail({ address = "me@example.invalid" } = {}) {
 
   const matches = (m, q) =>
     q.split(/\s+/).every((word) => {
+      if (!word) return true;
       const not = word.startsWith("-");
       const [, place] = /^-?(?:in|is):(\w+)$/.exec(word) ?? [];
-      const found = place
-        ? m.labels.includes({ drafts: "DRAFT" }[place] ?? place.toUpperCase())
-        : `${m.from} ${m.subject} ${m.text}`
-            .toLowerCase()
-            .includes(word.replace("-", "").toLowerCase());
+      if (place) {
+        const found = m.labels.includes(
+          { drafts: "DRAFT" }[place] ?? place.toUpperCase(),
+        );
+        return found !== not;
+      }
+      const [, fromAddr] = /^-?from:(.+)$/i.exec(word) ?? [];
+      if (fromAddr) {
+        const found = (m.from ?? "")
+          .toLowerCase()
+          .includes(fromAddr.toLowerCase());
+        return found !== not;
+      }
+      const found = `${m.from} ${m.subject} ${m.text}`
+        .toLowerCase()
+        .includes(word.replace("-", "").toLowerCase());
       return found !== not;
     });
   const page = (all, query, size) => {
@@ -127,15 +204,22 @@ export function fakeGmail({ address = "me@example.invalid" } = {}) {
     const headers = [
       ["From", m.from],
       ["To", m.to],
+      ...(m.cc ? [["Cc", m.cc]] : []),
+      ...(m.bcc ? [["Bcc", m.bcc]] : []),
       ["Subject", m.subject],
-      ["Message-ID", `<${m.id}@example.invalid>`],
+      ["Message-ID", m.messageId ?? `<${m.id}@example.invalid>`],
       ["X-Padding", "x".repeat(200)],
       ...(m.replyTo ? [["Reply-To", m.replyTo]] : []),
+      ...(m.inReplyTo ? [["In-Reply-To", m.inReplyTo]] : []),
+      ...(m.references ? [["References", m.references]] : []),
       [
         "Content-Type",
         m.opened
           ? "multipart/report; report-type=disposition-notification"
-          : (m.type ?? "multipart/alternative"),
+          : (m.type ??
+            (m.html || m.attachments?.length || m.parts
+              ? "multipart/alternative"
+              : "text/plain; charset=UTF-8")),
       ],
     ].map(([name, value]) => ({ name, value }));
     const part = (mimeType, text) => ({
@@ -143,34 +227,66 @@ export function fakeGmail({ address = "me@example.invalid" } = {}) {
       filename: "",
       body: { size: text.length, data: encode(text) },
     });
+    const attachmentPart = (a) => {
+      const raw = Buffer.isBuffer(a.data)
+        ? a.data
+        : Buffer.from(a.data ?? "");
+      const headers = [];
+      if (a.contentId) headers.push({ name: "Content-ID", value: a.contentId });
+      if (a.disposition)
+        headers.push({ name: "Content-Disposition", value: a.disposition });
+      return {
+        mimeType: a.mimeType ?? "application/octet-stream",
+        filename: a.filename ?? "",
+        ...(headers.length ? { headers } : {}),
+        body: a.inlineData
+          ? { size: a.size ?? raw.length, data: raw.toString("base64url") }
+          : { size: a.size ?? raw.length, attachmentId: a.id },
+      };
+    };
     const full = query.get("format") !== "metadata";
+    const isSimplePlain =
+      !m.parts && !m.opened && !m.html && !(m.attachments?.length > 0);
     return {
       id: m.id,
-      threadId: "t-" + m.id,
+      threadId: m.threadId,
       labelIds: m.labels,
       snippet: (m.snippet ?? m.text).slice(0, 100).replace(/'/g, "&#39;"),
       internalDate: String(m.date),
       sizeEstimate: 4000,
       payload: {
-        mimeType: "multipart/alternative",
+        mimeType: isSimplePlain ? "text/plain" : "multipart/alternative",
         headers: headers.filter(
           (h) => full || wanted.includes(h.name.toLowerCase()),
         ),
         ...(full
-          ? {
-              parts: m.opened
-                ? [
-                    part("text/plain", "Your message was opened."),
-                    part(
-                      "message/disposition-notification",
-                      `Final-Recipient: rfc822; ${m.opened}\r\nDisposition: manual-action/MDN-sent-manually; displayed\r\n`,
-                    ),
-                  ]
-                : [
-                    part("text/plain", m.text),
-                    ...(m.html ? [part("text/html", m.html)] : []),
-                  ],
-            }
+          ? isSimplePlain
+            ? {
+                filename: "",
+                body: {
+                  size: (m.text ?? "").length,
+                  data: encode(m.text ?? ""),
+                },
+              }
+            : {
+                parts: m.parts
+                  ? m.parts
+                  : m.opened
+                    ? [
+                        part("text/plain", "Your message was opened."),
+                        part(
+                          "message/disposition-notification",
+                          `Final-Recipient: rfc822; ${m.opened}\r\nDisposition: manual-action/MDN-sent-manually; displayed\r\n`,
+                        ),
+                      ]
+                    : [
+                        ...(m.text !== undefined
+                          ? [part("text/plain", m.text)]
+                          : []),
+                        ...(m.html ? [part("text/html", m.html)] : []),
+                        ...(m.attachments ?? []).map(attachmentPart),
+                      ],
+              }
           : {}),
       },
     };
@@ -178,7 +294,17 @@ export function fakeGmail({ address = "me@example.invalid" } = {}) {
   function answer(method, url, body) {
     const path = url.pathname.replace("/gmail/v1/users/me/", "");
     const query = url.searchParams;
-    const [, id, action] = /^messages\/([^/]+)(\/modify)?$/.exec(path) ?? [];
+    const [, attMsgId, attId] =
+      /^messages\/([^/]+)\/attachments\/([^/]+)$/.exec(path) ?? [];
+    if (method === "GET" && attMsgId && attId) {
+      const target = box.get(attMsgId);
+      const att = target?.attachments?.find((a) => a.id === attId);
+      if (!att) return;
+      const raw = Buffer.isBuffer(att.data)
+        ? att.data
+        : Buffer.from(att.data ?? "");
+      return { size: att.size ?? raw.length, data: raw.toString("base64url") };
+    }
     if (path === "profile")
       return { emailAddress: address, historyId: String(step) };
     if (method === "GET" && path === "messages") {
@@ -189,10 +315,116 @@ export function fakeGmail({ address = "me@example.invalid" } = {}) {
         .sort((a, b) => b.date - a.date);
       const [found, nextPageToken] = page(all, query, 100);
       return {
-        messages: found.map((m) => ({ id: m.id, threadId: "t-" + m.id })),
+        messages: found.map((m) => ({ id: m.id, threadId: m.threadId })),
         nextPageToken,
         resultSizeEstimate: all.length,
       };
+    }
+    const [, threadId] = /^threads\/([^/]+)$/.exec(path) ?? [];
+    if (method === "GET" && threadId) {
+      const all = [...box.values()]
+        .filter((m) => m.threadId === threadId)
+        .sort((a, b) => a.date - b.date);
+      if (!all.length) return;
+      return {
+        id: threadId,
+        historyId: String(step),
+        messages: all.map((m) => item(m, query)),
+      };
+    }
+    if (method === "GET" && path === "drafts") {
+      const all = [...drafts.entries()]
+        .map(([draftId, msgId]) => ({ draftId, m: box.get(msgId) }))
+        .filter(({ m }) => m && !m.labels.includes("TRASH"))
+        .sort((a, b) => b.m.date - a.m.date);
+      const [found, nextPageToken] = page(all, query, 100);
+      return {
+        drafts: found.map(({ draftId, m }) => ({
+          id: draftId,
+          message: { id: m.id, threadId: m.threadId },
+        })),
+        nextPageToken,
+        resultSizeEstimate: all.length,
+      };
+    }
+    if (method === "POST" && path === "drafts") {
+      const parsed = parseRawMime(body.message.raw);
+      const draftId = "d" + ++step;
+      const msgId = "dm" + step;
+      const m = gmail.add({
+        id: msgId,
+        draftId,
+        threadId: body.message.threadId || "t-" + msgId,
+        labels: ["DRAFT"],
+        from: address,
+        to: parsed.to,
+        cc: parsed.cc,
+        subject: parsed.subject,
+        text: parsed.text,
+        inReplyTo: parsed.inReplyTo,
+        references: parsed.references,
+        raw: parsed.raw,
+        date: Date.now(),
+      });
+      return {
+        id: draftId,
+        message: { id: m.id, threadId: m.threadId, labelIds: m.labels },
+      };
+    }
+    if (method === "POST" && path === "drafts/send") {
+      const existingId = drafts.get(body.id);
+      if (!existingId) return;
+      const existing = box.get(existingId);
+      drafts.delete(body.id);
+      if (existing) box.delete(existingId);
+      const rawStr = body.message?.raw
+        ? Buffer.from(body.message.raw, "base64url").toString()
+        : (existing?.raw ?? "");
+      const parsed = body.message?.raw
+        ? parseRawMime(body.message.raw)
+        : existing;
+      const sent = gmail.add({
+        id: "sent" + step,
+        threadId: body.message?.threadId || existing?.threadId,
+        labels: ["SENT"],
+        from: address,
+        to: parsed?.to ?? "",
+        cc: parsed?.cc ?? "",
+        subject: parsed?.subject ?? "",
+        text: parsed?.text ?? "",
+        raw: rawStr,
+      });
+      return { id: sent.id, threadId: sent.threadId, labelIds: sent.labels };
+    }
+    const [, draftId] = /^drafts\/([^/]+)$/.exec(path) ?? [];
+    if (draftId) {
+      const msgId = drafts.get(draftId);
+      const m = msgId && box.get(msgId);
+      if (!m) return;
+      if (method === "GET") return { id: draftId, message: item(m, query) };
+      if (method === "PUT") {
+        const parsed = parseRawMime(body.message.raw);
+        m.to = parsed.to;
+        m.cc = parsed.cc;
+        m.subject = parsed.subject;
+        m.text = parsed.text;
+        m.inReplyTo = parsed.inReplyTo;
+        m.references = parsed.references;
+        m.raw = parsed.raw;
+        if (body.message.threadId) m.threadId = body.message.threadId;
+        m.date = Date.now();
+        record({ messagesAdded: [{ message: { id: m.id } }] });
+        return {
+          id: draftId,
+          message: { id: m.id, threadId: m.threadId, labelIds: m.labels },
+        };
+      }
+      if (method === "DELETE") {
+        drafts.delete(draftId);
+        box.delete(msgId);
+        record({ messagesDeleted: [{ message: { id: msgId } }] });
+        return { deleted: true };
+      }
     }
     if (path === "history") {
       const start = Number(query.get("startHistoryId"));
@@ -209,18 +441,35 @@ export function fakeGmail({ address = "me@example.invalid" } = {}) {
       };
     }
     if (method === "POST" && path === "messages/send") {
+      const parsed = parseRawMime(body.raw);
       const sent = gmail.add({
         id: "sent" + step,
+        threadId: body.threadId,
         labels: ["SENT"],
-        raw: Buffer.from(body.raw, "base64url").toString(),
+        from: address,
+        to: parsed.to,
+        cc: parsed.cc,
+        subject: parsed.subject,
+        text: parsed.text,
+        raw: parsed.raw,
       });
       return { id: sent.id, threadId: body.threadId, labelIds: sent.labels };
     }
+    const [, id, action] =
+      /^messages\/([^/]+)(\/(?:modify|trash|untrash))?$/.exec(path) ?? [];
     const m = box.get(id);
     if (!m) return;
-    if (action) {
+    if (action === "/modify") {
       gmail.relabel(id, body.addLabelIds, body.removeLabelIds);
-      return { id, threadId: "t-" + id, labelIds: m.labels };
+      return { id, threadId: m.threadId, labelIds: m.labels };
+    }
+    if (action === "/trash") {
+      gmail.relabel(id, ["TRASH"], ["INBOX"]);
+      return { id, threadId: m.threadId, labelIds: m.labels };
+    }
+    if (action === "/untrash") {
+      gmail.relabel(id, [], ["TRASH"]);
+      return { id, threadId: m.threadId, labelIds: m.labels };
     }
     return item(m, query);
   }
@@ -242,6 +491,7 @@ export function fakeGmail({ address = "me@example.invalid" } = {}) {
       ];
     const data = answer(method, url, body);
     if (!data) return [404, { error: { code: 404 } }];
+    if (method === "DELETE") return [204, undefined];
     const fields = url.searchParams.get("fields");
     return [200, fields ? pick(data, fields) : data];
   }
@@ -259,8 +509,11 @@ export function fakeGmail({ address = "me@example.invalid" } = {}) {
       );
       return {
         status,
-        headers: { "Content-Type": "application/json; charset=UTF-8" },
-        body: JSON.stringify(data),
+        headers:
+          status === 204
+            ? {}
+            : { "Content-Type": "application/json; charset=UTF-8" },
+        body: status === 204 ? null : JSON.stringify(data),
       };
     }
     const mark = /boundary=(\S+)/.exec(headers.get("content-type"))[1];

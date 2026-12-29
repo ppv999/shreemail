@@ -1,15 +1,19 @@
 import { modifier } from "@/lib/shortcut-key";
 import { useState, type ReactNode } from "react";
+import { X } from "lucide-react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Command } from "cmdk";
 import { format } from "date-fns";
 import type { Email } from "@workspace/api-client-react";
 import { THEMES, type Theme } from "@/hooks/use-theme";
+import { useBack } from "@/lib/back";
 import { can, isSnoozed, VIEWS, type ActionId, type View } from "@/lib/mail";
 import { suggestReminders } from "@/lib/remind";
+import { byTouch } from "@/lib/touch";
 import { cn } from "@/lib/utils";
 import { Key } from "./bits";
 
+/** In the middle of a screen. On a phone it comes up from below. */
 export function Window({
   title,
   description,
@@ -23,24 +27,37 @@ export function Window({
   className?: string;
   children: ReactNode;
 }) {
+  useBack("window", true, onClose);
   return (
     <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-background/75" />
-        <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-3">
+        <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-3 max-md:bottom-auto max-md:h-[var(--seen,100dvh)] max-md:items-end max-md:p-0">
           <Dialog.Content
             className={cn(
-              "window pop-in pointer-events-auto flex max-h-[84dvh] w-full flex-col overflow-hidden rounded-[2px] bg-popover text-popover-foreground outline-none",
+              "window pop-in sheet pointer-events-auto relative flex max-h-[84dvh] w-full flex-col overflow-hidden rounded-[2px] bg-popover text-popover-foreground outline-none max-md:max-h-[88%] max-md:max-w-none",
               className,
             )}
+            onOpenAutoFocus={(e) => {
+              if (!byTouch()) return;
+              // In a field it would bring up the keyboard over the choices.
+              e.preventDefault();
+              (e.currentTarget as HTMLElement).focus();
+            }}
           >
-            <Dialog.Title className="label shrink-0 truncate px-5 pt-4">
+            <Dialog.Title className="label shrink-0 truncate px-5 pt-4 max-md:pb-1 max-md:pr-16 max-md:pt-[17px]">
               {title}
             </Dialog.Title>
             <Dialog.Description className="sr-only">
               {description}
             </Dialog.Description>
             {children}
+            <Dialog.Close
+              aria-label="Close"
+              className="icon-button absolute right-2 top-1.5 md:hidden"
+            >
+              <X size={20} strokeWidth={1.7} />
+            </Dialog.Close>
           </Dialog.Content>
         </div>
       </Dialog.Portal>
@@ -70,7 +87,7 @@ export function RemindMe({
   return (
     <Window
       title={`Remind me: ${subject}`}
-      description="Type a time, then press Enter. The message returns to your inbox then."
+      description="Choose or type a time. The message returns to your inbox then."
       onClose={onClose}
       className="h-[min(420px,84dvh)] max-w-[600px]"
     >
@@ -81,10 +98,14 @@ export function RemindMe({
         className="flex min-h-0 flex-1 flex-col"
       >
         <Command.Input
-          autoFocus
+          autoFocus={!byTouch()}
           value={text}
           onValueChange={setText}
-          placeholder="Try: tomorrow, 3d, next week, fri 9am"
+          placeholder={
+            byTouch()
+              ? "Or type: fri 9am"
+              : "Try: tomorrow, 3d, next week, fri 9am"
+          }
           data-testid="input-remind"
           className={INPUT}
         />
@@ -127,8 +148,9 @@ export interface PaletteHandlers {
   onSearch: () => void;
   onUndo: () => void;
   onHelp: () => void;
+  onSettings: () => void;
   onMenu: () => void;
-  onTool?: (tool: "drafts" | "ask" | "ai" | "connections") => void;
+  onTool?: (tool: "drafts" | "ask" | "ai") => void;
   onTheme: (theme: Theme) => void;
   onClose: () => void;
 }
@@ -277,7 +299,13 @@ export function Palette({
     !!on.onTool && {
       label: "Connected assistants",
       words: ["mcp", "claude", "chatgpt", "approve"],
-      run: () => on.onTool?.("connections"),
+      run: () => on.onTool?.("ai"),
+    },
+    {
+      label: "Settings",
+      keys: [","],
+      words: ["appearance", "theme", "account", "preferences"],
+      run: on.onSettings,
     },
     { label: "Open Folder List", keys: ["←"], words: ["menu"], run: on.onMenu },
     {
@@ -323,7 +351,7 @@ export function Palette({
         className="flex min-h-0 flex-1 flex-col"
       >
         <Command.Input
-          autoFocus
+          autoFocus={!byTouch()}
           placeholder="Type a command"
           data-testid="input-command"
           className={INPUT}
@@ -405,6 +433,7 @@ const HELP: { title: string; rows: [string[], string][] }[] = [
       [[modifier, "J"], "Write with AI while composing"],
       [[modifier, ";"], "Insert snippet while writing"],
       [["/"], "Search"],
+      [[","], "Settings"],
       [[modifier, "K"], "Command menu"],
       [["?"], "This list"],
     ],
@@ -415,6 +444,14 @@ const HELP: { title: string; rows: [string[], string][] }[] = [
   },
 ];
 
+const SWIPES: (typeof HELP)[number]["rows"] = [
+  [["Swipe left"], "Done"],
+  [["Swipe right"], "Remind me"],
+  [["Pull down"], "Check for new mail"],
+  [["Tap beside the name"], "Select"],
+  [["Swipe from the edge"], "Back"],
+];
+
 export function Help({
   onClose,
   gmail = false,
@@ -422,6 +459,27 @@ export function Help({
   onClose: () => void;
   gmail?: boolean;
 }) {
+  if (byTouch())
+    return (
+      <Window
+        title="Swipes"
+        description="What a finger does in this inbox."
+        onClose={onClose}
+        className="max-w-[480px]"
+      >
+        <dl className="pane-scroll px-5 pb-5 pt-2">
+          {SWIPES.map(([how, what]) => (
+            <div
+              key={what}
+              className="flex min-h-[50px] items-center justify-between gap-4 border-t py-2 first:border-t-0"
+            >
+              <dt className="font-medium">{what}</dt>
+              <dd className="text-right text-muted-foreground">{how}</dd>
+            </div>
+          ))}
+        </dl>
+      </Window>
+    );
   return (
     <Window
       title="Keyboard shortcuts"
@@ -441,6 +499,7 @@ export function Help({
                   [
                     "C",
                     "R",
+                    "F",
                     `${modifier} J`,
                     `${modifier} ;`,
                     `${modifier} ↵`,
@@ -449,7 +508,11 @@ export function Help({
                     "K ↑",
                     "S",
                     "E",
+                    "U",
+                    "#",
+                    "Z",
                     "/",
+                    ",",
                     "↵",
                     "esc",
                   ].includes(keys.join(" ")),

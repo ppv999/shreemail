@@ -160,7 +160,7 @@ const modes = [
   [
     "modify",
     "Manage mail",
-    "Read, send, reply, archive, star and change read status.",
+    "Read, send, reply, save drafts, archive, trash, star and change read status.",
   ],
 ] as const;
 
@@ -195,7 +195,7 @@ function Setup({
         <Link
           href="/inbox"
           data-testid="link-welcome"
-          className="flex items-center gap-2.5 self-start"
+          className="inline-flex min-h-11 items-center gap-2.5 self-start"
         >
           <Mark className="size-9" />
           <span className="display text-[17px]">ShreeMail</span>
@@ -210,7 +210,7 @@ function Setup({
         <Link
           href="/inbox"
           data-testid="link-sample-inbox"
-          className="text-link inline-flex items-center gap-2 text-sm font-medium"
+          className="text-link inline-flex min-h-11 items-center gap-2 text-sm font-medium"
         >
           <ArrowLeft size={16} />
           Trial inbox
@@ -235,7 +235,10 @@ function Setup({
                 : "Choose your access level, then continue to Google to review permissions."}
           </p>
         </section>
-        <Link className="text-link mt-4 inline-block text-sm" href="/notices">
+        <Link
+          className="text-link mt-2 inline-flex min-h-11 items-center text-sm"
+          href="/notices"
+        >
           How ShreeMail handles your data
         </Link>
         <fieldset disabled={busy} className="mt-7">

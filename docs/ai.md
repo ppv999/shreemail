@@ -29,7 +29,7 @@ To save the person's money, a mail is also stripped before a summary or suggeste
 
 ## Gmail
 
-Before the first use the app shows what will be sent and to whom, and asks. The answer is stored for the provider in use (`personal_ai.gmail`). Changing the provider ends it, so the app asks again, also on the way back. The page marks text from Gmail, and the server refuses marked text without the agreement. _AI settings_ under **Aa** takes it back.
+Before the first use the app shows what will be sent and to whom, and asks. The answer is stored for the provider in use (`personal_ai.gmail`). Changing the provider ends it, so the app asks again, also on the way back. The page marks text from Gmail, and the server refuses marked text without the agreement. **Settings → AI** takes it back.
 
 The text goes from the browser through this server to the provider. Neither the text nor the answer is stored or logged. Google does not allow training AI models on Gmail data, and wants the privacy policy to name who receives it. Keep `src/pages/notices.html` true when something changes here.
 

@@ -6,6 +6,7 @@ import { ErrorBoundary } from "@/components/error-boundary";
 import { Provider as TooltipProvider } from "@radix-ui/react-tooltip";
 import { inboxPrefetch } from "@/hooks/use-mailbox";
 import { useTimeSpent } from "@/hooks/use-time-spent";
+import "@/lib/back";
 import { remember, remembered } from "@/lib/linked";
 import { part } from "@/lib/part";
 import { useOver, usePerson } from "@/lib/session";
@@ -14,9 +15,7 @@ import { Shell } from "@/components/shell";
 const Connect = part(() => import("./pages/connect"));
 const MailPage = part(() => import("./pages/mail"));
 const Welcome = part(() => import("./pages/welcome"));
-const Demo = part(() =>
-  import("./pages/welcome").then((page) => ({ default: page.Demo })),
-);
+const Demo = part(() => import("./pages/demo"));
 const Notices = part(() => import("./pages/notices"));
 const SignIn = part(() => import("./pages/sign-in"));
 const AccountPage = part(() => import("./pages/account"));

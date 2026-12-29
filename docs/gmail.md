@@ -58,16 +58,22 @@ Keep `MAIL_VAULT_KEY`. With another key every link ends and people have to link 
 - Reads go out in bundles to one address (`src/gmail/client.ts`). Browsers ask Google's permission before each new address, so this halves the wait for every message.
 - Each person has 6,000 units a minute. Guessing ahead stops at 3,500, so what the person asks for always has room. Answers Gmail holds back are asked for again with growing pauses.
 - Headers are fetched once. After that `history.list` says what changed, every 30 seconds and when the tab comes back.
-- Read marks, stars and archiving show at once and are undone if Gmail refuses.
+- Read marks, stars, archiving and moving to Trash (`users.messages.trash` / `untrash`) show at once and are undone if Gmail refuses. ShreeMail never deletes messages permanently.
+- Conversations (`users.threads.get`) load only when a message is open, strictly after its own text, so the list stays one row per message and opening a message is never delayed. Other messages in the thread appear oldest first as folded rows and are read and marked like any other when unfolded.
+- Drafts are kept as real Gmail drafts (`users.drafts`), never stored by ShreeMail. A draft with attachments or formatting made in Gmail opens in Gmail instead of our composer so nothing is damaged. Deleting a draft is the only permanent removal, and always asks first.
 
-## Reading formatted mail
+## Reading formatted mail and attachments
 
-Anybody can send any HTML. A browser's own parser needs minutes for 20 KB of the wrong kind, so `src/gmail/readable.ts` goes through a message once, takes its words and links, and stops after 200,000 letters or 50,000 steps. It never puts HTML on the page and requests nothing.
+Anybody can send any HTML. A browser's own parser needs minutes for 20 KB of the wrong kind, so `src/gmail/readable.ts` goes through a message once in linear time and stops after 200,000 letters, 50,000 steps, 200 levels of nesting, or 10,000 pieces. It never puts a sender's HTML on the page (no `dangerouslySetInnerHTML`, no `DOMParser`) and requests nothing.
 
+- `client.ts` reads `text/html` first whenever it contains usable text, and falls back to `text/plain` otherwise.
+- `readable.ts` keeps bold, italic, headings, bullet and numbered lists, quoted text, and `http:`, `https:`, `mailto:` and `tel:` links, and collapses three or more line breaks to two in both HTML and plain text. Plain text also turns conservative whole-word `*bold*`, `[words](https://...)` links and `> ` quoted lines into formatted pieces. `reader.tsx` draws them with its own React elements.
+- `textOf()` returns plain text without marks, for AI and reply quotes.
 - What the sender hid stays hidden only when its own tag ends it. Otherwise the rest of the message would go with it, so that part is read again and shown.
-- A link whose words name another site shows the real one behind them. That covers words that are a site or an address, or hold one starting with `www.` or `https://`. A name inside a sentence ("Sign in at example.com") is left alone: in ordinary mail these are mostly names like "ASP.NET".
+- A link whose words name another site shows the real one behind them (even when inline tags split the words). That covers words that are a site or an address, or hold one starting with `www.` or `https://`. A name inside a sentence ("Sign in at example.com") is left alone: in ordinary mail these are mostly names like "ASP.NET".
 - Subjects and names are cut at 2,000 letters, because one endless line in the list keeps a browser busy just as well.
 - A long message is drawn in blocks that begin where a line ends, so nobody sees them. One long text in both directions (Hebrew or Arabic with Latin words) takes a browser many seconds, short ones do not.
+- Attachments appear under the message with sanitized file names (path separators, control characters and bidi overrides stripped), MIME type and size. Inline images referenced by `cid:` in rendered HTML are skipped unless the message has no other usable HTML text. Nothing is fetched until clicked, when the browser requests `messages/{id}/attachments/{attachmentId}` directly from Google and saves it as a `Blob` download without ever opening it in the page. Because the list's `format=metadata` request does not include MIME parts, a paper clip appears in the list only for messages whose full payload has already been loaded (no extra requests are made).
 
 ## Nothing unsent is lost
 

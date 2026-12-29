@@ -985,7 +985,8 @@ test("Gmail send failures leave a recoverable draft without automatic retries", 
 });
 
 test("landing page opens the five-message demo and all advertised controls work without mail requests", async () => {
-  const { default: Welcome, Demo } = await import("@/pages/welcome");
+  const { default: Welcome } = await import("@/pages/welcome");
+  const { default: Demo } = await import("@/pages/demo");
   const { Router, Route } = await import("wouter");
   const { memoryLocation } = await import("wouter/memory-location");
   const { hook } = memoryLocation({ path: "/" });
@@ -1039,6 +1040,27 @@ test("landing page opens the five-message demo and all advertised controls work 
   await click("header a");
   await click("[data-testid=link-demo]");
   expect(count()).toBe(5);
+  // Demo has one Settings gear button and comma shortcut, showing only what works there.
+  const gear = document.querySelector('header [aria-label="Settings"]');
+  expect(gear).not.toBeNull();
+  key(",");
+  const dlg = document.querySelector('[role="dialog"]');
+  expect(dlg).not.toBeNull();
+  expect(dlg.textContent).toContain("Accent color");
+  expect(dlg.textContent).not.toContain("Message previews");
+  expect(dlg.textContent).not.toContain("Leaving a message you are writing");
+  expect(dlg.textContent).not.toContain("Your AI provider");
+  expect(dlg.querySelector('[role="tablist"]')).toBeNull();
+  act(() => {
+    dlg.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
   expect(network).not.toHaveBeenCalled();
 });
 
@@ -1215,7 +1237,9 @@ test("connected assistants shows exact trial send, countdown, cancellation and r
   const modal = () => document.querySelector("[role=dialog]");
   expect(modal().textContent).toContain("sample@example.invalid");
   expect(modal().textContent).toContain("Review this exact version");
-  expect(modal().querySelector("input").value).toBe(state.url);
+  expect(modal().querySelector('input[aria-label="MCP URL"]').value).toBe(
+    state.url,
+  );
   await click("Approve ·");
   expect(modal().textContent).toContain("Saving in");
   await tick(5000);

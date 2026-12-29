@@ -5,6 +5,7 @@ import { NotNow, type Gmail, type Message } from "./client";
 export const folders = {
   Inbox: "in:inbox",
   Starred: "is:starred",
+  Drafts: "in:drafts",
   Sent: "in:sent",
   Archived: "-in:inbox -in:sent -in:drafts",
   Trash: "in:trash",
@@ -15,7 +16,9 @@ export function belongs(folder: Folder, labels: string[]) {
   const has = (label: string) => labels.includes(label);
   if (folder === "Trash") return has("TRASH");
   if (has("TRASH") || has("SPAM")) return false;
-  if (folder === "Archived") return !has("INBOX");
+  if (folder === "Drafts") return has("DRAFT");
+  if (folder === "Archived")
+    return !has("INBOX") && !has("SENT") && !has("DRAFT");
   return has(
     folder === "Inbox" ? "INBOX" : folder === "Starred" ? "STARRED" : "SENT",
   );
@@ -197,7 +200,7 @@ export function useGmailList(
     more: !!shown.next,
     refresh: useStable(() => {
       api.invalidateLists();
-      void run("refresh");
+      return run("refresh");
     }),
     older: useStable(() => {
       if (shown.next && !busy) void run("older");

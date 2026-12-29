@@ -1,15 +1,21 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowLeft, ArrowRight, Reply, Search } from "lucide-react";
 import { Link } from "wouter";
 import { Key, Mark } from "@/components/mail/bits";
 import { Photo } from "@/components/photo";
 import { useNight } from "@/hooks/use-night";
-import { cn } from "@/lib/utils";
 
 /** The home page is a night scene in either theme, like its photographs. */
 export default function Welcome() {
   useNight();
   useEffect(() => {
     document.title = "ShreeMail";
+    // "Try demo" then opens at once.
+    const ahead = window.setTimeout(
+      () => import("./demo").catch(() => {}),
+      2e3,
+    );
+    return () => window.clearTimeout(ahead);
   }, []);
   return (
     <main className="night h-dvh overflow-y-auto overflow-x-hidden">
@@ -22,7 +28,7 @@ export default function Welcome() {
 
 const CODE = "https://github.com/ppv999/shreemail";
 const TOP_LINK =
-  "inline-flex min-h-10 items-center text-base font-semibold underline underline-offset-4";
+  "inline-flex min-h-11 shrink-0 items-center whitespace-nowrap text-base font-semibold underline underline-offset-4";
 
 /** Scrolls away in layers: each has its own `--lag` behind the page. */
 function Hero() {
@@ -37,10 +43,12 @@ function Hero() {
         />
       </div>
 
-      <header className="layer relative z-10 flex items-center gap-5 px-5 pt-5 [--lag:45dvh] md:gap-8 md:px-10 md:pt-8">
-        <span className="mr-auto inline-flex items-center gap-2.5">
-          <Mark className="size-10" />
-          <span className="display text-[19px]">ShreeMail</span>
+      <header className="layer relative z-10 flex items-center gap-4 px-4 pt-5 [--lag:45dvh] sm:gap-5 sm:px-5 md:gap-8 md:px-10 md:pt-8">
+        <span className="mr-auto inline-flex min-w-0 items-center gap-2 sm:gap-2.5">
+          <Mark className="size-8 shrink-0 sm:size-10" />
+          <span className="display truncate text-[17px] sm:text-[19px]">
+            ShreeMail
+          </span>
         </span>
         <a href={CODE} data-testid="link-code" className={TOP_LINK}>
           <span className="max-xl:hidden">Open source on&nbsp;</span>GitHub
@@ -70,18 +78,18 @@ function Hero() {
             Open source. Try five sample emails first.
           </p>
         </div>
-        <div className="grid grid-cols-2 gap-2 md:flex wide:flex">
+        <div className="grid grid-cols-2 gap-2 max-[340px]:grid-cols-1 md:flex wide:flex">
           <Link
             href="/demo"
             data-testid="link-demo"
-            className="btn trial-action !min-h-[54px] md:!px-8 md:!text-[16px]"
+            className="btn trial-action !min-h-[54px] text-center md:!px-8 md:!text-[16px]"
           >
             Try demo
           </Link>
           <Link
             href="/sign-in"
             data-testid="link-open-gmail"
-            className="btn-line !min-h-[54px] !px-2 md:!px-6 md:!text-[16px]"
+            className="btn-line !min-h-[54px] !px-2 text-center md:!px-6 md:!text-[16px]"
           >
             Open your Gmail
           </Link>
@@ -97,6 +105,15 @@ const HABITS: [string[], string, string][] = [
   [["R"], "Reply,", "with ten seconds to call it back."],
   [["/"], "Find", "anything in all your mail."],
 ];
+/** What a finger does in the place of those keys. */
+const SWIPES = [
+  [ArrowLeft, "File", "what is dealt with. It leaves your inbox."],
+  [ArrowRight, "Star", "what you will need again."],
+  [Reply, "Reply,", "with ten seconds to call it back."],
+  [Search, "Find", "anything in all your mail."],
+] as const;
+const HABIT =
+  "flex items-center gap-4 border-t border-foreground/25 py-3 text-[16px] md:text-[17px]";
 
 function Hundreds() {
   return (
@@ -110,17 +127,25 @@ function Hundreds() {
       </h2>
       <div className="max-w-[430px]">
         <h3 className="pb-4 text-[min(20px,5vw)] font-bold md:text-[22px]">
-          Fast, because every move is one{" "}
-          <span className="pointer-coarse:hidden">key.</span>
-          <span className="hidden pointer-coarse:inline">tap.</span>
+          Fast, because every move is one <span className="by-key">key.</span>
+          <span className="by-touch">swipe or&nbsp;tap.</span>
         </h3>
-        <dl>
+        <dl className="by-touch">
+          {SWIPES.map(([Icon, name, rest]) => (
+            <div key={name} className={HABIT}>
+              <dt className="shrink-0">
+                <Icon size={22} strokeWidth={1.8} aria-hidden />
+              </dt>
+              <dd className="text-foreground/80">
+                <strong className="text-foreground">{name}</strong> {rest}
+              </dd>
+            </div>
+          ))}
+        </dl>
+        <dl className="by-key">
           {HABITS.map(([keys, name, rest]) => (
-            <div
-              key={name}
-              className="flex items-center gap-4 border-t border-foreground/25 py-3 text-[16px] md:text-[17px]"
-            >
-              <dt className="flex w-[62px] shrink-0 gap-1.5 pointer-coarse:hidden">
+            <div key={name} className={HABIT}>
+              <dt className="flex w-[62px] shrink-0 gap-1.5">
                 {keys.map((k) => (
                   <Key
                     key={k}
@@ -138,212 +163,6 @@ function Hundreds() {
         </dl>
       </div>
     </section>
-  );
-}
-
-interface Sample {
-  id: number;
-  from: string;
-  subject: string;
-  time: string;
-  body: string;
-}
-
-const SAMPLES: Sample[] = [
-  {
-    id: 1,
-    from: "Ines Marchetti",
-    subject: "Second proof of the spring list",
-    time: "09:42",
-    body: "The second proof is back from the printer and the blacks are finally right. Page 14 still has the old caption, so I have marked it.\n\nIf you can look before four, they will hold the press for us.",
-  },
-  {
-    id: 2,
-    from: "Tobias Renner",
-    subject: "Thursday, moved to 15:30",
-    time: "09:17",
-    body: "Room 6 is taken all morning, so I moved us to 15:30. Same people, same agenda, slightly better coffee.\n\nNothing to prepare. Bring the question you raised last week.",
-  },
-  {
-    id: 3,
-    from: "Adaeze Obi",
-    subject: "Two paragraphs I would cut",
-    time: "08:55",
-    body: "I read the whole draft on the train. It is good, and it gets better the moment it starts, which is currently paragraph three.\n\nTry it without the first two and tell me if you miss them.",
-  },
-  {
-    id: 4,
-    from: "Mikkel Strand",
-    subject: "Keys are with the neighbour",
-    time: "08:31",
-    body: "We left early to miss the ferry queue. Keys are with the neighbour in number 9, who is home until noon.\n\nThe window in the back room sticks. Lift, then push.",
-  },
-  {
-    id: 5,
-    from: "Farah Siddiqui",
-    subject: "Contract, clause 7",
-    time: "08:04",
-    body: "Their lawyer accepted everything except clause 7. They want sixty days and we said forty-five.\n\nI think we should take it. Say yes and I will send the signed copy today.",
-  },
-];
-
-/** A working slice of the inbox, driven by the same keys. */
-export function Demo() {
-  useEffect(() => {
-    document.title = "Inbox demo · ShreeMail";
-  }, []);
-  const [done, setDone] = useState<number[]>([]);
-  const [cursor, setCursor] = useState(0);
-  const mail = SAMPLES.filter((m) => !done.includes(m.id));
-  const at = Math.min(cursor, Math.max(0, mail.length - 1));
-  const current = mail[at];
-
-  const press = (key: string) => {
-    if (key === "j" && mail.length)
-      setCursor(Math.min(at + 1, mail.length - 1));
-    else if (key === "k" && mail.length) setCursor(Math.max(at - 1, 0));
-    else if (key === "e" && current) setDone([...done, current.id]);
-    else if (key === "z" && done.length) {
-      const back = done[done.length - 1];
-      const rest = done.slice(0, -1);
-      setDone(rest);
-      setCursor(
-        SAMPLES.filter((m) => !rest.includes(m.id)).findIndex(
-          (m) => m.id === back,
-        ),
-      );
-    }
-  };
-  const latest = useRef(press);
-  latest.current = press;
-  useEffect(() => {
-    const listen = (e: KeyboardEvent) => {
-      if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.repeat && !["j", "k"].includes(e.key)) return;
-      latest.current(e.key.toLowerCase());
-    };
-    window.addEventListener("keydown", listen);
-    return () => window.removeEventListener("keydown", listen);
-  }, []);
-
-  const keys: [string, string, boolean][] = [
-    ["j", "Next", at >= mail.length - 1],
-    ["k", "Previous", at <= 0],
-    ["e", "Done", !current],
-    ["z", "Undo", !done.length],
-  ];
-
-  return (
-    <main className="pane-scroll h-dvh px-4 md:px-10">
-      <div className="mx-auto max-w-[1200px] pb-8">
-        <header className="flex items-center justify-between gap-2 py-5 md:py-8">
-          <Link
-            href="/"
-            className="display inline-flex items-center gap-2 text-lg"
-          >
-            <Mark className="size-8" />
-            ShreeMail
-          </Link>
-          <Link href="/" className="text-link text-sm">
-            Back to home
-          </Link>
-        </header>
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-5 md:pt-6">
-          <h1 className="display text-[32px] md:text-[52px]">Inbox demo</h1>
-          <button
-            type="button"
-            className="btn-quiet underline underline-offset-4"
-            onClick={() => {
-              setCursor(0);
-              setDone([]);
-            }}
-          >
-            Reset demo
-          </button>
-        </div>
-        <p className="mb-5 text-sm text-muted-foreground md:text-base">
-          Select a sample email or use J and K to move. Press E to mark it done
-          and Z to undo.
-        </p>
-        <div className="grid border-y-2 border-foreground md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-          <div className="flex flex-col md:border-r">
-            <ul className="min-h-[200px] flex-1 md:min-h-[260px]">
-              {mail.map((m, i) => (
-                <li key={m.id}>
-                  <button
-                    type="button"
-                    onClick={() => setCursor(i)}
-                    aria-current={i === at}
-                    data-testid={`button-trial-${m.id}`}
-                    className={cn(
-                      "grid h-10 md:h-[52px] w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-4 px-4 text-left lg:grid-cols-[150px_minmax(0,1fr)_auto]",
-                      i === at ? "mail-current" : "hover:bg-muted",
-                    )}
-                  >
-                    <span className="hidden truncate font-bold lg:block">
-                      {m.from}
-                    </span>
-                    <span className="truncate">{m.subject}</span>
-                    <span className="text-[13px] text-muted-foreground">
-                      {m.time}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-            <div className="grid grid-cols-4 border-t">
-              {keys.map(([key, label, off]) => (
-                <button
-                  key={key}
-                  type="button"
-                  disabled={off}
-                  onClick={() => press(key)}
-                  data-testid={`button-trial-key-${key}`}
-                  className="group flex h-[60px] md:h-[76px] flex-col items-center justify-center gap-1 border-r transition-colors duration-75 last:border-r-0 hover:bg-foreground hover:text-background disabled:pointer-events-none disabled:opacity-35"
-                >
-                  <kbd className="display text-[24px] uppercase">{key}</kbd>
-                  <span className="text-[13px]">{label}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-          <article
-            aria-live="polite"
-            className="flex flex-col px-2 py-5 max-md:border-t md:min-h-[360px] md:px-8 md:py-9"
-          >
-            {current ? (
-              <>
-                <h3 className="display text-balance text-[22px] md:text-[30px]">
-                  {current.subject}
-                </h3>
-                <p className="mt-4 text-[14px] text-muted-foreground">
-                  {current.from}, {current.time}
-                </p>
-                <p className="prose-mail mt-4 max-w-[52ch] whitespace-pre-wrap">
-                  {current.body}
-                </p>
-              </>
-            ) : (
-              <>
-                <h3 className="display text-[34px]">You’re all caught up.</h3>
-                <p className="prose-mail mt-5">
-                  Press Z or select Undo to bring back the last message.
-                </p>
-              </>
-            )}
-          </article>
-        </div>
-        <footer className="mt-6 flex flex-wrap items-center justify-between gap-5">
-          <p className="max-w-[60ch] text-sm leading-relaxed text-muted-foreground">
-            This demo resets when you leave. Sign in to read and answer your own
-            Gmail here.
-          </p>
-          <Link href="/sign-in" className="btn trial-action !min-h-11">
-            Open your Gmail
-          </Link>
-        </footer>
-      </div>
-    </main>
   );
 }
 
@@ -402,17 +221,25 @@ function Closing() {
           </div>
         ))}
       </dl>
-      <footer className="flex flex-wrap items-center gap-x-6 gap-y-3 border-t px-5 py-6 text-[14px] text-muted-foreground md:px-10">
-        <span className="mr-auto inline-flex items-center gap-2 text-foreground">
+      <footer className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t px-5 py-5 text-[14px] text-muted-foreground md:px-10">
+        <span className="inline-flex min-h-11 items-center gap-2 text-foreground">
           <Mark className="size-8" />
           <span className="display text-[15px]">ShreeMail</span>
         </span>
-        <Link className="text-link py-1 hover:text-foreground" href="/notices">
-          Privacy policy and terms
-        </Link>
-        <Link className="text-link py-1 hover:text-foreground" href="/sign-in">
-          Sign in
-        </Link>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+          <Link
+            className="text-link inline-flex min-h-11 items-center whitespace-nowrap hover:text-foreground"
+            href="/notices"
+          >
+            Privacy policy and terms
+          </Link>
+          <Link
+            className="text-link inline-flex min-h-11 items-center whitespace-nowrap hover:text-foreground"
+            href="/sign-in"
+          >
+            Sign in
+          </Link>
+        </div>
       </footer>
     </section>
   );

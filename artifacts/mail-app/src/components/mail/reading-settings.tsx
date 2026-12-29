@@ -1,18 +1,12 @@
 import { Check } from "lucide-react";
-import { useContext, useState } from "react";
+import { useState } from "react";
 import {
   choices,
   setReading,
   useReading,
   useReadingAttributes,
 } from "@/hooks/use-reading";
-import {
-  Popover,
-  PopoverTrigger,
-  PopoverContent,
-} from "@/components/ui/popover";
-import { THEMES, type Theme } from "@/hooks/use-theme";
-import { Personal } from "./personal";
+import { THEMES, useTheme } from "@/hooks/use-theme";
 
 const labels = {
   density: "Inbox spacing",
@@ -20,16 +14,38 @@ const labels = {
   font: "Reading font",
   size: "Reading size",
 };
-export function ReadingSettings() {
+
+export function ReadingSettings({ demo = false }: { demo?: boolean } = {}) {
+  const [theme, setTheme] = useTheme();
   const reading = useReading();
   const attributes = useReadingAttributes();
   const [saved, setSaved] = useState(true);
+  const fields = (Object.keys(labels) as (keyof typeof labels)[]).filter(
+    (field) => !demo || field !== "previews",
+  );
   return (
     <div {...attributes}>
+      <div role="group" aria-label="Theme">
+        <h3 className="label mb-2">Theme</h3>
+        <div className="flex gap-1 rounded-lg bg-muted p-1">
+          {THEMES.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              aria-pressed={theme === t.id}
+              data-testid={`button-theme-${t.id}`}
+              className="min-h-9 flex-1 rounded-md text-sm font-medium text-muted-foreground hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm pointer-coarse:min-h-11"
+              onClick={() => setTheme(t.id)}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </div>
       <fieldset
         className="mt-5 min-w-0"
         onKeyDown={(event) => {
-          // Let native radio navigation take priority over the drawer shortcuts.
+          // Let native radio navigation stay within the swatches.
           if (event.key.startsWith("Arrow")) event.stopPropagation();
         }}
       >
@@ -68,7 +84,7 @@ export function ReadingSettings() {
           <span className="ml-auto text-xs text-muted-foreground">9:41</span>
         </div>
       </fieldset>
-      {(Object.keys(labels) as (keyof typeof labels)[]).map((field) => (
+      {fields.map((field) => (
         <div
           key={field}
           role="group"
@@ -82,7 +98,7 @@ export function ReadingSettings() {
                 key={value}
                 type="button"
                 aria-pressed={reading[field] === value}
-                className="min-h-9 flex-1 rounded-md text-sm font-medium text-muted-foreground hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm"
+                className="min-h-9 flex-1 rounded-md text-sm font-medium text-muted-foreground hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm pointer-coarse:min-h-11"
                 onClick={() => setSaved(setReading({ [field]: value }))}
               >
                 {value}
@@ -102,57 +118,37 @@ export function ReadingSettings() {
     </div>
   );
 }
-export function GmailReadingMenu({
-  theme,
-  setTheme,
-}: {
-  theme: Theme;
-  setTheme: (theme: Theme) => void;
-}) {
-  const ai = useContext(Personal);
-  const [open, setOpen] = useState(false);
+
+export function WritingSettings() {
+  const reading = useReading();
+  const [saved, setSaved] = useState(true);
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        aria-label="Reading settings"
-        title="Reading settings"
-        className="icon-button font-semibold"
-      >
-        Aa
-      </PopoverTrigger>
-      <PopoverContent
-        aria-label="Reading settings"
-        align="end"
-        className="pane-scroll relative max-h-[80dvh] w-[min(340px,94vw)] p-5"
-      >
-        <h2 className="mb-4 text-lg font-semibold">Reading settings</h2>
-        <div role="group" aria-label="Theme" className="flex">
-          {THEMES.map((t) => (
+    <div>
+      <div role="group" aria-label="Leaving a message you are writing">
+        <h3 className="label mb-2">Leaving a message you are writing</h3>
+        <div className="flex gap-1 rounded-lg bg-muted p-1">
+          {choices.escape.map((value) => (
             <button
-              key={t.id}
-              className="btn-quiet flex-1 aria-pressed:bg-accent aria-pressed:text-foreground"
-              aria-pressed={theme === t.id}
-              onClick={() => setTheme(t.id)}
+              key={value}
+              type="button"
+              aria-pressed={reading.escape === value}
+              className="min-h-9 flex-1 rounded-md px-2 text-sm font-medium text-muted-foreground hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm pointer-coarse:min-h-11"
+              onClick={() => setSaved(setReading({ escape: value }))}
             >
-              {t.label}
+              {value}
             </button>
           ))}
         </div>
-        <ReadingSettings />
-        {ai && (
-          // In sight beside the heading, and still the last one for the keyboard.
-          <button
-            type="button"
-            className="text-link absolute right-5 top-6 text-sm font-medium"
-            onClick={() => {
-              setOpen(false);
-              ai.setup();
-            }}
-          >
-            AI settings
-          </button>
-        )}
-      </PopoverContent>
-    </Popover>
+        <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+          Choose whether leaving asks to save or discard, or saves a Gmail draft
+          at once.
+        </p>
+      </div>
+      {!saved && (
+        <p role="status" className="mt-3 text-sm">
+          Preferences apply to this tab only.
+        </p>
+      )}
+    </div>
   );
 }

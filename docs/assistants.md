@@ -1,6 +1,6 @@
 # ShreeMail mailbox connector
 
-Use the address copied from **Settings → Connected assistants**. Keep the address free of secrets. Consent is separate for each connection. Start with read only. The web inbox uses its normal sign-in for consent and approval only. MCP never accepts the browser login as a mailbox credential. Each client stores its own OAuth tokens. Revoke the connection in ShreeMail and remove it in the external client. Revocation cancels waiting requests but does not retract previously shared data. Do not store confidential content in the trial.
+Use the address copied from **Settings → AI**. Keep the address free of secrets. Consent is separate for each connection. Start with read only. The web inbox uses its normal sign-in for consent and approval only. MCP never accepts the browser login as a mailbox credential. Each client stores its own OAuth tokens. Revoke the connection in ShreeMail and remove it in the external client. Revocation cancels waiting requests but does not retract previously shared data. Do not store confidential content in the trial.
 
 ## Interoperability
 

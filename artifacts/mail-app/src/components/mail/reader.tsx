@@ -30,6 +30,7 @@ import {
 } from "@/lib/mail";
 import { cn } from "@/lib/utils";
 import { Key, Tip } from "./bits";
+import { Thumb, ThumbBar } from "./thumb";
 
 interface ReaderProps {
   panel: boolean;
@@ -112,25 +113,29 @@ export function Reader({
               </button>
             </Tip>
           </div>
-          <div className="flex min-w-0 flex-1 items-center overflow-x-auto md:gap-1">
-            {can("done", email) && tool("done", Check, "Done", ["E"])}
-            {can("inbox", email) &&
-              tool(
-                "inbox",
-                Inbox,
-                isSnoozed(email)
-                  ? "Return to Inbox now"
-                  : "Not done, move to Inbox",
-                ["⇧", "E"],
+          <div className="flex min-w-0 flex-1 items-center overflow-x-auto max-md:justify-end md:gap-1">
+            {/* A phone has these four below the message. */}
+            <span className="contents max-md:hidden">
+              {can("done", email) && tool("done", Check, "Done", ["E"])}
+              {can("inbox", email) &&
+                tool(
+                  "inbox",
+                  Inbox,
+                  isSnoozed(email)
+                    ? "Return to Inbox now"
+                    : "Not done, move to Inbox",
+                  ["⇧", "E"],
+                )}
+              {can("snooze", email) &&
+                tool("snooze", Clock, "Remind me", ["H"])}
+              {tool(
+                "star",
+                Star,
+                email.starred ? "Remove star" : "Star",
+                ["S"],
+                email.starred,
               )}
-            {can("snooze", email) && tool("snooze", Clock, "Remind me", ["H"])}
-            {tool(
-              "star",
-              Star,
-              email.starred ? "Remove star" : "Star",
-              ["S"],
-              email.starred,
-            )}
+            </span>
             {tool(
               "unread",
               email.read ? Mail : MailOpen,
@@ -189,14 +194,14 @@ export function Reader({
                 </span>
                 {email.fromEmail !== "you@shreemail.example" && (
                   <button
-                    className="text-link ml-3 min-h-7 text-sm font-medium"
+                    className="text-link ml-3 inline-flex min-h-7 items-center text-sm font-medium pointer-coarse:min-h-11"
                     aria-pressed={vip}
                     onClick={onVip}
                   >
                     {vip ? "Remove from VIP" : "Add to VIP"}
                   </button>
                 )}
-                <span className="ml-2 text-[14px] text-muted-foreground">
+                <span className="ml-2 text-[14px] text-muted-foreground max-md:ml-0 max-md:block">
                   to {email.toEmail}
                 </span>
               </p>
@@ -281,6 +286,40 @@ export function Reader({
             </div>
           </div>
         </div>
+        <ThumbBar>
+          {can("done", email) && (
+            <Thumb
+              icon={Check}
+              label="Done"
+              onClick={() => onAction("done", email)}
+            />
+          )}
+          {can("inbox", email) && (
+            <Thumb
+              icon={Inbox}
+              label="To inbox"
+              onClick={() => onAction("inbox", email)}
+            />
+          )}
+          {can("snooze", email) && (
+            <Thumb
+              icon={Clock}
+              label="Remind me"
+              onClick={() => onAction("snooze", email)}
+            />
+          )}
+          <Thumb
+            icon={Star}
+            label={email.starred ? "Starred" : "Star"}
+            filled={email.starred}
+            onClick={() => onAction("star", email)}
+          />
+          <Thumb
+            icon={Reply}
+            label="Reply"
+            onClick={() => onAction("reply", email)}
+          />
+        </ThumbBar>
       </article>
       {panel && <Contact email={email} onOpen={onOpenOther} />}
     </div>

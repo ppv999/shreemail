@@ -9,8 +9,9 @@ import {
 import { useContext, useMemo, useRef, useState } from "react";
 import { AlignLeft, PenLine, X, ArrowUp } from "lucide-react";
 import type { Email } from "@workspace/api-client-react";
+import { byTouch } from "@/lib/touch";
 const chip =
-  "rounded-[2px] bg-secondary px-3 py-1.5 text-sm font-medium text-foreground transition-colors duration-75 hover:bg-foreground hover:text-background disabled:pointer-events-none disabled:opacity-50";
+  "rounded-[2px] bg-secondary px-3 py-1.5 text-sm font-medium text-foreground transition-colors duration-75 hover:bg-foreground hover:text-background disabled:pointer-events-none disabled:opacity-50 pointer-coarse:min-h-11 pointer-coarse:px-3.5";
 /** Escape is heard only where the keyboard is. */
 const focus = (element: HTMLElement | null) => element?.focus();
 export function Writer({
@@ -66,7 +67,10 @@ export function Writer({
     set(instruction);
     ai.ask({ mode: "write", instruction, text });
   }
-  /** Its button rests while AI writes. The keyboard stays here meanwhile. */
+  /**
+   * Its button rests while AI writes. The keyboard stays here meanwhile, and
+   * that of a phone goes away.
+   */
   function press(instruction: string) {
     box.current?.focus();
     run(instruction);
@@ -84,7 +88,7 @@ export function Writer({
         }
         if (e.key === "Enter" && e.target instanceof HTMLInputElement) {
           e.preventDefault();
-          run(prompt);
+          (byTouch() ? press : run)(prompt);
         }
       }}
     >
@@ -154,7 +158,7 @@ export function Writer({
               </p>
               <button
                 type="button"
-                className="btn"
+                className="btn max-md:sticky max-md:bottom-0"
                 onClick={() =>
                   apply(
                     selected

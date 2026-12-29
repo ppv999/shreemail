@@ -9,6 +9,7 @@ import {
   getGmail,
 } from "@workspace/api-client-react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { setReading } from "@/hooks/use-reading";
 import GmailPage from "@/pages/gmail";
 import { fakeGmail } from "./fake-gmail.mjs";
 
@@ -164,6 +165,7 @@ beforeEach(() => {
   );
   localStorage.clear();
   localStorage.setItem("shreemail.panel", "hidden");
+  setReading({ escape: "Ask" });
   history.replaceState(null, "", "/gmail");
   gmail = fakeGmail();
   vi.stubGlobal("fetch", vi.fn(gmail.fetch));
@@ -514,7 +516,9 @@ test("disconnecting an address somebody else linked too says that their link sta
     revoked: false,
     shared: true,
   });
-  await click(button("Disconnect"));
+  await click($('header [aria-label="Settings"]'));
+  await click($("#settings-tab-account"));
+  await click(button("Disconnect Gmail"));
   await tick();
   expect($("main").textContent).toContain("Someone else on ShreeMail");
   expect($("main").textContent).not.toContain("did not confirm");
@@ -752,8 +756,13 @@ test("without Google details from the owner, linking is off and says so", async 
 
 test("disconnecting asks first, ends the link and forgets it here", async () => {
   await open({ count: 1 });
+  await click($('header [aria-label="Settings"]'));
+  await click($("#settings-tab-account"));
+  expect($('[role="dialog"]').textContent).toContain(
+    "without touching your mail at Google",
+  );
   const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false);
-  await click(button("Disconnect"));
+  await click(button("Disconnect Gmail"));
   expect(changeGmail).not.toHaveBeenCalled();
   confirm.mockReturnValue(true);
   changeGmail.mockResolvedValue({
@@ -761,7 +770,7 @@ test("disconnecting asks first, ends the link and forgets it here", async () => 
     linked: false,
     revoked: true,
   });
-  await click(button("Disconnect"));
+  await click(button("Disconnect Gmail"));
   await tick();
   expect(changeGmail).toHaveBeenCalledExactlyOnceWith({ action: "unlink" });
   expect($("main").textContent).toContain("Google access revoked.");
@@ -773,7 +782,10 @@ test("a waiting message is still sent after going to another screen", async () =
   await write("alex@example.invalid", "Plan", "Tomorrow at ten.");
   await send();
   // Leaving the account while it waits would lose it.
+  await click($('header [aria-label="Settings"]'));
+  await click($("#settings-tab-account"));
   expect(button("Sign out").disabled).toBe(true);
+  key("Escape", { on: document.activeElement });
   await draw(false);
   expect($("main")).toBeNull();
   // Its shortcuts must not reach a screen that is not there.
@@ -865,8 +877,12 @@ test("typing a message does not draw the page again, and nothing typed is lost",
   gmail.add({ id: "new", date: Date.now() + 1 });
   await tick(30_000);
   expect($('textarea[aria-label="Message"]').value).toBe("Thank you.");
-  vi.spyOn(window, "confirm").mockReturnValue(true);
   await click(button("Discard"));
+  expect($('[role="dialog"]')).not.toBeNull();
+  const confirmDiscard = [...$('[role="dialog"]').querySelectorAll("button")].find(
+    (b) => b.textContent === "Discard",
+  );
+  await click(confirmDiscard);
   expect(held()).toBe(false);
   expect($("form textarea")).toBeNull();
   expect(rows()).toEqual(["new", "m0"]);
@@ -1156,8 +1172,8 @@ test("opening the AI settings takes back what was pressed before", async () => {
   const slow = Promise.withResolvers();
   getAISettings.mockReturnValueOnce(slow.promise).mockResolvedValue(allowed);
   await click(button("Summarize with AI"));
-  await act(async () => $('header [aria-label="Reading settings"]').click());
-  await click(button("AI settings"));
+  await act(async () => $('header [aria-label="Settings"]').click());
+  await click($("#settings-tab-ai"));
   slow.resolve(allowed);
   await tick();
   expect(dialog()).toContain("Your AI provider");
@@ -1290,11 +1306,11 @@ test("a read-only link offers no replies, and a mail without words no AI", async
   expect(button("Summarize with AI")).toBeUndefined();
 });
 
-test("AI settings can be opened from the reading settings, and AI taken back", async () => {
+test("AI settings can be opened from Settings, and AI taken back", async () => {
   await open({ count: 1 });
   getAISettings.mockResolvedValue(allowed);
-  await act(async () => $('header [aria-label="Reading settings"]').click());
-  await click(button("AI settings"));
+  await act(async () => $('header [aria-label="Settings"]').click());
+  await click($("#settings-tab-ai"));
   await tick();
   expect(dialog()).toContain("Use AI on my Gmail messages when I ask for it");
   // Automatic drafts belong to the trial inbox.
@@ -1312,4 +1328,1684 @@ test("AI settings can be opened from the reading settings, and AI taken back", a
     gmail: false,
   });
   expect($('[role="dialog"] input[type="checkbox"]').checked).toBe(false);
+});
+
+test("formatted HTML mail renders headings, emphasis, lists, quotes and links with our own elements", async () => {
+  gmail.add({
+    id: "fmt1",
+    date: Date.now(),
+    text: "Plain fallback",
+    html: `<h1>Weekly update</h1>
+      <p>Please check <strong>budget</strong> and <em>timeline</em>.</p>
+      <ul><li>Alpha</li><li>Beta</li></ul>
+      <ol><li>First</li><li>Second</li></ol>
+      <blockquote><p>Earlier reply</p></blockquote>
+      <p><a href="https://docs.example/plan">Read plan</a> ·
+         <a href="mailto:team@docs.example">Email team</a> ·
+         <a href="tel:+1-555-0199">Call desk</a> ·
+         <a href="https://evil.example/a">bank.example</a></p>
+      <img src="https://track.example/pixel.gif"><script>window.__xss=1</script>`,
+  });
+  await open({ count: 0 });
+  key("Enter");
+  await tick();
+  const prose = $("article .prose-mail");
+  expect(prose.querySelector("h2")?.textContent).toBe("Weekly update");
+  expect(prose.querySelector("strong")?.textContent).toBe("budget");
+  expect(prose.querySelector("em")?.textContent).toBe("timeline");
+  expect([...prose.querySelectorAll("ul li")].map((li) => li.textContent)).toEqual([
+    "Alpha",
+    "Beta",
+  ]);
+  expect([...prose.querySelectorAll("ol li")].map((li) => li.textContent)).toEqual([
+    "First",
+    "Second",
+  ]);
+  expect(prose.querySelector("blockquote")?.textContent).toContain("Earlier reply");
+  const links = [...prose.querySelectorAll("a.mail-link")];
+  expect(links).toHaveLength(4);
+  expect(links[0].getAttribute("href")).toBe("https://docs.example/plan");
+  expect(links[0].textContent).toBe("Read plan");
+  expect(links[0].target).toBe("_blank");
+  expect(links[0].rel).toBe("noreferrer");
+  expect(links[1].getAttribute("href")).toBe("mailto:team@docs.example");
+  expect(links[1].getAttribute("target")).toBeNull();
+  expect(links[2].getAttribute("href")).toBe("tel:+1-555-0199");
+  expect(links[2].getAttribute("target")).toBeNull();
+  expect(links[3].textContent).toBe("bank.example (evil.example)");
+  // Never puts sender images or scripts into the page.
+  expect(prose.querySelector("img")).toBeNull();
+  expect(prose.querySelector("script")).toBeNull();
+  expect(window.__xss).toBeUndefined();
+});
+
+test("plain-text mail renders bold, markdown links and collapsed breaks, and AI gets plain text", async () => {
+  gmail.add({
+    id: "plain1",
+    date: Date.now(),
+    text: "Hello *team*!\n\n\n\nSee [the report](https://a.example/r).\n\n> Quoted line",
+  });
+  getAISettings.mockResolvedValue(allowed);
+  assistMail.mockResolvedValue({ text: "Short summary." });
+  await open({ count: 0 });
+  key("Enter");
+  await tick();
+  const prose = $("article .prose-mail");
+  expect(prose.querySelector("strong")?.textContent).toBe("team");
+  const a = prose.querySelector("a.mail-link");
+  expect(a?.textContent).toBe("the report");
+  expect(a?.getAttribute("href")).toBe("https://a.example/r");
+  expect(prose.querySelector("blockquote")?.textContent).toContain("Quoted line");
+  expect(prose.textContent).not.toContain("\n\n\n");
+  await click(button("Summarize with AI"));
+  await tick();
+  expect(assistMail).toHaveBeenCalledExactlyOnceWith({
+    mode: "summary",
+    text: "Subject plain1\nHello team!\n\nSee the report.\n\nQuoted line",
+    gmail: true,
+  });
+});
+
+test("attachments list under the message, download on click with progress and retry, and show paperclip in list", async () => {
+  const bytes = Buffer.from("PDF-DATA-12345");
+  gmail.add({
+    id: "files1",
+    date: Date.now(),
+    text: "Invoice attached.",
+    html: '<p>Invoice attached.</p><img src="cid:logo@example">',
+    attachments: [
+      {
+        id: "cid-img",
+        filename: "logo.png",
+        mimeType: "image/png",
+        contentId: "<logo@example>",
+        disposition: "inline",
+        data: "logo",
+      },
+      {
+        id: "att-1",
+        filename: "../../<b>invoice\x00.pdf",
+        mimeType: "application/pdf",
+        disposition: "attachment",
+        data: bytes,
+      },
+    ],
+  });
+  const createdUrls = [];
+  const revokedUrls = [];
+  const createUrl = vi.fn((blob) => {
+    createdUrls.push(blob);
+    return "blob:test-1";
+  });
+  const revokeUrl = vi.fn((url) => revokedUrls.push(url));
+  vi.stubGlobal("URL", Object.assign(URL, {
+    createObjectURL: createUrl,
+    revokeObjectURL: revokeUrl,
+  }));
+  const clickedDownloads = [];
+  const origClick = HTMLAnchorElement.prototype.click;
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function () {
+    if (this.hasAttribute("download")) {
+      clickedDownloads.push({ href: this.getAttribute("href"), download: this.download });
+      return;
+    }
+    return origClick.call(this);
+  });
+
+  await open({ count: 0 });
+  // Before reading, metadata list has no paperclip and made no attachment request.
+  expect($("#gmail-files1 [aria-label='Has attachments']")).toBeNull();
+  key("Enter");
+  await tick();
+
+  const section = $('section[aria-label="Attachments"]');
+  expect(section).not.toBeNull();
+  // Inline cid image skipped; only the PDF attachment is shown.
+  expect(section.querySelectorAll("li")).toHaveLength(1);
+  // Filename sanitized and treated strictly as text (no <b> tag injected).
+  expect(section.querySelector("b")).toBeNull();
+  expect(section.textContent).toContain("<b>invoice.pdf");
+  expect(section.textContent).toContain("application/pdf");
+  expect(section.textContent).toContain("14 B");
+  // Nothing fetched before clicking.
+  expect(gmail.asked.some((r) => r.path.includes("/attachments/"))).toBe(false);
+
+  // First click fails -> shows error and Retry button.
+  gmail.refuse = ({ path }) => (path.includes("/attachments/") ? 400 : undefined);
+  await click(section.querySelector("li button"));
+  await tick();
+  expect(section.querySelector('[role="alert"]')?.textContent).toContain(
+    "could not complete",
+  );
+  expect(clickedDownloads).toHaveLength(0);
+
+  // Retry shows Downloading… progress, then downloads Blob via a[download].
+  const slow = Promise.withResolvers();
+  gmail.refuse = ({ path }) =>
+    path.includes("/attachments/") ? slow.promise : undefined;
+  await click(button("Retry"));
+  expect(section.querySelector('[role="status"]')?.textContent).toBe(
+    "Downloading…",
+  );
+  slow.resolve();
+  await tick();
+  expect(section.querySelector('[role="status"]')).toBeNull();
+  expect(section.querySelector('[role="alert"]')).toBeNull();
+  expect(createdUrls).toHaveLength(1);
+  expect(createdUrls[0]).toBeInstanceOf(Blob);
+  expect(createdUrls[0].size).toBe(bytes.length);
+  expect(createdUrls[0].type).toBe("application/octet-stream");
+  expect(clickedDownloads).toEqual([
+    { href: "blob:test-1", download: "<b>invoice.pdf" },
+  ]);
+
+  // Returning to the message list shows the paperclip without extra requests.
+  const askedBeforeBack = gmail.asked.length;
+  key("Escape");
+  await tick();
+  expect($("#gmail-files1 [aria-label='Has attachments']")).not.toBeNull();
+  expect(gmail.asked.length).toBe(askedBeforeBack);
+});
+
+test("phone viewport (< 768px) uses the same formatted reader and attachment rows", async () => {
+  vi.stubGlobal("matchMedia", () => ({
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+  gmail.add({
+    id: "mob1",
+    date: Date.now(),
+    text: "",
+    html: "<h2>Hello</h2><p><b>Important</b> update</p>",
+    attachments: [
+      {
+        id: "m-att",
+        filename: "notes.txt",
+        mimeType: "text/plain",
+        data: "hello",
+      },
+    ],
+  });
+  await open({ count: 0 });
+  key("Enter");
+  await tick();
+  expect($("article .prose-mail h3")?.textContent).toBe("Hello");
+  expect($("article .prose-mail strong")?.textContent).toBe("Important");
+  expect($('section[aria-label="Attachments"]')?.textContent).toContain(
+    "notes.txt",
+  );
+});
+
+test("mark read and unread with U, reader top-bar button, rollback, and history sync both ways", async () => {
+  await open({ count: 3 });
+  // m0 starts unread (font-bold on sender span).
+  expect($("#gmail-m0 span").className).toContain("font-bold");
+  key("u");
+  expect($("#gmail-m0 span").className).not.toContain("font-bold");
+  await tick();
+  expect(gmail.box.get("m0").labels).not.toContain("UNREAD");
+
+  // Toggle back to unread in list; refusal rolls back with message.
+  gmail.refuse = ({ method }) => (method === "POST" ? 400 : undefined);
+  key("u");
+  expect($("#gmail-m0 span").className).toContain("font-bold");
+  await tick();
+  expect($("#gmail-m0 span").className).not.toContain("font-bold");
+  expect(alert()).toContain("Check permissions");
+  gmail.refuse = () => undefined;
+
+  // Open m1 (unread -> gets marked read), then click mail icon button next to star.
+  key("j");
+  key("Enter");
+  await tick(200);
+  expect(gmail.box.get("m1").labels).not.toContain("UNREAD");
+  const unreadBtn = $('[aria-label="Mark as unread"]');
+  expect(unreadBtn).not.toBeNull();
+  await click(unreadBtn);
+  // Returns to list, and m1 stays UNREAD (not marked read again by itself).
+  expect($("article")).toBeNull();
+  expect($("#gmail-m1 span").className).toContain("font-bold");
+  await tick(300);
+  expect(gmail.box.get("m1").labels).toContain("UNREAD");
+
+  // Key U inside an open message also marks unread and returns to list.
+  key("Enter");
+  await tick(200);
+  expect(gmail.box.get("m1").labels).not.toContain("UNREAD");
+  key("u");
+  expect($("article")).toBeNull();
+  await tick(300);
+  expect(gmail.box.get("m1").labels).toContain("UNREAD");
+
+  // External changes in Gmail arrive through history.list both ways.
+  gmail.relabel("m1", [], ["UNREAD"]);
+  await tick(30_000);
+  expect($("#gmail-m1 span").className).not.toContain("font-bold");
+  gmail.relabel("m1", ["UNREAD"], []);
+  await tick(30_000);
+  expect($("#gmail-m1 span").className).toContain("font-bold");
+});
+
+test("row context menu acts on clicked row, supports Menu/Shift+F10, Escape, read-only, and keeps browser menu in open message", async () => {
+  gmail.add({
+    id: "a0",
+    from: "Alice <alice@example.invalid>",
+    subject: "First",
+    text: "Check https://docs.example/a",
+    date: Date.now(),
+  });
+  gmail.add({
+    id: "b1",
+    from: "Bob <bob@example.invalid>",
+    subject: "Second",
+    text: "Hello from Bob",
+    date: Date.now() - 60_000,
+  });
+  await open({ count: 0 });
+  expect(chosen()).toBe("a0");
+
+  // Right-click on b1 while a0 is selected -> acts on b1, not a0.
+  act(() => {
+    $("#gmail-b1").dispatchEvent(
+      new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        clientX: 120,
+        clientY: 160,
+      }),
+    );
+  });
+  const menu = () => $('[role="menu"]');
+  expect(menu()).not.toBeNull();
+  const menuItems = () =>
+    [...(menu()?.querySelectorAll('[role="menuitem"]') ?? [])].map((el) =>
+      el.textContent.trim(),
+    );
+  expect(menuItems().some((t) => t.startsWith("Reply"))).toBe(true);
+  expect(menuItems().some((t) => t.startsWith("Reply all"))).toBe(true);
+  expect(menuItems().some((t) => t.startsWith("Forward"))).toBe(true);
+  expect(menuItems().some((t) => t.startsWith("Archive"))).toBe(true);
+  expect(menuItems().some((t) => t.startsWith("Move to trash"))).toBe(true);
+  expect(menuItems().some((t) => t.startsWith("Mark as read"))).toBe(true);
+  expect(menuItems().some((t) => t.startsWith("Star"))).toBe(true);
+  expect(menuItems().some((t) => t.includes("Find mail from Bob"))).toBe(true);
+  expect(menuItems().some((t) => t.includes("Open in Gmail"))).toBe(true);
+
+  // Star b1 through the menu; a0 stays unstarred.
+  const starItem = [...menu().querySelectorAll('[role="menuitem"]')].find((el) =>
+    el.textContent.startsWith("Star"),
+  );
+  await click(starItem);
+  await tick();
+  expect(gmail.box.get("b1").labels).toContain("STARRED");
+  expect(gmail.box.get("a0").labels).not.toContain("STARRED");
+  expect(menu()).toBeNull();
+
+  // Open via Shift+F10 on current row (a0), close with Escape without closing anything behind it.
+  key("F10", { shiftKey: true });
+  expect(menu()).not.toBeNull();
+  expect(menu().textContent).toContain("Find mail from Alice");
+  key("Escape");
+  expect(menu()).toBeNull();
+
+  // Open via ContextMenu key and click "Find mail from Alice".
+  key("ContextMenu");
+  expect(menu()).not.toBeNull();
+  const findItem = [...menu().querySelectorAll('[role="menuitem"]')].find((el) =>
+    el.textContent.includes("Find mail from Alice"),
+  );
+  await click(findItem);
+  await tick();
+  expect($("#gmail-search").value).toBe("from:alice@example.invalid");
+  expect(rows()).toEqual(["a0"]);
+
+  // Right-click on text or link inside an open message keeps browser's own menu.
+  key("Enter");
+  await tick(200);
+  const linkEv = new MouseEvent("contextmenu", {
+    bubbles: true,
+    cancelable: true,
+  });
+  $("article .prose-mail a").dispatchEvent(linkEv);
+  expect(linkEv.defaultPrevented).toBe(false);
+  expect(menu()).toBeNull();
+});
+
+test("read-only hides write actions in context menu and phone More sheet", async () => {
+  gmail.add({
+    id: "ro1",
+    from: "Alice <alice@example.invalid>",
+    date: Date.now(),
+  });
+  localStorage.setItem("shreemail.gmail", "user_1 readonly");
+  getGmail.mockResolvedValue({ ...link, access: "readonly" });
+  await draw();
+  await tick();
+
+  // Desktop context menu hides write actions.
+  act(() => {
+    $("#gmail-ro1").dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    );
+  });
+  const items = [...$('[role="menu"]').querySelectorAll('[role="menuitem"]')].map(
+    (el) => el.textContent,
+  );
+  expect(items).toEqual(["Find mail from Alice", "Open in Gmail"]);
+  key("Escape");
+
+  // Desktop open message More button also hides write actions.
+  key("Enter");
+  await tick();
+  await click($('button[aria-label="More"]'));
+  expect(
+    [...$('[role="menu"]').querySelectorAll('[role="menuitem"]')].map(
+      (el) => el.textContent,
+    ),
+  ).toEqual(["Find mail from Alice", "Open in Gmail"]);
+  key("Escape");
+  key("Escape");
+
+  // Phone viewport: open message has More button opening bottom sheet Window.
+  vi.stubGlobal("matchMedia", () => ({
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+  key("Enter");
+  await tick();
+  const moreThumb = [
+    ...document.querySelectorAll('[role="toolbar"] button'),
+  ].find((b) => b.textContent === "More");
+  expect(moreThumb).toBeDefined();
+  await click(moreThumb);
+  expect($('[role="dialog"]').textContent).toContain("Find mail from Alice");
+  expect($('[role="dialog"]').textContent).toContain("Open in Gmail");
+  expect($('[role="dialog"]').textContent).not.toContain("Move to trash");
+});
+
+test("move to trash with # and Undo, and never deletes permanently in Trash", async () => {
+  await open({ count: 3 });
+  key("#");
+  expect(rows()).toEqual(["m1", "m2"]);
+  expect($('[data-testid="status-notice"]').textContent).toContain(
+    "Moved to trash",
+  );
+  await tick();
+  expect(gmail.box.get("m0").labels).toContain("TRASH");
+  expect(gmail.asked.some((r) => r.path === "messages/m0/trash")).toBe(true);
+
+  // Undo via Z key untrashing the message back into Inbox.
+  key("z");
+  expect(rows()).toEqual(["m0", "m1", "m2"]);
+  await tick();
+  expect(gmail.box.get("m0").labels).toContain("INBOX");
+  expect(gmail.box.get("m0").labels).not.toContain("TRASH");
+  expect(gmail.asked.some((r) => r.path === "messages/m0/untrash")).toBe(true);
+
+  // Move to trash again (selection is on m1), switch to Trash folder, press # -> never deletes permanently.
+  key("#");
+  await tick();
+  folder("Trash");
+  await tick();
+  expect(rows()).toEqual(["m1"]);
+  const askedBefore = gmail.asked.length;
+  key("#");
+  await tick();
+  expect(rows()).toEqual(["m1"]);
+  expect(gmail.asked.length).toBe(askedBefore);
+});
+
+test("reply all (A), Cc field, and forward (F) with attachment notice", async () => {
+  gmail.add({
+    id: "team1",
+    from: "Alice <alice@example.invalid>",
+    replyTo: "Team <team@example.invalid>",
+    to: "Me <me@example.invalid>, Bob <bob@example.invalid>",
+    cc: "Carol <carol@example.invalid>, bob@example.invalid, me@example.invalid",
+    references: "<root@example.invalid>",
+    subject: "Launch plan",
+    text: "Original message text.",
+    attachments: [
+      {
+        id: "att-1",
+        filename: "spec.pdf",
+        mimeType: "application/pdf",
+        data: "pdf",
+      },
+    ],
+    date: Date.now(),
+  });
+  await open({ count: 0 });
+  // Normal compose hides Cc until asked for.
+  key("c");
+  expect($('[aria-label="Cc"]')).toBeNull();
+  await click(button("Cc"));
+  expect($('[aria-label="Cc"]')).not.toBeNull();
+  key("Escape", { on: $("form textarea") });
+  expect($("form textarea")).toBeNull();
+
+  // Reply all (A) fills To, Cc (without self or duplicates) and sends threading headers.
+  key("a");
+  expect($("form h1").textContent).toBe("Reply all");
+  expect($('[aria-label="To"]').value).toBe("team@example.invalid");
+  expect($('[aria-label="Cc"]').value).toBe(
+    "bob@example.invalid, carol@example.invalid",
+  );
+  expect($('[aria-label="Subject"]').value).toBe("Re: Launch plan");
+  type('textarea[aria-label="Message"]', "Count me in.");
+  await send();
+  await tick(10_000);
+  expect(sent()).toHaveLength(1);
+  expect(sent()[0].raw).toContain("To: team@example.invalid");
+  expect(sent()[0].raw).toContain(
+    "Cc: bob@example.invalid, carol@example.invalid",
+  );
+  expect(sent()[0].raw).toContain("In-Reply-To: <team1@example.invalid>");
+  expect(sent()[0].raw).toContain(
+    "References: <root@example.invalid> <team1@example.invalid>",
+  );
+
+  // Forward (F) quotes headers and body, warns that attachments are not forwarded, and starts a new thread.
+  key("f");
+  await tick();
+  expect($("form h1").textContent).toBe("Forward");
+  expect($('[aria-label="Subject"]').value).toBe("Fwd: Launch plan");
+  expect($("form").textContent).toContain(
+    "Attachments from the original message are not forwarded.",
+  );
+  const fwdBody = $('textarea[aria-label="Message"]').value;
+  expect(fwdBody).toContain("Forwarded message");
+  expect(fwdBody).toContain("From: Alice <alice@example.invalid>");
+  expect(fwdBody).toContain("Original message text.");
+  type('[aria-label="To"]', "dave@example.invalid");
+  await send();
+  await tick(10_000);
+  expect(sent()).toHaveLength(2);
+  expect(sent()[1].raw).not.toContain("In-Reply-To:");
+  expect(sent()[1].threadId).not.toBe("t-team1");
+  expect(
+    gmail.asked.filter((r) => r.path === "messages/send").at(-1).body.threadId,
+  ).toBeUndefined();
+});
+
+test("drafts: Escape window, Always save setting, Drafts folder, update, send, delete, failed save, rich draft", async () => {
+  await open({ count: 1 });
+  // Escape with nothing written closes immediately.
+  key("c");
+  key("Escape", { on: $("form textarea") });
+  expect($("form textarea")).toBeNull();
+
+  // Escape with something written opens our Window with Save as draft focused; Escape again returns to writing.
+  await write("alex@example.invalid", "Proposal", "Draft body v1.");
+  key("Escape", { on: $("form textarea") });
+  const dlg = $('[role="dialog"]');
+  expect(dlg).not.toBeNull();
+  expect(dlg.className).toContain("max-md:max-w-none");
+  const saveBtn = [...dlg.querySelectorAll("button")].find(
+    (b) => b.textContent === "Save as draft",
+  );
+  const discardBtn = [...dlg.querySelectorAll("button")].find(
+    (b) => b.textContent === "Discard",
+  );
+  expect(saveBtn).toBeDefined();
+  expect(discardBtn).toBeDefined();
+  expect(document.activeElement).toBe(saveBtn);
+  // Escape again returns to writing.
+  key("Escape", { on: saveBtn });
+  expect($('[role="dialog"]')).toBeNull();
+  expect($('textarea[aria-label="Message"]').value).toBe("Draft body v1.");
+
+  // Failed save keeps text and shows error.
+  gmail.refuse = ({ path }) => (path === "drafts" ? 500 : undefined);
+  key("Escape", { on: $("form textarea") });
+  await click(
+    [...$('[role="dialog"]').querySelectorAll("button")].find(
+      (b) => b.textContent === "Save as draft",
+    ),
+  );
+  await tick();
+  expect($("form textarea")).not.toBeNull();
+  expect($('textarea[aria-label="Message"]').value).toBe("Draft body v1.");
+  expect(alert()).toContain("Your text is still here");
+
+  // Two quick clicks on Save as draft create only ONE draft.
+  const slow = Promise.withResolvers();
+  gmail.refuse = ({ method, path }) =>
+    method === "POST" && path === "drafts" ? slow.promise : undefined;
+  key("Escape", { on: $("form textarea") });
+  const save2 = [...$('[role="dialog"]').querySelectorAll("button")].find(
+    (b) => b.textContent === "Save as draft",
+  );
+  act(() => {
+    save2.click();
+    save2.click();
+  });
+  slow.resolve();
+  await tick();
+  expect($("form textarea")).toBeNull();
+  expect(gmail.drafts.size).toBe(1);
+  gmail.refuse = () => undefined;
+
+  // Open Drafts folder, continue draft, update the same draft, then send it (disappears from Drafts).
+  folder("Drafts");
+  await tick();
+  expect(rows()).toHaveLength(1);
+  key("Enter");
+  await tick();
+  expect($('textarea[aria-label="Message"]').value).toBe("Draft body v1.");
+  type('textarea[aria-label="Message"]', "Draft body v2.");
+  key("Escape", { on: $("form textarea") });
+  await click(
+    [...$('[role="dialog"]').querySelectorAll("button")].find(
+      (b) => b.textContent === "Save changes",
+    ),
+  );
+  await tick();
+  // Still only 1 draft (updated via PUT, not doubled).
+  expect(gmail.drafts.size).toBe(1);
+  expect(gmail.asked.some((r) => r.method === "PUT")).toBe(true);
+
+  // Reopen draft and send -> disappears from Drafts.
+  key("Enter");
+  await tick();
+  expect($('textarea[aria-label="Message"]').value).toBe("Draft body v2.");
+  await send();
+  await tick(10_000);
+  expect(gmail.drafts.size).toBe(0);
+  expect(rows()).toEqual([]);
+
+  // Setting "Leaving a message you are writing" -> "Always save as draft": hides Discard and saves on Escape without asking.
+  await click($('header [aria-label="Settings"]'));
+  await click($("#settings-tab-writing"));
+  const alwaysBtn = button("Always save as draft");
+  expect(alwaysBtn).toBeDefined();
+  await click(alwaysBtn);
+  key("Escape", { on: document.activeElement });
+  await write("alex@example.invalid", "Auto", "Saved on Escape.");
+  expect(button("Discard")).toBeUndefined();
+  key("Escape", { on: $("form textarea") });
+  await tick();
+  expect($("form textarea")).toBeNull();
+  expect(gmail.drafts.size).toBe(1);
+
+  // Deleting a draft in Drafts asks first.
+  expect(rows()).toHaveLength(1);
+  await click($('[aria-label="Delete draft"]'));
+  expect($('[role="dialog"]').textContent).toContain("Delete this draft?");
+  await click(button("Cancel"));
+  expect(gmail.drafts.size).toBe(1);
+  await click($('[aria-label="Delete draft"]'));
+  await click(
+    [...$('[role="dialog"]').querySelectorAll("button")].find(
+      (b) => b.textContent === "Delete draft",
+    ),
+  );
+  await tick();
+  expect(gmail.drafts.size).toBe(0);
+  expect(rows()).toEqual([]);
+
+  // Rich draft made in Gmail opens in Gmail instead of our composer.
+  const openedUrls = [];
+  vi.spyOn(window, "open").mockImplementation((url) => {
+    openedUrls.push(String(url));
+    return null;
+  });
+  gmail.addDraft({
+    id: "rich1",
+    draftId: "d-rich1",
+    subject: "Styled in Gmail",
+    text: "Styled",
+    html: "<p><b>Styled</b></p>",
+  });
+  await click($('[aria-label="Refresh"]'));
+  await tick();
+  expect(rows()).toEqual(["rich1"]);
+  key("Enter");
+  await tick();
+  expect($("form textarea")).toBeNull();
+  expect(openedUrls).toHaveLength(1);
+  expect(openedUrls[0]).toContain("#drafts/rich1");
+  expect($("main").textContent).toContain("opens in Gmail");
+});
+
+test("conversations load thread after open message text, fold others oldest first, and mark unfolded ones read", async () => {
+  const base = Date.now();
+  gmail.add({
+    id: "c1",
+    threadId: "t-conv",
+    from: "Alice <alice@example.invalid>",
+    subject: "Project sync",
+    text: "First message in thread.",
+    labels: ["INBOX", "UNREAD"],
+    date: base - 120_000,
+  });
+  gmail.add({
+    id: "c2",
+    threadId: "t-conv",
+    from: "Bob <bob@example.invalid>",
+    subject: "Project sync",
+    text: "Second message in thread.",
+    labels: ["INBOX", "UNREAD"],
+    date: base - 60_000,
+  });
+  gmail.add({
+    id: "c3",
+    threadId: "t-conv",
+    from: "Carol <carol@example.invalid>",
+    subject: "Project sync",
+    text: "Third message in thread.",
+    labels: ["INBOX", "UNREAD"],
+    date: base,
+  });
+  await open({ count: 0 });
+  // List stays one row per message and makes NO thread request.
+  expect(rows()).toEqual(["c3", "c2", "c1"]);
+  expect(gmail.asked.some((r) => r.path.startsWith("threads/"))).toBe(false);
+
+  // Hold thread response to prove the open message's own text is never delayed.
+  const holdThread = Promise.withResolvers();
+  gmail.refuse = ({ path }) =>
+    path.startsWith("threads/") ? holdThread.promise : undefined;
+
+  // Open middle message (c2).
+  key("j");
+  key("Enter");
+  await tick(200);
+  expect(text()).toBe("Second message in thread.");
+  // Thread request started only after c2's own text loaded.
+  const fullIndex = gmail.asked.findIndex(
+    (r) => r.path === "messages/c2" && r.url.searchParams.get("format") === "full",
+  );
+  const threadIndex = gmail.asked.findIndex((r) => r.path === "threads/t-conv");
+  expect(fullIndex).toBeGreaterThanOrEqual(0);
+  expect(threadIndex).toBeGreaterThan(fullIndex);
+
+  holdThread.resolve();
+  await tick();
+
+  // c1 is folded above c2, c3 is folded below c2; both stay unread until unfolded.
+  const folded = [...document.querySelectorAll("[data-thread-row]")];
+  expect(folded.map((el) => el.getAttribute("data-thread-row"))).toEqual([
+    "c1",
+    "c3",
+  ]);
+  expect(folded[0].textContent).toContain("Alice");
+  expect(folded[0].textContent).toContain("First message in thread.");
+  expect(gmail.box.get("c1").labels).toContain("UNREAD");
+  expect(gmail.box.get("c2").labels).not.toContain("UNREAD");
+  expect(gmail.box.get("c3").labels).toContain("UNREAD");
+
+  // Unfolding c1 loads its body and marks it read.
+  await click(folded[0]);
+  await tick();
+  const unfolded = $('[data-thread-open="c1"]');
+  expect(unfolded).not.toBeNull();
+  expect(unfolded.textContent).toContain("First message in thread.");
+  expect(gmail.box.get("c1").labels).not.toContain("UNREAD");
+  expect(gmail.box.get("c3").labels).toContain("UNREAD");
+});
+
+test("unified Settings: single gear button, comma shortcut, tablist navigation, AI state, lazy load, and no kept half-typed key", async () => {
+  await open({ count: 2 });
+  // Single Settings gear button replaces Aa, Sign out, Disconnect and More.
+  const headerButtons = [...$("header").querySelectorAll("button")];
+  expect(headerButtons).toHaveLength(1);
+  expect(headerButtons[0].getAttribute("aria-label")).toBe("Settings");
+  expect(button("Sign out")).toBeUndefined();
+  expect(button("Disconnect")).toBeUndefined();
+  // No AI request before Settings is opened.
+  expect(getAISettings).not.toHaveBeenCalled();
+
+  // Shortcuts window lists comma for Settings.
+  key("k", { ctrlKey: true });
+  expect(dialog()).toContain(", · Settings");
+  key("Escape", { on: document.activeElement });
+  expect($('[role="dialog"]')).toBeNull();
+
+  // Comma inside search input does NOT open Settings.
+  const search = $("#gmail-search");
+  search.focus();
+  key(",", { on: search });
+  expect($('[role="dialog"]')).toBeNull();
+  search.blur();
+
+  // Open a message, then open Settings with comma; Escape closes only Settings and returns focus.
+  key("Enter");
+  await tick(200);
+  expect(subject()).toBe("Subject m0");
+  getAISettings.mockResolvedValue(noAI);
+  const gear = $('header [aria-label="Settings"]');
+  gear.focus();
+  key(",", { on: document.body });
+  await tick();
+  expect(getAISettings).toHaveBeenCalledTimes(1);
+  const tabs = [...document.querySelectorAll('[role="tab"]')];
+  expect(tabs.map((t) => t.id)).toEqual([
+    "settings-tab-appearance",
+    "settings-tab-ai",
+    "settings-tab-writing",
+    "settings-tab-account",
+  ]);
+  expect(tabs[0].getAttribute("aria-selected")).toBe("true");
+  expect(tabs[1].textContent).toContain("No key added");
+
+  // Arrow keys move between sections in the tablist.
+  tabs[0].focus();
+  key("ArrowDown", { on: tabs[0] });
+  expect(document.activeElement).toBe(tabs[1]);
+  expect(tabs[1].getAttribute("aria-selected")).toBe("true");
+  expect($('[role="tabpanel"]').textContent).toContain("Your AI provider");
+
+  // Type a half-typed AI key, then switch tab / close: it must never be kept.
+  await click(button("Connect"));
+  type('[aria-label="OpenAI API key"]', "sk-half-typed-secret");
+  key("Escape", { on: $('[aria-label="OpenAI API key"]') });
+  expect($('[role="dialog"]')).toBeNull();
+  // Focus returns to the element that was focused before Settings opened.
+  expect(document.activeElement).toBe(gear);
+  // The open message behind Settings stays open.
+  expect(subject()).toBe("Subject m0");
+  expect(JSON.stringify(localStorage)).not.toContain("sk-half-typed-secret");
+
+  // Reopen Settings with provider active: shows provider name beside AI and no kept key.
+  getAISettings.mockResolvedValue(withKey);
+  await click(gear);
+  await tick();
+  expect($("#settings-tab-ai").textContent).toContain("OpenAI");
+  await click($("#settings-tab-ai"));
+  expect($('[aria-label="OpenAI API key"]')).toBeNull();
+  expect($('[role="dialog"]').textContent).not.toContain(
+    "sk-half-typed-secret",
+  );
+
+  // Navigate to Writing and Account with arrows.
+  $("#settings-tab-ai").focus();
+  key("ArrowDown", { on: $("#settings-tab-ai") });
+  expect(document.activeElement).toBe($("#settings-tab-writing"));
+  expect($('[role="tabpanel"]').textContent).toContain(
+    "Leaving a message you are writing",
+  );
+  expect($('[role="tabpanel"]').textContent).not.toContain("Escape");
+  key("ArrowDown", { on: $("#settings-tab-writing") });
+  expect(document.activeElement).toBe($("#settings-tab-account"));
+  expect($('[role="tabpanel"]').textContent).toContain("me@example.invalid");
+  expect($('[role="tabpanel"]').textContent).toContain("Trial inbox");
+  expect($('[role="tabpanel"]').textContent).toContain("Manage account");
+  expect($('[role="tabpanel"]').textContent).toContain("Disconnect Gmail");
+});
+
+test("saved draft Escape/Back offers Save changes and Discard changes without deleting; Delete draft asks first", async () => {
+  gmail.addDraft({
+    id: "saved1",
+    draftId: "d-saved1",
+    to: "alex@example.invalid",
+    subject: "Saved plan",
+    text: "Original draft words.",
+  });
+  await open({ count: 0 });
+  folder("Drafts");
+  await tick();
+  expect(rows()).toEqual(["saved1"]);
+
+  // Open saved draft: bottom bar has Delete draft (not Discard).
+  key("Enter");
+  await tick();
+  expect($('textarea[aria-label="Message"]').value).toBe(
+    "Original draft words.",
+  );
+  expect(button("Delete draft")).toBeDefined();
+  expect(button("Discard")).toBeUndefined();
+
+  // Edit a word, press Escape -> offers Save changes (primary, focused) and Discard changes (quieter).
+  type('textarea[aria-label="Message"]', "Changed draft words.");
+  key("Escape", { on: $("form textarea") });
+  const dlg1 = $('[role="dialog"]');
+  expect(dlg1).not.toBeNull();
+  const saveChangesBtn = [...dlg1.querySelectorAll("button")].find(
+    (b) => b.textContent === "Save changes",
+  );
+  const discardChangesBtn = [...dlg1.querySelectorAll("button")].find(
+    (b) => b.textContent === "Discard changes",
+  );
+  expect(saveChangesBtn).toBeDefined();
+  expect(discardChangesBtn).toBeDefined();
+  expect(saveChangesBtn.className).toContain("btn");
+  expect(discardChangesBtn.className).toContain("btn-quiet");
+  expect(document.activeElement).toBe(saveChangesBtn);
+
+  // Choosing Discard changes closes composer and leaves the saved draft intact in Gmail.
+  await click(discardChangesBtn);
+  await tick();
+  expect($("form textarea")).toBeNull();
+  expect(gmail.drafts.has("d-saved1")).toBe(true);
+  expect(gmail.box.get("saved1").text).toBe("Original draft words.");
+  expect(gmail.asked.some((r) => r.method === "DELETE")).toBe(false);
+
+  // Reopen, edit a word, click Back -> same dialog; choose Save changes.
+  key("Enter");
+  await tick();
+  expect($('textarea[aria-label="Message"]').value).toBe(
+    "Original draft words.",
+  );
+  type('textarea[aria-label="Message"]', "Saved revision.");
+  await click($('form [aria-label="Back"]'));
+  const dlg2 = $('[role="dialog"]');
+  expect(dlg2).not.toBeNull();
+  const saveBtn2 = [...dlg2.querySelectorAll("button")].find(
+    (b) => b.textContent === "Save changes",
+  );
+  expect(saveBtn2).toBeDefined();
+  await click(saveBtn2);
+  await tick();
+  expect($("form textarea")).toBeNull();
+  expect(gmail.drafts.size).toBe(1);
+  expect(gmail.box.get("saved1").text).toBe("Saved revision.");
+
+  // Deleting a saved draft is only behind "Delete draft", which asks first.
+  key("Enter");
+  await tick();
+  await click(button("Delete draft"));
+  const delDlg = $('[role="dialog"]');
+  expect(delDlg).not.toBeNull();
+  expect(delDlg.textContent).toContain("Delete this draft?");
+  await click(
+    [...delDlg.querySelectorAll("button")].find((b) => b.textContent === "Cancel"),
+  );
+  expect($('[role="dialog"]')).toBeNull();
+  expect($("form textarea")).not.toBeNull();
+  expect(gmail.drafts.has("d-saved1")).toBe(true);
+
+  await click(button("Delete draft"));
+  await click(
+    [...$('[role="dialog"]').querySelectorAll("button")].find(
+      (b) => b.textContent === "Delete draft",
+    ),
+  );
+  await tick();
+  expect($("form textarea")).toBeNull();
+  expect(gmail.drafts.size).toBe(0);
+  expect(rows()).toEqual([]);
+
+  // New message behavior is unchanged: Escape offers Save as draft and Discard.
+  await write("alex@example.invalid", "Fresh", "Brand new note.");
+  expect(button("Discard")).toBeDefined();
+  expect(button("Delete draft")).toBeUndefined();
+  key("Escape", { on: $("form textarea") });
+  const newDlg = $('[role="dialog"]');
+  expect(
+    [...newDlg.querySelectorAll("button")]
+      .map((b) => b.textContent)
+      .filter(Boolean),
+  ).toEqual(["Save as draft", "Discard"]);
+  await click(
+    [...newDlg.querySelectorAll("button")].find((b) => b.textContent === "Discard"),
+  );
+  expect($("form textarea")).toBeNull();
+  expect(gmail.drafts.size).toBe(0);
+});
+
+test("forward disables Send while loading, shows error with Retry on failure, keeps typed text and cursor position", async () => {
+  gmail.add({
+    id: "fwd1",
+    from: "Alice <alice@example.invalid>",
+    subject: "Quarterly report",
+    text: "Full original body.",
+    date: Date.now(),
+  });
+  await open({ count: 0 });
+
+  // Hold the full message fetch so Forward opens while loading.
+  const hold = Promise.withResolvers();
+  let mode = "hold";
+  gmail.refuse = ({ path, url }) => {
+    if (path === "messages/fwd1" && url.searchParams.get("format") === "full") {
+      if (mode === "hold") return hold.promise;
+      if (mode === "fail") return 400;
+    }
+  };
+
+  key("f");
+  expect($("form h1").textContent).toBe("Forward");
+  // Send is disabled while loading.
+  expect(button("Send via Gmail").disabled).toBe(true);
+
+  // User fills To, types text into Message, and places cursor in the middle.
+  type('[aria-label="To"]', "dave@example.invalid");
+  const area = $('textarea[aria-label="Message"]');
+  area.focus();
+  type('textarea[aria-label="Message"]', "Hi Dave, please check.");
+  area.setSelectionRange(3, 3);
+
+  // Attempting to submit while loading does NOT send.
+  act(() => {
+    $("form").dispatchEvent(
+      new Event("submit", { bubbles: true, cancelable: true }),
+    );
+  });
+  await tick();
+  expect(sent()).toHaveLength(0);
+
+  // Make the held request fail -> shows error with Retry, Send stays off, typed text stays.
+  mode = "fail";
+  hold.resolve(400);
+  await tick();
+  expect(alert()).toContain("Could not load the forwarded message");
+  expect(button("Retry")).toBeDefined();
+  expect(button("Send via Gmail").disabled).toBe(true);
+  expect(area.value).toBe("Hi Dave, please check.");
+
+  // Submitting after failure still does NOT send without the forwarded text.
+  act(() => {
+    $("form").dispatchEvent(
+      new Event("submit", { bubbles: true, cancelable: true }),
+    );
+  });
+  await tick();
+  expect(sent()).toHaveLength(0);
+
+  // Retry succeeds -> typed text stays, forwarded message arrives, cursor stays at 3, Send unlocks.
+  area.focus();
+  area.setSelectionRange(3, 3);
+  mode = "ok";
+  await click(button("Retry"));
+  await tick();
+  expect(alert()).toBeUndefined();
+  expect(area.value).toContain("Hi Dave, please check.");
+  expect(area.value).toContain("Forwarded message");
+  expect(area.value).toContain("Full original body.");
+  expect(area.selectionStart).toBe(3);
+  expect(area.selectionEnd).toBe(3);
+  expect(button("Send via Gmail").disabled).toBe(false);
+
+  await send();
+  await tick(10_000);
+  expect(sent()).toHaveLength(1);
+  expect(sent()[0].text).toContain("Hi Dave, please check.");
+  expect(sent()[0].text).toContain("Full original body.");
+});
+
+test("Gmail drafts with Bcc or signature open in Gmail, while plain-paragraph HTML drafts edit in our composer", async () => {
+  const openedUrls = [];
+  vi.spyOn(window, "open").mockImplementation((url) => {
+    openedUrls.push(String(url));
+    return null;
+  });
+  gmail.addDraft({
+    id: "bcc1",
+    draftId: "d-bcc1",
+    to: "alex@example.invalid",
+    bcc: "secret@example.invalid",
+    subject: "Has Bcc",
+    text: "Plain body",
+    date: Date.now() - 3000,
+  });
+  gmail.addDraft({
+    id: "sig1",
+    draftId: "d-sig1",
+    to: "alex@example.invalid",
+    subject: "Has signature",
+    text: "Hi",
+    html: '<div dir="ltr">Hi<div class="gmail_signature">-- <br>Me</div></div>',
+    date: Date.now() - 2000,
+  });
+  gmail.addDraft({
+    id: "plainhtml1",
+    draftId: "d-plainhtml1",
+    to: "alex@example.invalid",
+    subject: "Typed in Gmail",
+    text: "Line one\n\nLine two",
+    html: '<div dir="ltr">Line one<div><br></div><div>Line two</div></div>',
+    date: Date.now() - 1000,
+  });
+  await open({ count: 0 });
+  folder("Drafts");
+  await tick();
+  expect(rows()).toEqual(["plainhtml1", "sig1", "bcc1"]);
+
+  // Plain-paragraph HTML draft opens in our composer and can be edited.
+  key("Enter");
+  await tick();
+  expect($("form textarea")).not.toBeNull();
+  expect($('textarea[aria-label="Message"]').value).toBe("Line one\n\nLine two");
+  expect(openedUrls).toHaveLength(0);
+  key("Escape", { on: $("form textarea") });
+  expect($("form textarea")).toBeNull();
+
+  // Signature draft opens in Gmail.
+  key("j");
+  key("Enter");
+  await tick();
+  expect($("form textarea")).toBeNull();
+  expect(openedUrls).toHaveLength(1);
+  expect(openedUrls[0]).toContain("#drafts/sig1");
+
+  // Bcc draft opens in Gmail so Bcc is never lost.
+  key("j");
+  key("Enter");
+  await tick();
+  expect($("form textarea")).toBeNull();
+  expect(openedUrls).toHaveLength(2);
+  expect(openedUrls[1]).toContain("#drafts/bcc1");
+});
+
+test("reader More button on desktop opens message menu for Reply all, Forward, and toggles closed", async () => {
+  gmail.add({
+    id: "m-more",
+    from: "Alice <alice@example.invalid>",
+    to: "Me <me@example.invalid>, Bob <bob@example.invalid>",
+    subject: "Quarterly plan",
+    text: "Please review the plan.",
+    date: Date.now(),
+  });
+  await open({ count: 0 });
+  key("Enter");
+  await tick(200);
+  expect(subject()).toBe("Quarterly plan");
+
+  const moreBtn = () => $('button[aria-label="More"]');
+  expect(moreBtn()).not.toBeNull();
+  expect(moreBtn().getAttribute("aria-haspopup")).toBe("menu");
+  expect(moreBtn().getAttribute("aria-expanded")).toBe("false");
+
+  // Clicking More opens the existing menu with Reply all and Forward.
+  await click(moreBtn());
+  const menu = () => $('[role="menu"]');
+  expect(menu()).not.toBeNull();
+  expect(moreBtn().getAttribute("aria-expanded")).toBe("true");
+  const items = () =>
+    [...(menu()?.querySelectorAll('[role="menuitem"]') ?? [])].map((el) =>
+      el.textContent.trim(),
+    );
+  expect(items().some((t) => t.startsWith("Reply all"))).toBe(true);
+  expect(items().some((t) => t.startsWith("Forward"))).toBe(true);
+  expect(items().some((t) => t.includes("Find mail from Alice"))).toBe(true);
+
+  // Escape closes only the menu, leaving the open message visible.
+  key("Escape");
+  expect(menu()).toBeNull();
+  expect(subject()).toBe("Quarterly plan");
+
+  // Reopen, then mousedown + click on More toggles it closed (does not immediately reopen).
+  await click(moreBtn());
+  expect(menu()).not.toBeNull();
+  act(() => {
+    moreBtn().dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    moreBtn().click();
+  });
+  expect(menu()).toBeNull();
+
+  // Choosing Reply all from the menu opens Reply all composer.
+  await click(moreBtn());
+  await click(
+    [...menu().querySelectorAll('[role="menuitem"]')].find((el) =>
+      el.textContent.startsWith("Reply all"),
+    ),
+  );
+  expect($("form h1").textContent).toBe("Reply all");
+  key("Escape", { on: $("form textarea") });
+  expect(subject()).toBe("Quarterly plan");
+
+  // Choosing Forward from the menu opens Forward composer.
+  await click(moreBtn());
+  await click(
+    [...menu().querySelectorAll('[role="menuitem"]')].find((el) =>
+      el.textContent.startsWith("Forward"),
+    ),
+  );
+  expect($("form h1").textContent).toBe("Forward");
+  key("Escape", { on: $("form textarea") });
+});
+
+test("Delete this draft? focuses Cancel in both the composer and the Drafts folder", async () => {
+  gmail.addDraft({
+    id: "del-focus",
+    draftId: "d-del-focus",
+    to: "alex@example.invalid",
+    subject: "Keep me safe",
+    text: "Important draft words.",
+  });
+  await open({ count: 0 });
+  folder("Drafts");
+  await tick();
+  expect(rows()).toEqual(["del-focus"]);
+
+  // Drafts folder delete button -> Cancel has focus, so activating the focused button keeps the draft.
+  await click($('[aria-label="Delete draft"]'));
+  const listDlg = $('[role="dialog"]');
+  expect(listDlg).not.toBeNull();
+  expect(listDlg.textContent).toContain("Delete this draft?");
+  const listCancel = [...listDlg.querySelectorAll("button")].find(
+    (b) => b.textContent === "Cancel",
+  );
+  const listDelete = [...listDlg.querySelectorAll("button")].find(
+    (b) => b.textContent === "Delete draft",
+  );
+  expect(document.activeElement).toBe(listCancel);
+  expect(document.activeElement).not.toBe(listDelete);
+  await click(document.activeElement);
+  expect($('[role="dialog"]')).toBeNull();
+  expect(gmail.drafts.has("d-del-focus")).toBe(true);
+
+  // Drafts folder # shortcut -> Cancel also has focus.
+  key("#");
+  const keyDlg = $('[role="dialog"]');
+  expect(keyDlg).not.toBeNull();
+  const keyCancel = [...keyDlg.querySelectorAll("button")].find(
+    (b) => b.textContent === "Cancel",
+  );
+  expect(document.activeElement).toBe(keyCancel);
+  await click(keyCancel);
+  expect(gmail.drafts.has("d-del-focus")).toBe(true);
+
+  // Composer Delete draft -> Cancel has focus, so activating the focused button keeps the draft open.
+  key("Enter");
+  await tick();
+  expect($('textarea[aria-label="Message"]').value).toBe(
+    "Important draft words.",
+  );
+  await click(button("Delete draft"));
+  const composeDlg = $('[role="dialog"]');
+  expect(composeDlg).not.toBeNull();
+  expect(composeDlg.textContent).toContain("Delete this draft?");
+  const composeCancel = [...composeDlg.querySelectorAll("button")].find(
+    (b) => b.textContent === "Cancel",
+  );
+  const composeDelete = [...composeDlg.querySelectorAll("button")].find(
+    (b) => b.textContent === "Delete draft",
+  );
+  expect(document.activeElement).toBe(composeCancel);
+  expect(document.activeElement).not.toBe(composeDelete);
+  await click(document.activeElement);
+  expect($('[role="dialog"]')).toBeNull();
+  expect($("form textarea")).not.toBeNull();
+  expect(gmail.drafts.has("d-del-focus")).toBe(true);
+});
+
+test("saving a forward as a draft waits for the original and asks with a warning on failure, including under Always save as draft", async () => {
+  const base = Date.now();
+  for (let i = 1; i <= 5; i++) {
+    gmail.add({
+      id: `fwd-save${i}`,
+      from: "Alice <alice@example.invalid>",
+      subject: `Report ${i}`,
+      text: `Original body ${i}.`,
+      date: base - i * 1000,
+    });
+  }
+  await open({ count: 0 });
+  const draftTexts = () =>
+    [...gmail.drafts.values()].map((msgId) => gmail.box.get(msgId).text);
+
+  // 1. Ask mode: saving while original is still loading waits for it and saves with forwarded text.
+  let hold = Promise.withResolvers();
+  gmail.refuse = ({ path, url }) =>
+    path === "messages/fwd-save1" && url.searchParams.get("format") === "full"
+      ? hold.promise
+      : undefined;
+  key("f");
+  type('[aria-label="To"]', "dave@example.invalid");
+  type('textarea[aria-label="Message"]', "Note 1.");
+  key("Escape", { on: $("form textarea") });
+  expect($('[role="dialog"]').textContent).toContain("still loading");
+  await click(
+    [...$('[role="dialog"]').querySelectorAll("button")].find(
+      (b) => b.textContent === "Save as draft",
+    ),
+  );
+  await tick();
+  // Still waiting — no draft saved yet without the forwarded text.
+  expect(gmail.drafts.size).toBe(0);
+  expect($("form textarea")).not.toBeNull();
+  gmail.refuse = () => undefined;
+  hold.resolve();
+  await tick();
+  expect($("form textarea")).toBeNull();
+  expect(gmail.drafts.size).toBe(1);
+  expect(draftTexts()[0]).toContain("Note 1.");
+  expect(draftTexts()[0]).toContain("Original body 1.");
+
+  // 2. Ask mode: saving while original is still loading and it fails -> does NOT save, asks with missing-text warning.
+  key("j");
+  hold = Promise.withResolvers();
+  gmail.refuse = ({ path, url }) =>
+    path === "messages/fwd-save2" && url.searchParams.get("format") === "full"
+      ? hold.promise
+      : undefined;
+  key("f");
+  type('textarea[aria-label="Message"]', "Note 2.");
+  key("Escape", { on: $("form textarea") });
+  await click(
+    [...$('[role="dialog"]').querySelectorAll("button")].find(
+      (b) => b.textContent === "Save as draft",
+    ),
+  );
+  await tick();
+  expect(gmail.drafts.size).toBe(1);
+  hold.resolve(400);
+  await tick();
+  // Did not save; question explains forwarded text will be missing and lets person choose.
+  expect(gmail.drafts.size).toBe(1);
+  const failDlg1 = $('[role="dialog"]');
+  expect(failDlg1).not.toBeNull();
+  expect(failDlg1.textContent).toContain("forwarded text will be missing");
+  const cancelBtn1 = [...failDlg1.querySelectorAll("button")].find(
+    (b) => b.textContent === "Cancel",
+  );
+  expect(document.activeElement).toBe(cancelBtn1);
+  // Cancel returns to composer without saving.
+  await click(cancelBtn1);
+  expect($('[role="dialog"]')).toBeNull();
+  expect($("form textarea")).not.toBeNull();
+  expect(gmail.drafts.size).toBe(1);
+  // Pressing Escape again asks with the same warning; choosing Save without forwarded text saves it.
+  key("Escape", { on: $("form textarea") });
+  const failDlg2 = $('[role="dialog"]');
+  expect(failDlg2.textContent).toContain("forwarded text will be missing");
+  await click(
+    [...failDlg2.querySelectorAll("button")].find(
+      (b) => b.textContent === "Save without forwarded text",
+    ),
+  );
+  await tick();
+  expect($("form textarea")).toBeNull();
+  expect(gmail.drafts.size).toBe(2);
+  expect(draftTexts()[1]).toContain("Note 2.");
+  gmail.refuse = () => undefined;
+
+  // 3. Always save as draft: leaving while original is still loading waits, then saves with forwarded text.
+  act(() => setReading({ escape: "Always save as draft" }));
+  key("j");
+  hold = Promise.withResolvers();
+  gmail.refuse = ({ path, url }) =>
+    path === "messages/fwd-save3" && url.searchParams.get("format") === "full"
+      ? hold.promise
+      : undefined;
+  key("f");
+  type('textarea[aria-label="Message"]', "Auto note 3.");
+  key("Escape", { on: $("form textarea") });
+  await tick();
+  expect(gmail.drafts.size).toBe(2);
+  expect($("form textarea")).not.toBeNull();
+  gmail.refuse = () => undefined;
+  hold.resolve();
+  await tick();
+  expect($("form textarea")).toBeNull();
+  expect(gmail.drafts.size).toBe(3);
+  expect(draftTexts()[2]).toContain("Auto note 3.");
+  expect(draftTexts()[2]).toContain("Original body 3.");
+
+  // 4. Always save as draft: leaving while original is still loading and it fails -> asks instead of saving silently.
+  key("j");
+  hold = Promise.withResolvers();
+  gmail.refuse = ({ path, url }) =>
+    path === "messages/fwd-save4" && url.searchParams.get("format") === "full"
+      ? hold.promise
+      : undefined;
+  key("f");
+  type('textarea[aria-label="Message"]', "Auto note 4.");
+  key("Escape", { on: $("form textarea") });
+  await tick();
+  expect(gmail.drafts.size).toBe(3);
+  hold.resolve(400);
+  await tick();
+  expect(gmail.drafts.size).toBe(3);
+  const autoFailDlg1 = $('[role="dialog"]');
+  expect(autoFailDlg1).not.toBeNull();
+  expect(autoFailDlg1.textContent).toContain("forwarded text will be missing");
+  await click(
+    [...autoFailDlg1.querySelectorAll("button")].find(
+      (b) => b.textContent === "Discard",
+    ),
+  );
+  await tick();
+  expect($("form textarea")).toBeNull();
+  expect(gmail.drafts.size).toBe(3);
+
+  // 5. Always save as draft: original already failed before leaving -> still asks.
+  key("j");
+  gmail.refuse = ({ path, url }) =>
+    path === "messages/fwd-save5" && url.searchParams.get("format") === "full"
+      ? 400
+      : undefined;
+  key("f");
+  await tick();
+  expect(alert()).toContain("Could not load the forwarded message");
+  type('textarea[aria-label="Message"]', "Auto note 5.");
+  key("Escape", { on: $("form textarea") });
+  await tick();
+  expect(gmail.drafts.size).toBe(3);
+  const autoFailDlg2 = $('[role="dialog"]');
+  expect(autoFailDlg2).not.toBeNull();
+  expect(autoFailDlg2.textContent).toContain("forwarded text will be missing");
+  await click(
+    [...autoFailDlg2.querySelectorAll("button")].find(
+      (b) => b.textContent === "Save without forwarded text",
+    ),
+  );
+  await tick();
+  expect($("form textarea")).toBeNull();
+  expect(gmail.drafts.size).toBe(4);
+  expect(draftTexts()[3]).toContain("Auto note 5.");
+});
+
+test("undoing Trash when /modify fails does not show message in Inbox and tells the person", async () => {
+  await open({ count: 2 });
+  // Trash m0 from Inbox -> Undo bar offers Undo.
+  key("#");
+  await tick();
+  expect(rows()).toEqual(["m1"]);
+  expect(gmail.box.get("m0").labels).toEqual(["UNREAD", "TRASH"]);
+
+  // Fail /modify when restoring INBOX after /untrash succeeds.
+  gmail.refuse = ({ path }) => (path === "messages/m0/modify" ? 400 : undefined);
+  await click(
+    [...document.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Undo"),
+    ),
+  );
+  await tick();
+  expect(rows()).toEqual(["m1"]);
+  expect(gmail.box.get("m0").labels).toEqual(["UNREAD"]);
+  expect(alert()).toContain("could not complete");
+});
+
+test("openDraft ignores stale slow drafts across moves, messages, composing, deleting, leaving, sign-out and account switch, and preserves text on undo send", async () => {
+  const plainA = gmail.addDraft({
+    id: "slow-a",
+    draftId: "d-slow-a",
+    to: "a@example.invalid",
+    subject: "Slow A",
+    text: "Body A",
+    date: Date.now() - 1000,
+  });
+  const richB = gmail.addDraft({
+    id: "slow-b",
+    draftId: "d-slow-b",
+    to: "b@example.invalid",
+    subject: "Slow Rich B",
+    text: "Bold",
+    html: "<p><b>Bold</b></p>",
+    date: Date.now() - 2000,
+  });
+  await open({ count: 2 });
+  const winOpen = vi.spyOn(window, "open").mockImplementation(() => null);
+
+  // 1. Switch folder while a slow draft is loading -> ignored.
+  folder("Drafts");
+  await tick();
+  let hold = Promise.withResolvers();
+  gmail.refuse = ({ path }) => (path === "drafts/d-slow-a" ? hold.promise : undefined);
+  await click($("#gmail-slow-a"));
+  folder("Inbox");
+  await tick();
+  gmail.refuse = () => undefined;
+  hold.resolve();
+  await tick();
+  expect($("form textarea")).toBeNull();
+  expect(rows()).toEqual(["m0", "m1"]);
+
+  // 2. Start writing while a slow plain draft and slow rich draft load -> neither replaces compose nor opens a tab.
+  folder("Drafts");
+  await tick();
+  hold = Promise.withResolvers();
+  gmail.refuse = ({ path }) => (path === "drafts/d-slow-a" ? hold.promise : undefined);
+  await click($("#gmail-slow-a"));
+  await write("friend@example.invalid", "My note", "Keep this text");
+  gmail.refuse = () => undefined;
+  hold.resolve();
+  await tick();
+  expect($('textarea[aria-label="Message"]').value).toBe("Keep this text");
+  expect($('[aria-label="Subject"]').value).toBe("My note");
+  // Queue send, then Undo send -> text is preserved (writing session key does not lose it).
+  await send();
+  expect($("form textarea")).toBeNull();
+  await click(button("Undo"));
+  expect($('textarea[aria-label="Message"]').value).toBe("Keep this text");
+  expect($('[aria-label="Subject"]').value).toBe("My note");
+  // Discard current draft.
+  key("Escape", { on: $("form textarea") });
+  await click(
+    [...$('[role="dialog"]').querySelectorAll("button")].find(
+      (b) => b.textContent === "Discard",
+    ),
+  );
+  expect($("form textarea")).toBeNull();
+
+  // 3. Slow rich draft while user starts writing -> never opens a tab.
+  hold = Promise.withResolvers();
+  gmail.refuse = ({ path }) => (path === "drafts/d-slow-b" ? hold.promise : undefined);
+  await click($("#gmail-slow-b"));
+  await write("other@example.invalid", "Writing", "Do not disturb");
+  gmail.refuse = () => undefined;
+  hold.resolve();
+  await tick();
+  expect(winOpen).not.toHaveBeenCalled();
+  expect($('textarea[aria-label="Message"]').value).toBe("Do not disturb");
+  key("Escape", { on: $("form textarea") });
+  await click(
+    [...$('[role="dialog"]').querySelectorAll("button")].find(
+      (b) => b.textContent === "Discard",
+    ),
+  );
+
+  // 4. Slow draft while user deletes that draft -> ignored.
+  hold = Promise.withResolvers();
+  gmail.refuse = ({ path }) => (path === "drafts/d-slow-a" ? hold.promise : undefined);
+  await click($("#gmail-slow-a"));
+  await click(
+    $("#gmail-slow-a").parentElement.querySelector('[aria-label="Delete draft"]'),
+  );
+  await click(button("Delete draft"));
+  await tick();
+  gmail.refuse = () => undefined;
+  hold.resolve();
+  await tick();
+  expect($("form textarea")).toBeNull();
+  expect(alert()).toBeUndefined();
+
+  // 5. Slow draft while user opens a regular message in search -> ignored.
+  const plainC = gmail.addDraft({
+    id: "slow-c",
+    draftId: "d-slow-c",
+    to: "c@example.invalid",
+    subject: "Slow C",
+    text: "Body C",
+    date: Date.now() - 500,
+  });
+  folder("Inbox");
+  await tick();
+  type("#gmail-search", "Slow");
+  act(() => $("#gmail-search").form.requestSubmit());
+  await tick();
+  hold = Promise.withResolvers();
+  gmail.refuse = ({ path }) => (path === "drafts/d-slow-c" ? hold.promise : undefined);
+  await click($("#gmail-slow-c"));
+  // Clear search and open m0.
+  type("#gmail-search", "");
+  await tick();
+  await click($("#gmail-m0"));
+  await tick();
+  expect(subject()).toBe("Subject m0");
+  gmail.refuse = () => undefined;
+  hold.resolve();
+  await tick();
+  expect($("form textarea")).toBeNull();
+  expect(subject()).toBe("Subject m0");
+
+  // 6. Slow rich draft while leaving (active=false) -> ignored, no tab opened.
+  key("Escape");
+  folder("Drafts");
+  await tick();
+  hold = Promise.withResolvers();
+  gmail.refuse = ({ path }) => (path === "drafts/d-slow-b" ? hold.promise : undefined);
+  await click($("#gmail-slow-b"));
+  await draw(false);
+  gmail.refuse = () => undefined;
+  hold.resolve();
+  await tick();
+  expect(winOpen).not.toHaveBeenCalled();
+
+  // 7. Slow draft while session expires (signed out / another account) -> ignored without error.
+  await draw(true);
+  await tick();
+  hold = Promise.withResolvers();
+  gmail.refuse = ({ path }) => (path === "drafts/d-slow-c" ? hold.promise : undefined);
+  await click($("#gmail-slow-c"));
+  gmail.keys.clear();
+  changeGmail.mockResolvedValue({ available: true, linked: false, address: "me@example.invalid" });
+  await click($('[aria-label="Refresh"]'));
+  await tick();
+  expect($("h1")?.textContent).toBe("Gmail session ended");
+  gmail.refuse = () => undefined;
+  hold.resolve();
+  await tick();
+  expect($("form textarea")).toBeNull();
+  expect(plainA.id).toBe("slow-a");
+  expect(richB.id).toBe("slow-b");
+  expect(plainC.id).toBe("slow-c");
+});
+
+test("reader links with leading spaces or control chars normalize href, keep target=_blank rel=noreferrer and real-site warnings", async () => {
+  gmail.add({
+    id: "norm-links",
+    html: `<p><a href=" https://evil.example/a ">bank.example</a> · <a href="&#9;https://evil.example/b">Docs</a> · <a href=" mailto:thief@evil.example ">help@bank.example</a> · <a href="&#7; tel:+1-555-0199 ">bank.example</a></p>`,
+  });
+  await open({ count: 0 });
+  key("Enter");
+  await tick();
+  const links = [...document.querySelectorAll("article .prose-mail a")];
+  expect(links).toHaveLength(4);
+  expect(links[0].getAttribute("href")).toBe("https://evil.example/a");
+  expect(links[0].target).toBe("_blank");
+  expect(links[0].rel).toBe("noreferrer");
+  expect(links[0].textContent).toBe("bank.example (evil.example)");
+
+  expect(links[1].getAttribute("href")).toBe("https://evil.example/b");
+  expect(links[1].target).toBe("_blank");
+  expect(links[1].rel).toBe("noreferrer");
+
+  expect(links[2].getAttribute("href")).toBe("mailto:thief@evil.example");
+  expect(links[2].target).toBe("");
+  expect(links[2].textContent).toBe("help@bank.example (thief@evil.example)");
+
+  expect(links[3].getAttribute("href")).toBe("tel:+1-555-0199");
+  expect(links[3].target).toBe("");
+  expect(links[3].textContent).toBe("bank.example (tel:+1-555-0199)");
+});
+
+test("Gmail draft with named To/Cc recipients edits, saves and sends without losing any recipient", async () => {
+  const named = gmail.addDraft({
+    id: "named1",
+    draftId: "d-named1",
+    to: 'Alice Smith <alice@example.com>, "Rao, Asha" <asha@example.com>',
+    cc: '"Patel, Dev" <dev@example.com>',
+    subject: "Launch",
+    text: "Initial note",
+  });
+  await open({ count: 0 });
+  folder("Drafts");
+  await tick();
+  await click($("#gmail-named1"));
+  await tick();
+  const toField = $('[aria-label="To"]');
+  expect(toField.validity.valid).toBe(true);
+  expect(toField.value.split(",").map((s) => s.trim())).toEqual([
+    "alice@example.com",
+    "asha@example.com",
+  ]);
+  expect($('[aria-label="Cc"]').value).toBe("dev@example.com");
+
+  // Save updated body -> all recipients remain intact.
+  type('textarea[aria-label="Message"]', "Updated note");
+  key("Escape", { on: $("form textarea") });
+  await click(button("Save changes"));
+  await tick();
+  const stored = gmail.box.get(named.id);
+  expect(stored.to).toBe("alice@example.com, asha@example.com");
+  expect(stored.cc).toBe("dev@example.com");
+
+  // Reopen and send -> succeeds with all recipients.
+  await click($("#gmail-named1"));
+  await tick();
+  await send();
+  await tick(10_000);
+  expect(sent()).toHaveLength(1);
+  expect(sent()[0].to).toBe("alice@example.com, asha@example.com");
+  expect(sent()[0].cc).toBe("dev@example.com");
+});
+
+test("sparse search does not keep auto-loading pages without canPredict() or api.room(), while explicit scroll and button still load more", async () => {
+  gmail.add({ id: "hit0", subject: "needle zero", date: Date.now() - 1000 });
+  gmail.add({ id: "hit1", subject: "needle one", date: Date.now() - 2000 });
+  gmail.add({ id: "hit2", subject: "needle two", date: Date.now() - 3000 });
+
+  // Intercept messages? list for q=needle to simulate sparse pages with nextPageToken.
+  const sparsePages = new Map([
+    ["", { messages: [{ id: "hit0", threadId: "t-hit0" }], nextPageToken: "p2" }],
+    ["p2", { messages: [], nextPageToken: "p3" }],
+    ["p3", { messages: [{ id: "hit1", threadId: "t-hit1" }], nextPageToken: "p4" }],
+    ["p4", { messages: [{ id: "hit2", threadId: "t-hit2" }] }],
+  ]);
+  const realFetch = gmail.fetch;
+  let sparseCalls = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input, init) => {
+      if (String(input).endsWith("/batch/gmail/v1") && typeof init.body === "string") {
+        const match = /GET \/gmail\/v1\/users\/me\/messages\?([^\r\n]+)/.exec(init.body);
+        if (match) {
+          const sp = new URLSearchParams(match[1]);
+          if (sp.get("q") === "needle") {
+            sparseCalls++;
+            const tok = sp.get("pageToken") ?? "";
+            const page = sparsePages.get(tok) ?? { messages: [] };
+            const body =
+              `--batch_s\r\nContent-Type: application/http\r\nContent-ID: <response-0>\r\n\r\nHTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(page)}\r\n--batch_s--`;
+            return new Response(body, {
+              status: 200,
+              headers: { "Content-Type": "multipart/mixed; boundary=batch_s" },
+            });
+          }
+        }
+      }
+      return realFetch(input, init);
+    }),
+  );
+
+  // Disable canPredict() via Save-Data.
+  Object.defineProperty(navigator, "connection", {
+    configurable: true,
+    value: { saveData: true },
+  });
+
+  await open({ count: 0 });
+  // Pressing "/" marks used.current = true before searching.
+  key("/");
+  type("#gmail-search", "needle");
+  act(() => $("#gmail-search").form.requestSubmit());
+  await tick(200);
+  // Only page 1 loaded — did NOT keep loading pages 2, 3, 4 by itself!
+  expect(sparseCalls).toBe(1);
+  expect(rows()).toEqual(["hit0"]);
+
+  // Clicking "Load older messages" loads page 2 (0 hits) and then stops.
+  await click(button("Load older messages"));
+  await tick(200);
+  expect(sparseCalls).toBe(2);
+  expect(rows()).toEqual(["hit0"]);
+
+  // Explicit scroll loads page 3 (1 hit) and then stops.
+  const pane = $("#gmail-hit0").parentElement;
+  act(() => pane.dispatchEvent(new Event("scroll")));
+  await tick(200);
+  expect(sparseCalls).toBe(3);
+  expect(rows()).toEqual(["hit0", "hit1"]);
+
+  // Restore connection.
+  Object.defineProperty(navigator, "connection", {
+    configurable: true,
+    value: undefined,
+  });
 });
