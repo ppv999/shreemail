@@ -602,3 +602,187 @@ test("phone: following links out of Settings or side menu leaves no { layer } en
   await tick(10_000);
   expect(sent()).toHaveLength(1);
 });
+
+/** The page is left, as when a tab is closed, and opened again later. */
+async function leaveAndReturn(meanwhile = () => {}) {
+  // jsdom stays on the page an earlier test signed out from.
+  window.dispatchEvent(new Event("pageshow"));
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+  act(() => void document.dispatchEvent(new Event("visibilitychange")));
+  hidden.mockRestore();
+  act(() => root.unmount());
+  meanwhile();
+  document.body.innerHTML = '<div id="root"></div>';
+  root = createRoot($("#root"));
+}
+const place = "shreemail.inbox";
+const shownRows = () =>
+  [...document.querySelectorAll('[id^="gmail-m"]')].map((e) => e.id);
+/** A server that does not answer about Gmail until it is told to. */
+function slowGmail(state = link) {
+  let tell;
+  const wait = new Promise((done) => (tell = done));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input, init) => {
+      if (String(input) === "/api/gmail" && !init?.body) {
+        await wait;
+        server["GET /api/gmail"] = state;
+      }
+      return answer(input, init);
+    }),
+  );
+  return tell;
+}
+
+test("the inbox is there before anybody answered, and then follows Gmail", async () => {
+  await open("/gmail");
+  await tick();
+  expect(shownRows()).toEqual(["gmail-m0"]);
+  let tell;
+  await leaveAndReturn(() => {
+    gmail.add({ id: "m1", date: Date.now() + 1000 });
+    tell = slowGmail();
+  });
+  // Nothing but the list is kept: no key and none of the message's words.
+  expect(localStorage.getItem(place)).not.toContain("good");
+  expect(localStorage.getItem(place)).toContain("Subject m0");
+  await open("/gmail");
+  expect(shownRows()).toEqual(["gmail-m0"]);
+  expect($("header").textContent).toContain("me@example.invalid");
+  tell();
+  await tick();
+  await tick();
+  expect(shownRows()).toEqual(["gmail-m1", "gmail-m0"]);
+});
+test("the kept inbox of another mailbox goes once the server names this one", async () => {
+  await open("/gmail");
+  await tick();
+  let tell;
+  await leaveAndReturn(() => {
+    gmail.box.clear();
+    gmail.add({ id: "m7" });
+    tell = slowGmail({ ...link, address: "other@example.invalid" });
+  });
+  await open("/gmail");
+  expect(shownRows()).toEqual(["gmail-m0"]);
+  tell();
+  await tick();
+  await tick();
+  expect(shownRows()).toEqual(["gmail-m7"]);
+  expect($("header").textContent).toContain("other@example.invalid");
+  expect(localStorage.getItem(place)).toBeNull();
+});
+test("a message begun in the kept mailbox never goes out from another one", async () => {
+  await open("/gmail");
+  await tick();
+  let tell;
+  await leaveAndReturn(() => {
+    tell = slowGmail({ ...link, address: "other@example.invalid" });
+  });
+  await open("/gmail");
+  await write("For the first mailbox only");
+  tell();
+  await tick();
+  await tick();
+  expect(document.body.textContent).toContain("Gmail session ended");
+  expect($('[aria-label="Unsaved draft"]').value).toContain(
+    "For the first mailbox only",
+  );
+  expect(sent()).toEqual([]);
+  expect(localStorage.getItem(place)).toBeNull();
+});
+test("an answer opened but not begun closes when the mailbox is another one", async () => {
+  await open("/gmail");
+  await tick();
+  let tell;
+  await leaveAndReturn(() => {
+    tell = slowGmail({ ...link, address: "other@example.invalid" });
+  });
+  await open("/gmail");
+  act(() => {
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "c", bubbles: true }),
+    );
+  });
+  expect($('textarea[aria-label="Message"]')).not.toBeNull();
+  tell();
+  await tick();
+  await tick();
+  expect($('textarea[aria-label="Message"]')).toBeNull();
+  expect($("header").textContent).toContain("other@example.invalid");
+});
+test("a mailbox unlinked in another tab is not written back by this one", async () => {
+  await open("/gmail");
+  await tick();
+  // The other tab unlinks it, then links another mailbox.
+  localStorage.setItem("shreemail.gmail", "1001 none");
+  act(() => void window.dispatchEvent(new Event("storage")));
+  localStorage.setItem("shreemail.gmail", "1001 modify");
+  act(() => void window.dispatchEvent(new Event("storage")));
+  await leaveAndReturn();
+  expect(localStorage.getItem(place)).toBeNull();
+});
+test("after a first load that failed, older mail still follows the fresh list", async () => {
+  for (let i = 1; i < 60; i++) gmail.add({ id: "m" + i, date: 9e11 - i });
+  await open("/gmail");
+  await tick();
+  await leaveAndReturn(() => {
+    gmail.add({ id: "m99", date: Date.now() + 1000 });
+    gmail.refuse = () => 400;
+  });
+  await open("/gmail");
+  await tick();
+  expect(shownRows()[0]).toBe("gmail-m0");
+  gmail.refuse = () => undefined;
+  await act(async () => $('[aria-label="Refresh"]').click());
+  await tick();
+  await tick();
+  expect(shownRows()[0]).toBe("gmail-m99");
+  const before = gmail.asked.length;
+  for (let i = 0; i < 45; i++)
+    act(
+      () =>
+        void document.body.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "j", bubbles: true }),
+        ),
+    );
+  await tick(100);
+  expect(
+    gmail.asked.slice(before).some(({ url }) => url.search.includes("pageToken")),
+  ).toBe(true);
+});
+test("signing out, another person and a week each end the kept inbox", async () => {
+  await open("/gmail");
+  await tick();
+  await leaveAndReturn();
+  const kept = localStorage.getItem(place);
+  expect(kept).not.toBeNull();
+  // Somebody else signs in here.
+  sign("1002");
+  expect(localStorage.getItem(place)).toBeNull();
+  sign("1001");
+  // More than a week later.
+  localStorage.setItem(place, kept);
+  vi.setSystemTime(Date.now() + 8 * 24 * 60 * 60 * 1000);
+  const tell = slowGmail();
+  await open("/gmail");
+  expect(shownRows()).toEqual([]);
+  expect(localStorage.getItem(place)).toBeNull();
+  tell();
+  await tick();
+  await tick();
+  // Signed out in another tab: closing this one writes nothing back.
+  cookie();
+  await leaveAndReturn();
+  expect(localStorage.getItem(place)).toBeNull();
+});
+test("a damaged entry is thrown away and the inbox opens as always", async () => {
+  for (const bad of ["{", "null", '{"owner":"1001","rows":[{}]}']) {
+    localStorage.setItem(place, bad);
+    await open("/gmail");
+    await tick();
+    expect(shownRows()).toEqual(["gmail-m0"]);
+    await leaveAndReturn(() => localStorage.removeItem(place));
+  }
+});

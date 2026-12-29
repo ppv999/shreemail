@@ -33,7 +33,7 @@ ShreeMail is a web inbox for the Gmail account you already have. One key for eac
 
 ## Private
 
-Your mail travels between **your browser and Google**. The server keeps your account, when and how long you use the app, your AI and trial inbox settings, and an encrypted key to your Gmail. It does not keep your Gmail messages.
+Your mail travels between **your browser and Google**. The server keeps your account, when and how long you use the app, your AI and trial inbox settings, and an encrypted key to your Gmail. It does not keep your Gmail messages. Your browser keeps the top of your inbox list until you sign out, so it opens at once.
 
 | | Goes through the ShreeMail server | Stored there |
 |---|---|---|

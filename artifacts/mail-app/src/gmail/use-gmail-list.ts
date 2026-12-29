@@ -85,6 +85,8 @@ export function useGmailList(
   const passing = useRef(false);
   // Gmail no longer said what changed, so everything has to be read again.
   const anew = useRef(false);
+  // The rows on screen are a guess: they all give way to what Gmail answers.
+  const provisional = useRef(false);
   const activeTray = !query && folder === "Inbox" ? (tray ?? null) : null;
   const search = query || (activeTray ? activeTray.query : folders[folder]);
 
@@ -104,22 +106,23 @@ export function useGmailList(
       setError("");
     }
     let empty = how === "older";
-    let provisional = false;
     if (how === "list") {
       const last = api.recall(search);
       if (last) {
         empty = false;
+        provisional.current = last.unsure;
         setShown({ of: search, all: last.rows, next: last.next });
       } else if (activeTray) {
         // Show already-known INBOX messages that match this tray immediately while Gmail answers.
         const knownRows = api.knownMatching((m) =>
           matchesTrayMessage(activeTray.tree, m, "preview"),
         );
-        provisional = knownRows.length > 0;
-        empty = !provisional;
+        provisional.current = knownRows.length > 0;
+        empty = !provisional.current;
         setShown({ of: search, all: knownRows });
       } else {
         empty = true;
+        provisional.current = false;
         setShown({ of: search, all: [] });
       }
     }
@@ -154,8 +157,8 @@ export function useGmailList(
           next: result.next,
         }));
       else {
-        const all = anew.current || provisional;
-        anew.current = false;
+        const all = anew.current || provisional.current;
+        anew.current = provisional.current = false;
         setShown((old) => refreshed(old, result, all, reading.current));
       }
     } catch (e) {

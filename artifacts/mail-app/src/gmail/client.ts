@@ -46,7 +46,11 @@ type DraftResource = { id: string; message: Item };
 type ThreadResource = { id: string; messages?: Item[] };
 type Relabelled = { message: { id: string }; labelIds: string[] };
 type Changes = {
-  history?: { labelsAdded?: Relabelled[]; labelsRemoved?: Relabelled[] }[];
+  history?: {
+    labelsAdded?: Relabelled[];
+    labelsRemoved?: Relabelled[];
+    messagesDeleted?: { message: { id: string } }[];
+  }[];
   historyId: string;
   nextPageToken?: string;
 };
@@ -76,6 +80,8 @@ const changed = (labels: string[], { add = [], remove = [] }: Change) =>
     .concat(add.filter((label) => !labels.includes(label)));
 
 export type Message = ReturnType<typeof preview>;
+/** The top of the inbox, and where Gmail's history stood when it was so. */
+export type Kept = { history: string; rows: Message[] };
 function preview(m: Item, draftId?: string) {
   // A sender can make these as long as they like. One line of half a million
   // letters would keep the browser busy for as long as the list shows it.
@@ -415,7 +421,7 @@ const threadHeaders =
 const content =
   "?format=full&fields=payload(mimeType,filename,headers,body,parts)";
 const changes =
-  "historyId,nextPageToken,history(id,labelsAdded(labelIds,message/id),labelsRemoved(labelIds,message/id))";
+  "historyId,nextPageToken,history(id,labelsAdded(labelIds,message/id),labelsRemoved(labelIds,message/id),messagesDeleted(message/id))";
 const message = (id: string) => `messages/${encodeURIComponent(id)}`;
 const draftPath = (id: string) => `drafts/${encodeURIComponent(id)}`;
 // Gmail allows a person 6,000 units a minute, and these are its prices
@@ -477,6 +483,7 @@ export function gmailClient(
   key: string | Keys,
   access: Access,
   expired: () => void,
+  kept?: Kept,
 ) {
   const abort = new AbortController();
   const keys: Keys =
@@ -500,7 +507,8 @@ export function gmailClient(
   // once something may have changed: still good to show while asking again.
   const pages = new Map<
     string,
-    { rows: Message[]; next?: string; at: number }
+    // `kept` rows are from the last visit: Gmail has not listed them since.
+    { rows: Message[]; next?: string; at: number; kept?: boolean }
   >();
   // Headers never change, so each is fetched once. Labels follow Gmail's history.
   const known = new Map<string, Message>();
@@ -516,7 +524,11 @@ export function gmailClient(
     { labels?: string[]; changes: Set<Change>; last: Promise<unknown> }
   >();
   const spent: { at: number; units: number }[] = [];
-  let history = "";
+  let history = kept?.history ?? "";
+  // Labels kept from last time count only once Gmail said what changed since.
+  let unsure = !!kept;
+  for (const row of kept?.rows ?? []) known.set(row.id, row);
+  if (kept) pages.set("in:inbox", { rows: kept.rows, at: 0, kept: true });
   let catching: Promise<boolean | "all"> | undefined;
   // Changed here since Gmail was last asked what changed. Its answer may be
   // older than these, so it doesn't get to undo them.
@@ -760,6 +772,8 @@ export function gmailClient(
       if (!found) break;
       for (const record of found.history ?? []) {
         news = true;
+        for (const { message } of record.messagesDeleted ?? [])
+          known.delete(message.id);
         for (const { message, labelIds } of record.labelsAdded ?? [])
           if (!edited.has(message.id)) relabel(message.id, { add: labelIds });
         for (const { message, labelIds } of record.labelsRemoved ?? [])
@@ -878,7 +892,19 @@ export function gmailClient(
     /** A folder or search as last returned by Gmail, to show while it is asked again. */
     recall(q: string) {
       const page = pages.get(q);
-      return page && { rows: page.rows, next: page.next };
+      return page && { rows: page.rows, next: page.next, unsure: !!page.kept };
+    },
+    /** What to keep of the inbox for next time, once Gmail has answered. */
+    keep(): Kept | undefined {
+      const page = pages.get("in:inbox");
+      if (!page || page.kept || !history) return;
+      return {
+        history,
+        // A change still on its way may fail, so its message is read anew.
+        rows: page.rows
+          .map(current)
+          .filter((row) => row.labels.includes("INBOX") && !writes.has(row.id)),
+      };
     },
     /** Whether a folder was read since anything last changed. */
     fresh: (q: string) => !!pages.get(q)?.at,
@@ -910,6 +936,9 @@ export function gmailClient(
             Math.max(30, Math.ceil(globalThis.innerHeight / 36) + 8),
           );
       const isDrafts = q === "in:drafts";
+      // Asked beside the list, so it costs no time. A failure is told below.
+      const news = unsure ? this.sync() : undefined;
+      news?.catch(() => {});
       const query = new URLSearchParams({ maxResults: String(size || 30) });
       if (!isDrafts) {
         query.set("q", q);
@@ -926,6 +955,15 @@ export function gmailClient(
         undefined,
         signal,
       );
+      if (news) {
+        await news;
+        // Away too long: start from where Gmail stands now, as without a list.
+        if (!history) {
+          const [now] = await get<Changes>(["profile"], price.profile);
+          history ||= now?.historyId ?? "";
+        }
+        unsure = false;
+      }
       history ||= profile?.historyId ?? "";
       const draftIds = new Map<string, string>();
       const ids = isDrafts

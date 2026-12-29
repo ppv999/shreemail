@@ -173,7 +173,7 @@ const PROMISES: [string, ReactNode][] = [
   ],
   [
     "Private",
-    "Your browser reads your mail straight from Google. ShreeMail does not store it, and does not load pictures that could report that you opened a message.",
+    "Your browser reads your mail straight from Google. Our server does not store it, and ShreeMail does not load pictures that could report that you opened a message.",
   ],
   [
     "Open source",
