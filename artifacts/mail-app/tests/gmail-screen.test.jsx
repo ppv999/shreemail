@@ -2084,18 +2084,22 @@ test("unified Settings: single gear button, comma shortcut, tablist navigation, 
   const tabs = [...document.querySelectorAll('[role="tab"]')];
   expect(tabs.map((t) => t.id)).toEqual([
     "settings-tab-appearance",
+    "settings-tab-trays",
     "settings-tab-ai",
     "settings-tab-writing",
     "settings-tab-account",
   ]);
   expect(tabs[0].getAttribute("aria-selected")).toBe("true");
-  expect(tabs[1].textContent).toContain("No key added");
+  expect(tabs[2].textContent).toContain("No key added");
 
   // Arrow keys move between sections in the tablist.
   tabs[0].focus();
   key("ArrowDown", { on: tabs[0] });
   expect(document.activeElement).toBe(tabs[1]);
   expect(tabs[1].getAttribute("aria-selected")).toBe("true");
+  key("ArrowDown", { on: tabs[1] });
+  expect(document.activeElement).toBe(tabs[2]);
+  expect(tabs[2].getAttribute("aria-selected")).toBe("true");
   expect($('[role="tabpanel"]').textContent).toContain("Your AI provider");
 
   // Type a half-typed AI key, then switch tab / close: it must never be kept.

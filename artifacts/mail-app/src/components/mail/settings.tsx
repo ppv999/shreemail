@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -13,17 +14,29 @@ import { THEMES, useTheme } from "@/hooks/use-theme";
 import { useBack } from "@/lib/back";
 import { byTouch } from "@/lib/touch";
 import { cn } from "@/lib/utils";
+import { TraysSettings, type TrayEditorHandle } from "@/gmail/trays-settings";
 import { ConnectionsContent, type AssistantsControls } from "./connections";
 import { Window } from "./overlays";
 import { AISettingsContent, aiStateSummary } from "./personal";
 import { ReadingSettings, WritingSettings } from "./reading-settings";
 
-export type SettingsSection = "appearance" | "ai" | "writing" | "account";
+export type SettingsSection =
+  | "appearance"
+  | "trays"
+  | "ai"
+  | "writing"
+  | "account";
 
 export interface SettingsWindowProps {
   initial?: SettingsSection;
   mode: "gmail" | "trial" | "demo";
   onClose: () => void;
+  trays?: {
+    address: string;
+    displayedCount: number;
+    editTrayId?: string | null;
+    onClearEditTray?: () => void;
+  };
   ai?: {
     state?: AIState;
     failed: boolean;
@@ -64,6 +77,7 @@ export function SettingsWindow({
   initial = "appearance",
   mode,
   onClose,
+  trays,
   ai,
   assistants,
   account,
@@ -80,6 +94,18 @@ export function SettingsWindow({
       label: "Appearance",
       state: `${themeLabel} · ${reading.accent}`,
     },
+    ...(mode === "gmail" && trays
+      ? [
+          {
+            id: "trays" as const,
+            label: "Custom Trays",
+            state:
+              trays.displayedCount > 0
+                ? `${trays.displayedCount} shown`
+                : "None",
+          },
+        ]
+      : []),
     ...(ai
       ? [
           {
@@ -117,11 +143,25 @@ export function SettingsWindow({
     : "appearance";
   const [picked, setPicked] = useState<SettingsSection>(validInitial);
   const [inDetail, setInDetail] = useState(
-    () => sections.length === 1 || validInitial === "ai",
+    () =>
+      sections.length === 1 ||
+      validInitial === "ai" ||
+      validInitial === "trays",
   );
   const tabRefs = useRef<
     Partial<Record<SettingsSection, HTMLButtonElement | null>>
   >({});
+  const [trayEditorTitle, setTrayEditorTitle] = useState<string | null>(() =>
+    validInitial === "trays" && trays?.editTrayId ? "Edit tray" : null,
+  );
+  const trayEditorRef = useRef<TrayEditorHandle | null>(null);
+  const handleTrayEditorChange = useCallback(
+    (editor: TrayEditorHandle | null) => {
+      trayEditorRef.current = editor;
+      setTrayEditorTitle(editor ? editor.title : null);
+    },
+    [],
+  );
   const sectionRefs = useRef<
     Partial<Record<SettingsSection, HTMLButtonElement | null>>
   >({});
@@ -142,19 +182,47 @@ export function SettingsWindow({
     };
   }, []);
 
-  // Sync if the caller requests switching straight to AI while open.
+  // Sync if the caller requests switching straight to AI or Custom Trays while open.
   useEffect(() => {
-    if (initial === "ai" && sections.some((s) => s.id === "ai")) {
-      setPicked("ai");
+    if (
+      (initial === "ai" || initial === "trays") &&
+      sections.some((s) => s.id === initial)
+    ) {
+      setPicked(initial);
       setInDetail(true);
     }
   }, [initial]);
 
+  const trayEditing = picked === "trays" && trayEditorTitle !== null;
+
   useBack("detail", !desktop && inDetail && sections.length > 1, () =>
     setInDetail(false),
   );
+  useBack("detail", !desktop && inDetail && trayEditing, () =>
+    trayEditorRef.current?.requestBack(),
+  );
+
+  function handleWindowClose() {
+    if (trayEditing && trayEditorRef.current) {
+      trayEditorRef.current.requestLeave(onClose);
+      return;
+    }
+    onClose();
+  }
 
   function select(id: SettingsSection) {
+    if (id !== picked && trayEditing && trayEditorRef.current) {
+      trayEditorRef.current.requestLeave(() => {
+        setTrayEditorTitle(null);
+        trays?.onClearEditTray?.();
+        setPicked(id);
+        if (id === "ai") ai?.onOpen?.();
+      });
+      return;
+    }
+    if (id !== picked && picked === "trays") {
+      trays?.onClearEditTray?.();
+    }
     setPicked(id);
     if (id === "ai") ai?.onOpen?.();
   }
@@ -192,6 +260,15 @@ export function SettingsWindow({
       {currentSection.id === "appearance" && (
         <ReadingSettings demo={mode === "demo"} />
       )}
+      {currentSection.id === "trays" && mode === "gmail" && trays && (
+        <TraysSettings
+          address={trays.address}
+          editTrayId={trays.editTrayId}
+          onClearEditTray={trays.onClearEditTray}
+          hideEditorHeader={!desktop}
+          onEditorChange={handleTrayEditorChange}
+        />
+      )}
       {currentSection.id === "ai" && ai && (
         <>
           <AISettingsContent
@@ -217,8 +294,14 @@ export function SettingsWindow({
   return (
     <Window
       title="Settings"
-      description="Appearance, AI, writing and account settings"
-      onClose={onClose}
+      description="Appearance, custom trays, AI, writing and account settings"
+      onClose={handleWindowClose}
+      onEscapeKeyDown={(e) => {
+        if (trayEditing && trayEditorRef.current) {
+          e.preventDefault();
+          trayEditorRef.current.requestBack();
+        }
+      }}
       className={cn(
         "relative",
         single ? "max-w-[440px]" : "max-w-[740px] md:h-[min(640px,84dvh)]",
@@ -312,12 +395,20 @@ export function SettingsWindow({
               ref={backRef}
               type="button"
               className="icon-button"
-              aria-label="Back to settings"
-              onClick={() => setInDetail(false)}
+              aria-label={trayEditing ? "Back to trays" : "Back to settings"}
+              onClick={() => {
+                if (trayEditing && trayEditorRef.current) {
+                  trayEditorRef.current.requestBack();
+                } else {
+                  setInDetail(false);
+                }
+              }}
             >
               <ArrowLeft size={18} />
             </button>
-            <h2 className="text-base font-semibold">{currentSection.label}</h2>
+            <h2 className="text-base font-semibold">
+              {trayEditing ? trayEditorTitle : currentSection.label}
+            </h2>
           </div>
           <div className="pane-scroll min-h-0 flex-1 px-5 pb-6 pt-4">
             {panelContent}
@@ -327,7 +418,7 @@ export function SettingsWindow({
       <button
         type="button"
         aria-label="Close"
-        onClick={onClose}
+        onClick={handleWindowClose}
         className="icon-button absolute right-3 top-2 max-md:hidden"
       >
         <X size={17} />

@@ -27,11 +27,12 @@ Each direction has **exactly one action**. There is no second threshold for a lo
 - **Sheets (`src/components/mail/overlays.tsx`).** Below 768 px, `Window` slides up from the bottom (`max-h-[88%]`) instead of centering a modal. `src/lib/touch.ts` watches `visualViewport` and updates `--seen` when the on-screen keyboard opens so sheets and composers stay visible above it. On touch devices, `Window` avoids auto-focusing search fields on open so the keyboard does not cover choices.
 - **Settings sheet (`src/components/mail/settings.tsx`).** On phones, Settings opens as a bottom sheet listing the sections alongside their current state. Tapping a section opens its controls with a Back button at the top.
 - **Thumb bar (`src/components/mail/thumb.tsx`).** Open messages place primary actions in a 60 px `ThumbBar` along the bottom edge, and the list places a floating 56 px **Compose** button at bottom-right.
+- **Custom Trays (`src/gmail/trays-bar.tsx`).** When trays are displayed in Gmail, they appear as a single horizontally scrollable row above the list (`Inbox` first) with 44 px targets that works down to 320 px and keeps the active tray scrolled into view. Touching and scrolling the tray row is separate from message swipes below it. Long-pressing a tray opens **Edit tray** in Settings.
 
 ## Back layers
 
 On coarse-pointer devices, `useBack` (`src/lib/back.ts`) turns each open layer into one `history.pushState({ layer }, "")` step at the same URL, ordered from bottom to top:
 
-`folder` → `search` → `selection` → `message` → `writing` → `window` → `detail`
+`folder` → `tray` → `search` → `selection` → `message` → `writing` → `window` → `detail`
 
-Pressing the phone's Back button or swiping from the screen edge fires `popstate` and closes only the topmost layer — for example, Settings detail → Settings section list → closed, or open message → inbox list. If a layer refuses to close (such as an unsaved draft asking to save or discard), its step is restored. Computers keep normal browser Back behavior.
+Pressing the phone's Back button or swiping from the screen edge fires `popstate` and closes only the topmost layer — for example, Settings detail → Settings section list → closed, open message → tray list → Inbox. If a layer refuses to close (such as an unsaved draft asking to save or discard), its step is restored. Computers keep normal browser Back behavior.

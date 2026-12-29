@@ -13,6 +13,7 @@ People sign in with Google, and the same trip links their Gmail. There is no pas
 | Server memory | The current hour-long key, so several tabs share it |
 | Browser memory | The hour-long key, the messages already read and AI's answers. Gone when the tab closes |
 | Browser storage, `shreemail.gmail` | The person's ID and `readonly`, `modify` or `none`, so the app opens on the right screen |
+| Browser storage, `shreemail.trays:<address>` | Custom Trays for that Gmail account (names, rules, order, which are displayed, and whether to show the tray icon). Stays in that browser only and is never sent to ShreeMail's server |
 | Cookies | `__Host-session` (HttpOnly) proves who is signed in. `__Host-person` only tells the page whose screen to draw. `__Host-google` (HttpOnly) holds the trip to Google, sealed, for ten minutes. Browsers let no other site set a cookie with this prefix. It is left out only where `MCP_PUBLIC_ORIGIN` is an `http://localhost` address, as on your own computer |
 
 Mail travels between the browser and Google only. The one exception is what somebody uses AI for: the message, or the draft and the message it answers. That passes through this server without being stored or logged.
@@ -62,6 +63,17 @@ Keep `MAIL_VAULT_KEY`. With another key every link ends and people have to link 
 - Conversations (`users.threads.get`) load only when a message is open, strictly after its own text, so the list stays one row per message and opening a message is never delayed. Other messages in the thread appear oldest first as folded rows and are read and marked like any other when unfolded.
 - Drafts are kept as real Gmail drafts (`users.drafts`), never stored by ShreeMail. A draft with attachments or formatting made in Gmail opens in Gmail instead of our composer so nothing is damaged. Deleting a draft is the only permanent removal, and always asks first.
 
+## Custom Trays
+
+Custom Trays appear as a single row above the Gmail inbox (`Inbox` first, followed by up to 5 displayed trays). No row is rendered until at least one tray is displayed.
+
+- **Filtered views of INBOX only.** Each tray queries Gmail with `in:inbox` plus its rule. Mail never moves: archiving or moving to Trash removes a message from every tray and Inbox at once, and read/star changes sync across all trays. Once Gmail returns a message for a tray, `from:`, `to:`, `subject:`, `label:`, and `has:attachment` stay matched so Gmail's looser matching (word forms, accents, reordered display names) is preserved; only unread, starred, and leaving the inbox remove it. While Gmail is still answering, preview matching stays strict, and an empty tray says `Nothing in <tray name>.` only after Gmail answers.
+- **Allowed rule fields.** Rules only filter on `from:`, `to:`, `subject:`, `label:`, `has:attachment`, `is:unread`, and `is:starred`. Bare words and all other search operators are refused with a plain explanation. Both symbolic (`|`, `&`) and Gmail (`OR`, `AND`, space, `{ }`) styles are accepted, including mixed, as well as Gmail's grouped values (`from:(ana OR ben)`, `from:(ana | ben)`, `from:{ana ben}`, `subject:(contract signed)`, and quoted values inside) for `from:`, `to:`, `subject:`, and `label:` (nesting inside a grouped value is refused). Unbracketed mixed `AND`/`OR` refuses to guess and offers two valid bracketed readings while keeping the typed rule line as typed.
+- **Bounded linear-time parser.** `src/gmail/tray-rule.ts` parses into a bounded tree (2,000 characters, 50 terms, 5 levels of nesting) and compiles Gmail queries strictly from the tree with every value escaped inside `in:inbox`.
+- **Managed in Settings > Custom Trays.** Up to 20 trays may be saved and up to 5 displayed; includes presets (`VIP`, `Team`, `Unread`, `Starred`, `With attachments`) that become ordinary editable trays, a `Show tray icon` switch, and a point-and-click builder kept in step with the editable rule line. Right-clicking (or pressing `Menu` / `Shift+F10`, or long-pressing on a phone) a tray opens **Edit tray** in Settings. In the editor, `Escape` and phone Back step back to the list of trays rather than leaving Custom Trays, and leaving or closing the window with unsaved changes asks `Discard changes?` with focus on `Keep editing`.
+- **Fast and lazy.** Nothing about trays runs when the inbox starts. Gmail is searched only when a tray is opened, already-known matching inbox headers show immediately, headers are reused, and in-flight tray searches cancel when the person moves on.
+- **Browser-only storage.** Saved per Gmail account in `localStorage` under `shreemail.trays:<address>`, never sent to ShreeMail's server, and sanitized on read so damaged or old values never break the inbox.
+
 ## Reading formatted mail and attachments
 
 Anybody can send any HTML. A browser's own parser needs minutes for 20 KB of the wrong kind, so `src/gmail/readable.ts` goes through a message once in linear time and stops after 200,000 letters, 50,000 steps, 200 levels of nesting, or 10,000 pieces. It never puts a sender's HTML on the page (no `dangerouslySetInnerHTML`, no `DOMParser`) and requests nothing.
@@ -81,4 +93,4 @@ Anybody can send any HTML. A browser's own parser needs minutes for 20 KB of the
 
 ## Checks
 
-`pnpm --filter @workspace/mail-app run test:navigation` runs the screens and the whole app, and `node --test tests/gmail.test.mjs` (in `artifacts/mail-app`) the client. Both talk to `tests/fake-gmail.mjs`, a small mailbox that answers like Gmail. In `artifacts/api-server`, with a development database, `node tests/sign-in.mjs` checks signing in, sessions, the admin page and removal, and `node tests/gmail.mjs` checks linking. Google is played by `tests/google.mjs`.
+`pnpm --filter @workspace/mail-app run test:navigation` runs the screens and the whole app, and `node --test tests/gmail.test.mjs tests/tray-rule.test.mjs` (in `artifacts/mail-app`) checks the client and tray rule parser. Both talk to `tests/fake-gmail.mjs`, a small mailbox that answers like Gmail. In `artifacts/api-server`, with a development database, `node tests/sign-in.mjs` checks signing in, sessions, the admin page and removal, and `node tests/gmail.mjs` checks linking. Google is played by `tests/google.mjs`.

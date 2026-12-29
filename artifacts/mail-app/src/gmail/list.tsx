@@ -15,8 +15,10 @@ export const GmailList = memo(function GmailList({
   index,
   place,
   busy,
+  settled = true,
   more,
   failed,
+  emptyText,
   point,
   onOpen,
   onContextMenu,
@@ -32,8 +34,10 @@ export const GmailList = memo(function GmailList({
   /** Where the list was scrolled to, kept while a message is open. */
   place: RefObject<number>;
   busy: string;
+  settled?: boolean;
   more: boolean;
   failed: boolean;
+  emptyText?: string;
   point: (id?: string) => void;
   onOpen: (message: Message) => void;
   onContextMenu?: (message: Message, x: number, y: number) => void;
@@ -105,8 +109,8 @@ export const GmailList = memo(function GmailList({
         <button className="btn-quiet" onClick={onOlder}>
           Load older messages
         </button>
-      ) : !rows.length && !failed ? (
-        <p className="p-4 md:px-8">No matching messages.</p>
+      ) : !rows.length && !failed && !busy && settled ? (
+        <p className="p-4 md:px-8">{emptyText ?? "No matching messages."}</p>
       ) : null}
     </section>
   );

@@ -303,7 +303,7 @@ test("repeat Gmail searches reuse a warm page, but not after writes, refresh, ex
   await assert.rejects(api.list("sender"), /closed/);
 });
 
-test("a folder seen before can be shown at once, with the latest labels", async (t) => {
+test("a folder seen before can be recalled as returned while current() has the latest labels", async (t) => {
   const { gmail, api } = mailbox(t, { count: 40 });
   assert.equal(api.recall("in:inbox"), undefined);
   const { next } = await api.list("in:inbox");
@@ -312,7 +312,8 @@ test("a folder seen before can be shown at once, with the latest labels", async 
   const shown = api.recall("in:inbox");
   assert.equal(shown.rows.length, 30);
   assert.equal(shown.next, next);
-  assert.ok(shown.rows[1].labels.includes("STARRED"));
+  assert.ok(!shown.rows[1].labels.includes("STARRED"));
+  assert.ok(api.current(shown.rows[1]).labels.includes("STARRED"));
   assert.equal(gmail.trips, trips);
 });
 

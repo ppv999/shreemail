@@ -535,18 +535,48 @@ export function gmailClient(
   function open() {
     if (abort.signal.aborted) throw Error("Session closed.");
   }
-  function pause(ms: number) {
+  function pause(ms: number, signal?: AbortSignal) {
     return new Promise<void>((resolve, reject) => {
+      if (abort.signal.aborted || signal?.aborted) {
+        reject(Error(abort.signal.aborted ? "Session closed." : "Request canceled."));
+        return;
+      }
       const stop = () => {
         clearTimeout(timer);
-        reject(Error("Session closed."));
+        abort.signal.removeEventListener("abort", stop);
+        signal?.removeEventListener("abort", stop);
+        reject(Error(abort.signal.aborted ? "Session closed." : "Request canceled."));
       };
       const timer = setTimeout(() => {
         abort.signal.removeEventListener("abort", stop);
+        signal?.removeEventListener("abort", stop);
         resolve();
       }, ms);
       abort.signal.addEventListener("abort", stop, { once: true });
+      signal?.addEventListener("abort", stop, { once: true });
     });
+  }
+
+  function combinedSignal(signal?: AbortSignal): {
+    signal: AbortSignal;
+    cleanup: () => void;
+  } {
+    if (!signal) return { signal: abort.signal, cleanup: () => {} };
+    const merged = new AbortController();
+    const forward = () => merged.abort();
+    if (abort.signal.aborted || signal.aborted) {
+      merged.abort();
+      return { signal: merged.signal, cleanup: () => {} };
+    }
+    abort.signal.addEventListener("abort", forward, { once: true });
+    signal.addEventListener("abort", forward, { once: true });
+    return {
+      signal: merged.signal,
+      cleanup: () => {
+        abort.signal.removeEventListener("abort", forward);
+        signal.removeEventListener("abort", forward);
+      },
+    };
   }
 
   /** One request, repeated once with a new key when Gmail refuses the first. */
@@ -555,16 +585,20 @@ export function gmailClient(
     init: RequestInit,
     receive: (response: Response) => Promise<T>,
     refused: (result: T) => boolean = () => false,
+    signal?: AbortSignal,
   ): Promise<T> {
     let used: string | undefined;
     for (let attempt = 0; attempt < 2; attempt++) {
       open();
+      if (signal?.aborted) throw Error("Request canceled.");
+      const { signal: reqSignal, cleanup } = combinedSignal(signal);
       try {
         used = await keys(used);
         open();
+        if (signal?.aborted) throw Error("Request canceled.");
         const response = await fetch(site + path, {
           ...init,
-          signal: abort.signal,
+          signal: reqSignal,
           redirect: "error",
           cache: "no-store",
           credentials: "omit",
@@ -576,9 +610,12 @@ export function gmailClient(
         if (!refused(result)) return result;
       } catch (error) {
         open();
+        if (signal?.aborted) throw Error("Request canceled.");
         if (error instanceof LinkEnded) break;
         // What a browser throws when a request gets no answer.
         throw error instanceof TypeError ? new NotNow(unreached) : error;
+      } finally {
+        cleanup();
       }
     }
     expired();
@@ -595,10 +632,12 @@ export function gmailClient(
     units: number,
     wanted = () => true,
     arrived?: (results: (T | null | undefined)[]) => void,
+    signal?: AbortSignal,
   ) {
     const results: (T | null)[] = [];
     let left = paths.map((path, place) => ({ path, place }));
     for (const wait of [300, 1000, 2000, 4000, 8000, 0]) {
+      if (signal?.aborted) throw Error("Request canceled.");
       spend(units * left.length);
       const answers = await call(
         "/batch/gmail/v1",
@@ -620,6 +659,7 @@ export function gmailClient(
             : left.map((): Answer => ({ status: response.status, data: text }));
         },
         (found) => found.some((answer) => answer?.status === 401),
+        signal,
       );
       let problem = "";
       left = left.filter(({ place }, i) => {
@@ -634,7 +674,7 @@ export function gmailClient(
       if (!left.length) return results;
       // Repeating a guess would only take room from what the person asks for.
       if (!wait || !wanted()) throw new NotNow(problem);
-      await pause(wait + Math.random() * 200);
+      await pause(wait + Math.random() * 200, signal);
     }
     return results;
   }
@@ -827,10 +867,18 @@ export function gmailClient(
     },
     /** Whether a guess can be made without slowing what the person asks for. */
     room: () => spend(0) < guesses,
-    /** A folder or search as last seen, to show while it is asked again. */
+    /** Already-known headers matching a local filter, newest first. */
+    knownMatching(predicate: (row: Message) => boolean) {
+      const out: Message[] = [];
+      for (const row of known.values()) {
+        if (predicate(row)) out.push(row);
+      }
+      return out.sort((a, b) => b.date - a.date);
+    },
+    /** A folder or search as last returned by Gmail, to show while it is asked again. */
     recall(q: string) {
       const page = pages.get(q);
-      return page && { rows: page.rows.map(current), next: page.next };
+      return page && { rows: page.rows, next: page.next };
     },
     /** Whether a folder was read since anything last changed. */
     fresh: (q: string) => !!pages.get(q)?.at,
@@ -846,6 +894,7 @@ export function gmailClient(
       pageToken = "",
       onBatch?: (batch: Message[]) => void,
       isCurrent = () => true,
+      signal?: AbortSignal,
     ) {
       const start = version;
       const cached = pages.get(q);
@@ -873,6 +922,9 @@ export function gmailClient(
       const [page, profile] = await get<Page & DraftPage & Partial<Changes>>(
         [listPath, ...(history ? [] : ["profile"])],
         isDrafts ? price.draftList : price.list,
+        isCurrent,
+        undefined,
+        signal,
       );
       history ||= profile?.historyId ?? "";
       const draftIds = new Map<string, string>();
@@ -913,6 +965,7 @@ export function gmailClient(
             });
             emit();
           },
+          signal,
         );
       };
       // Two requests side by side, so the top rows never wait for the last ones.
