@@ -9,7 +9,7 @@ import {
 } from "@/components/mail/writing-commands";
 import { useReading } from "@/hooks/use-reading";
 import { useBack } from "@/lib/back";
-import { DeleteDraft } from "./inbox-windows";
+import { DeleteDraft, Shortcuts } from "./inbox-windows";
 import {
   readRecipients,
   singleAddress,
@@ -550,7 +550,7 @@ export function GmailCompose({
           </span>
         )}
         <WritingCommands
-          gmail
+          help={(close) => <Shortcuts write several={!!from} onClose={close} />}
           busy={!!source || busy}
           form={form}
           mode={mode}

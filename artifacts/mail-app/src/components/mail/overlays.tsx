@@ -455,13 +455,7 @@ const SWIPES: (typeof HELP)[number]["rows"] = [
   [["Swipe from the edge"], "Back"],
 ];
 
-export function Help({
-  onClose,
-  gmail = false,
-}: {
-  onClose: () => void;
-  gmail?: boolean;
-}) {
+export function Help({ onClose }: { onClose: () => void }) {
   if (byTouch())
     return (
       <Window
@@ -494,36 +488,7 @@ export function Help({
         className="pane-scroll grid gap-x-14 gap-y-7 px-5 pb-7 pt-4 outline-none sm:grid-cols-2"
         tabIndex={0}
       >
-        {(gmail
-          ? HELP.map((group) => ({
-              ...group,
-              rows: group.rows
-                .filter(([keys]) =>
-                  [
-                    "C",
-                    "R",
-                    "F",
-                    `${modifier} J`,
-                    `${modifier} ;`,
-                    `${modifier} ↵`,
-                    `${modifier} K`,
-                    "J ↓",
-                    "K ↑",
-                    "S",
-                    "E",
-                    "U",
-                    "#",
-                    "Z",
-                    "/",
-                    ",",
-                    "↵",
-                    "esc",
-                  ].includes(keys.join(" ")),
-                )
-                .filter(([, label]) => !label.startsWith("Reply,")),
-            })).filter((group) => group.rows.length)
-          : HELP
-        ).map((group) => (
+        {HELP.map((group) => (
           <section key={group.title}>
             <h3 className="label mb-1.5 border-b-2 border-foreground pb-2">
               {group.title}

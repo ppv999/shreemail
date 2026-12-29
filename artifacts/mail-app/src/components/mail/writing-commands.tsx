@@ -2,7 +2,7 @@ import { useContext } from "react";
 import { ExtraSnippets } from "./connections";
 import { modifier } from "@/lib/shortcut-key";
 import { byTouch } from "@/lib/touch";
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useState, type ReactNode, type RefObject } from "react";
 import { Command } from "cmdk";
 import { Key } from "./bits";
 import { Window, Help } from "./overlays";
@@ -27,7 +27,7 @@ export function WritingCommands({
   insert,
   write,
   busy = false,
-  gmail = false,
+  help = (close) => <Help onClose={close} />,
 }: {
   form: RefObject<HTMLFormElement | null>;
   mode: WritingMode;
@@ -35,8 +35,8 @@ export function WritingCommands({
   insert: (value: string) => void;
   write?: () => void;
   busy?: boolean;
-  /** Which inbox the list of shortcuts is about. */
-  gmail?: boolean;
+  /** The list of shortcuts of the inbox this is in. */
+  help?: (close: () => void) => ReactNode;
 }) {
   const extra = useContext(ExtraSnippets);
   const [tip, setTip] = useState(0);
@@ -118,73 +118,75 @@ export function WritingCommands({
           {write ? "AI and snippets" : "Snippets"}
         </span>
       </button>
-      {mode === "help" ? (
-        <Help gmail={gmail} onClose={close} />
-      ) : (
-        mode && (
-          <Window
-            title={mode === "snippets" ? "Insert snippet" : "Writing commands"}
-            description="Type a command or snippet. Press Enter to choose."
-            onClose={close}
-            className="max-w-[540px]"
-          >
-            <Command key={mode} loop className="flex min-h-0 flex-col">
-              <Command.Input
-                autoFocus={!byTouch()}
-                aria-label="Find a writing command"
-                placeholder={
-                  mode === "snippets"
-                    ? "Find a snippet"
-                    : "Find a command or snippet"
-                }
-                className="border-b bg-transparent px-5 py-4 text-lg outline-none"
-              />
-              <Command.List className="pane-scroll pb-3">
-                <Command.Empty className="px-5 py-3">No matches.</Command.Empty>
-                {mode === "commands" && (
-                  <Command.Group heading="Writing">
-                    {write && (
-                      <Command.Item
-                        onSelect={() => {
-                          setMode(null);
-                          write();
-                        }}
-                      >
-                        Write with AI <Key>{modifier} J</Key>
+      {mode === "help"
+        ? help(close)
+        : mode && (
+            <Window
+              title={
+                mode === "snippets" ? "Insert snippet" : "Writing commands"
+              }
+              description="Type a command or snippet. Press Enter to choose."
+              onClose={close}
+              className="max-w-[540px]"
+            >
+              <Command key={mode} loop className="flex min-h-0 flex-col">
+                <Command.Input
+                  autoFocus={!byTouch()}
+                  aria-label="Find a writing command"
+                  placeholder={
+                    mode === "snippets"
+                      ? "Find a snippet"
+                      : "Find a command or snippet"
+                  }
+                  className="border-b bg-transparent px-5 py-4 text-lg outline-none"
+                />
+                <Command.List className="pane-scroll pb-3">
+                  <Command.Empty className="px-5 py-3">
+                    No matches.
+                  </Command.Empty>
+                  {mode === "commands" && (
+                    <Command.Group heading="Writing">
+                      {write && (
+                        <Command.Item
+                          onSelect={() => {
+                            setMode(null);
+                            write();
+                          }}
+                        >
+                          Write with AI <Key>{modifier} J</Key>
+                        </Command.Item>
+                      )}
+                      <Command.Item onSelect={() => setMode("snippets")}>
+                        Insert snippet <Key>{modifier} ;</Key>
                       </Command.Item>
-                    )}
-                    <Command.Item onSelect={() => setMode("snippets")}>
-                      Insert snippet <Key>{modifier} ;</Key>
-                    </Command.Item>
-                    <Command.Item
-                      className="by-key"
-                      onSelect={() => setMode("help")}
-                    >
-                      All keyboard shortcuts <Key>?</Key>
-                    </Command.Item>
-                  </Command.Group>
-                )}
-                <Command.Group heading="Snippets">
-                  {[...snippets, ...extra.map((s) => [s.name, s.text])].map(
-                    ([name, text]) => (
                       <Command.Item
-                        key={name}
-                        value={name + " " + text}
-                        onSelect={() => add(text)}
+                        className="by-key"
+                        onSelect={() => setMode("help")}
                       >
-                        <span className="shrink-0 font-medium">{name}</span>
-                        <span className="truncate text-sm opacity-80">
-                          {text}
-                        </span>
+                        All keyboard shortcuts <Key>?</Key>
                       </Command.Item>
-                    ),
+                    </Command.Group>
                   )}
-                </Command.Group>
-              </Command.List>
-            </Command>
-          </Window>
-        )
-      )}
+                  <Command.Group heading="Snippets">
+                    {[...snippets, ...extra.map((s) => [s.name, s.text])].map(
+                      ([name, text]) => (
+                        <Command.Item
+                          key={name}
+                          value={name + " " + text}
+                          onSelect={() => add(text)}
+                        >
+                          <span className="shrink-0 font-medium">{name}</span>
+                          <span className="truncate text-sm opacity-80">
+                            {text}
+                          </span>
+                        </Command.Item>
+                      ),
+                    )}
+                  </Command.Group>
+                </Command.List>
+              </Command>
+            </Window>
+          )}
     </>
   );
 }

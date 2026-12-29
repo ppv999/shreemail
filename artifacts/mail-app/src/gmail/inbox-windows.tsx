@@ -28,6 +28,7 @@ export function Shortcuts({
           ...(several ? [`${switchKeys} · Switch inbox`] : []),
           "/ · Search",
           ", · Settings",
+          `${modifier} K · This list, or writing commands while composing`,
           "Menu / Shift+F10 · Message menu (or Edit tray on a tray)",
           ...(write
             ? [
