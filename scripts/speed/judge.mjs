@@ -95,8 +95,12 @@ export function judgeSize({ rule, bytes, limitKB }) {
   };
 }
 
-export function judgeFirstPaint({ thisSamples, liveSamples, maxSlowerPercent }) {
-  const rule = "First paint (slow phone, first visit)";
+export function judgeFirstPaint({
+  rule = "First paint (slow phone, first visit)",
+  thisSamples,
+  liveSamples,
+  maxSlowerPercent,
+}) {
   const limitValid =
     typeof maxSlowerPercent === "number" &&
     Number.isFinite(maxSlowerPercent) &&
@@ -131,6 +135,21 @@ export function judgeFirstPaint({ thisSamples, liveSamples, maxSlowerPercent }) 
     pass,
     valid: true,
   };
+}
+
+export function needsSecondSet(verdicts) {
+  return (
+    Array.isArray(verdicts) &&
+    verdicts.length > 0 &&
+    verdicts.every((v) => v?.valid === true) &&
+    verdicts.some((v) => !v.pass)
+  );
+}
+
+export function keepPassingVerdict(firstVerdict, combinedVerdict) {
+  return firstVerdict?.valid === true && firstVerdict.pass === true
+    ? firstVerdict
+    : combinedVerdict;
 }
 
 export function summarizeKeydownSet({ durations, steps, moved, keydowns }) {

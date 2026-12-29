@@ -45,6 +45,7 @@ Every version must pass these limits (stored in `.github/speed-limits.json`, whe
 - App's main file (`assets/index-*.js`, gzip): at most 125 KB
 - Gmail screen's own file (`assets/gmail-*.js`, gzip): at most 40 KB
 - First paint of the trial inbox on a slow phone line (first visit): at most 5% slower than the live version (`origin/main`)
+- First message row of the trial inbox on a slow phone line (first visit, computer slowed 4 times): at most 5% slower than the live version (`origin/main`)
 - Moving to the next message with `j` (computer slowed 4 times, median over 120 presses in the list and over 40 while reading): at most 50 ms
 - All automatic tests pass
 
