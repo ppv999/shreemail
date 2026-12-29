@@ -403,9 +403,9 @@
   }
 }
 
-/* The frame index.html shows for a signed-in visitor until the app starts. */
+/* The frame index.html shows until the app starts. Its first script says which. */
 .boot { display: none; }
-.signed-in .boot { display: block; }
+[data-frame=mail] .boot-mail, [data-frame=demo] .boot-demo, [data-frame=home] .boot-home, [data-frame=sign-in] .boot-sign-in { display: block; }
 
 /* ShreeMail */
 @layer base {

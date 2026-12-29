@@ -24,6 +24,8 @@ export type Session = {
   current: () => boolean;
   /** The server did not know the session. */
   ended: () => void;
+  /** The answer to a GET the page already sent before its code arrived. */
+  asked?: (url: string) => Promise<Response> | undefined;
 };
 
 let _session: Session | null = null;
@@ -377,13 +379,20 @@ export async function customFetch<T = unknown>(
 
   // A request carries the session the browser holds now. A page drawn for
   // somebody else must not act in this one's name.
-  const response =
-    _session?.current() === false
-      ? new Response('{"error":"Sign in required"}', {
+  const isTheirs = () => _session?.current() !== false;
+  const send = async () =>
+    isTheirs()
+      ? fetch(input, { ...init, method, headers })
+      : new Response('{"error":"Sign in required"}', {
           status: 401,
           headers: { "content-type": "application/json" },
-        })
-      : await fetch(input, { ...init, method, headers });
+        });
+  const ahead =
+    method === "GET" && isTheirs()
+      ? _session?.asked?.(requestInfo.url)
+      : undefined;
+  // Somebody else may have signed in before a lost request is sent again.
+  const response = await (ahead ? ahead.catch(send) : send());
   if (response.status === 401) _session?.ended();
 
   if (!response.ok) {

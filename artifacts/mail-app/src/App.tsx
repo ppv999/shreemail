@@ -71,6 +71,22 @@ function PrivateRoutes({ owner }: { owner: string }) {
     </QueryClientProvider>
   );
 }
+// The frame index.html began with stays until the first page is there.
+const frame = document.getElementById("root")?.innerHTML ?? "";
+const began = window.location.pathname;
+function Frame() {
+  const person = usePerson();
+  // A session that has ended takes the mail frame along.
+  const fits = document.documentElement.dataset.frame !== "mail" || !!person;
+  return (
+    <div
+      className="h-dvh bg-background"
+      dangerouslySetInnerHTML={{
+        __html: fits && window.location.pathname === began ? frame : "",
+      }}
+    />
+  );
+}
 const Nothing = () => null;
 /**
  * Once opened, Gmail stays loaded behind every other screen: a message still
@@ -123,7 +139,7 @@ function Routes() {
     <div className="flex h-dvh flex-col">
       {person && <GmailBehind key={person} owner={person} />}
       <ErrorBoundary resetKey={location}>
-        <Suspense fallback={<div className="h-dvh bg-background" />}>
+        <Suspense fallback={<Frame />}>
           <Switch>
             <Route path="/">
               {person ? <Home key={person} owner={person} /> : <Welcome />}
