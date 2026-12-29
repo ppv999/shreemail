@@ -72,7 +72,7 @@ function Hero() {
       <div className="relative flex flex-col gap-5 px-5 pb-6 pt-6 md:px-10 md:pb-10 wide:mt-auto wide:pt-0">
         <div>
           <p className="text-[min(18px,4.7vw)] font-semibold leading-snug max-md:wide:text-[15px] md:text-[20px]">
-            The fast, premium inbox for your Gmail.
+            The fast inbox for your Gmail.
           </p>
           <p className="mt-1 text-[14px] text-muted-foreground md:text-[15px]">
             Open source. Try five sample emails first.
@@ -172,10 +172,6 @@ const PROMISES: [string, ReactNode][] = [
     "The next message is fetched before you ask for it, and what you do shows at once.",
   ],
   [
-    "Premium",
-    "Set like a good book, by day and by night. Choose the font, the text size, the spacing and one accent color.",
-  ],
-  [
     "Private",
     "Your browser reads your mail straight from Google. ShreeMail does not store it, and does not load pictures that could report that you opened a message.",
   ],
@@ -211,7 +207,7 @@ function Closing() {
           Try demo
         </Link>
       </div>
-      <dl className="grid gap-x-10 gap-y-7 border-t px-5 py-9 md:grid-cols-2 md:px-10 md:py-11 xl:grid-cols-4">
+      <dl className="grid grid-cols-1 gap-x-10 gap-y-7 border-t px-5 py-9 md:grid-cols-3 md:px-10 md:py-11">
         {PROMISES.map(([name, text]) => (
           <div key={name}>
             <dt className="text-[17px] font-bold">{name}</dt>

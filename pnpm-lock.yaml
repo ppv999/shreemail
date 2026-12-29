@@ -69,6 +69,9 @@ importers:
 
   .:
     devDependencies:
+      playwright-core:
+        specifier: 1.65.0
+        version: 1.65.0
       prettier:
         specifier: ^3.10.1
         version: 3.10.1
@@ -2429,6 +2432,11 @@ packages:
   pkce-challenge@6.0.2:
     resolution: {integrity: sha512-JMnVgiv8G5AvScl8ybEDqFi3+bCmHBEaJgKQsLjl7v0aaZactd3dlHr63+zQYAoa+0DhLKnXKYl2PFKNz4QFAw==}
     engines: {node: '>=16.20.0'}
+
+  playwright-core@1.65.0:
+    resolution: {integrity: sha512-vNSKgH6YqtN7cdT/L334zo0a+YwkrpicyrHJlWWPIm/Q+Nn2SWInil01oT0mbu96U4GgoRtCYQD9CzJQgju+lA==}
+    engines: {node: '>=20'}
+    hasBin: true
 
   postcss-selector-parser@6.0.10:
     resolution: {integrity: sha512-IQ7TZdoaqbT+LCpShg46jnZVlhWD2w6iQYAcYXfHARZ7X1t/UGhhceQDs5X0cGqKvYlHNOuv7Oa1xmb0oQuA3w==}
@@ -4896,6 +4904,8 @@ snapshots:
   pkce-challenge@5.0.2: {}
 
   pkce-challenge@6.0.2: {}
+
+  playwright-core@1.65.0: {}
 
   postcss-selector-parser@6.0.10:
     dependencies:

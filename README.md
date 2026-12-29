@@ -1,4 +1,4 @@
-<img src="docs/images/banner.jpg" alt="ShreeMail. The fast, premium inbox for your Gmail. A Labrador in a bow tie holds an envelope." width="100%">
+<img src="docs/images/banner.jpg" alt="ShreeMail. The fast inbox for your Gmail. A Labrador in a bow tie holds an envelope." width="100%">
 
 **[Open ShreeMail](https://shreemail.onrender.com)** · [Try the demo](https://shreemail.onrender.com/demo) · [Run your own](#run-your-own) · [Privacy](https://shreemail.onrender.com/notices) · [MIT license](LICENSE)
 
@@ -13,7 +13,7 @@ ShreeMail is a web inbox for the Gmail account you already have. One key for eac
 - **The next message is ready.** ShreeMail reads a little ahead, so opening one rarely means waiting.
 - **Ten seconds to change your mind.** Every message you send can be called back.
 
-## Premium
+## Light and dark
 
 <img src="docs/images/light-dark.png" alt="The same inbox in light and in dark" width="100%">
 

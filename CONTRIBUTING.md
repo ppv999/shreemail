@@ -37,3 +37,26 @@ node tests/mcp.mjs
 After `pnpm build`, `node tests/service.mjs` checks the built service. Google and the AI providers are played, so no test needs an account or a key.
 
 After changing `lib/api-spec/openapi.yaml`, run `pnpm --filter @workspace/api-spec run codegen`.
+
+## Speed rules
+
+Every version must pass these limits (stored in `.github/speed-limits.json`, where 1 KB is 1000 bytes). A limit changes only with the owner's yes.
+
+- App's main file (`assets/index-*.js`, gzip): at most 125 KB
+- Gmail screen's own file (`assets/gmail-*.js`, gzip): at most 40 KB
+- First paint of the trial inbox on a slow phone line (first visit): at most 5% slower than the live version (`origin/main`)
+- Moving to the next message with `j` (computer slowed 4 times, median over 120 presses in the list and over 40 while reading): at most 50 ms
+- All automatic tests pass
+
+Run the size and judging checks after `pnpm build`:
+
+```sh
+node scripts/speed/check-sizes.mjs
+node --test scripts/speed/judge.test.mjs
+```
+
+To run the full browser speed check locally against a built copy of `origin/main` (requires a localhost Postgres database and Chrome, or set `CHROME_PATH` to another browser file):
+
+```sh
+DATABASE_URL=postgresql://user:pass@127.0.0.1:5432/postgres node scripts/speed/measure.mjs --this . --live /path/to/built-main
+```

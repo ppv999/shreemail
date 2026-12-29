@@ -207,7 +207,7 @@ export default function Demo() {
           <div className="flex flex-col md:border-r">
             <div
               ref={list}
-              className="relative min-h-[200px] flex-1 overflow-x-clip md:min-h-[260px] pointer-coarse:max-lg:min-h-80"
+              className="relative flex-1 overflow-x-clip max-lg:min-h-80 lg:min-h-[260px]"
             >
               <Swipes ref={swipes} />
               <ul>
@@ -222,17 +222,15 @@ export default function Demo() {
                       className={cn(
                         "grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-4 px-4 text-left lg:grid-cols-[150px_minmax(0,1fr)_auto]",
                         reading.density === "Compact"
-                          ? "h-9 md:h-10"
-                          : "h-11 md:h-[52px]",
-                        // Two lines, as a phone shows the inbox.
-                        "pointer-coarse:max-lg:h-16 pointer-coarse:max-lg:content-center pointer-coarse:max-lg:gap-y-0",
+                          ? "lg:h-10"
+                          : "lg:h-[52px]",
+                        // Two lines below lg, as a phone shows the inbox.
+                        "max-lg:h-16 max-lg:content-center max-lg:gap-y-0",
                         i === at ? "mail-current" : "hover:bg-muted",
                       )}
                     >
-                      <span className="hidden truncate font-bold lg:block pointer-coarse:block">
-                        {m.from}
-                      </span>
-                      <span className="truncate pointer-coarse:max-lg:order-last pointer-coarse:max-lg:col-span-2">
+                      <span className="truncate font-bold">{m.from}</span>
+                      <span className="truncate max-lg:order-last max-lg:col-span-2">
                         {m.subject}
                       </span>
                       <span className="flex items-center gap-1.5 text-[13px] text-muted-foreground">
