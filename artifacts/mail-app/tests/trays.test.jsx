@@ -23,7 +23,10 @@ import { parseTrayRule } from "@/gmail/tray-rule";
 import GmailPage from "@/pages/gmail";
 import { fakeGmail } from "./fake-gmail.mjs";
 
-vi.mock("@/lib/session", () => ({ leave: vi.fn(async () => {}) }));
+vi.mock("@/lib/session", () => ({
+  leave: vi.fn(async () => {}),
+  isHere: vi.fn(() => true),
+}));
 vi.mock("@workspace/api-client-react", async (original) => ({
   ...(await original()),
   getGmail: vi.fn(),

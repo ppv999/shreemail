@@ -5,6 +5,7 @@
  */
 export const firstRequest: Record<string, string> = {
   "/inbox": "/api/emails/snapshot?view=inbox&category=important",
+  // With the mailbox that was open last, for somebody who linked several.
   "/gmail": "/api/gmail",
 };
 

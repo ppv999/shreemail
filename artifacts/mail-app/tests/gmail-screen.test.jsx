@@ -10,12 +10,18 @@ import {
 } from "@workspace/api-client-react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { setReading } from "@/hooks/use-reading";
+import { knownMailboxes } from "@/lib/mailboxes";
+import { isHere } from "@/lib/session";
+import { inboxNumber } from "@/lib/shortcut-key";
 import GmailPage from "@/pages/gmail";
 import { fakeGmail } from "./fake-gmail.mjs";
 
 // The real page, inbox and Gmail client together. Only the two servers they
 // talk to are played: ShreeMail's own answers here, and Gmail by a stand-in.
-vi.mock("@/lib/session", () => ({ leave: vi.fn(async () => {}) }));
+vi.mock("@/lib/session", () => ({
+  leave: vi.fn(async () => {}),
+  isHere: vi.fn(() => true),
+}));
 vi.mock("@workspace/api-client-react", async (original) => ({
   ...(await original()),
   getGmail: vi.fn(),
@@ -199,7 +205,7 @@ test("someone who linked Gmail before gets their mail without a set-up page", as
   answer.resolve(link);
   await tick();
   expect(rows()).toEqual(["m0"]);
-  expect($("header").textContent).toContain("me@example.invalid · Gmail");
+  expect($("header").textContent).toContain("me@example.invalid");
   expect(getGmail).toHaveBeenCalledTimes(1);
   expect(document.title).toBe("Gmail · ShreeMail");
 });
@@ -471,6 +477,8 @@ test("a link ended at Google leads back to linking, with the address", async () 
   await tick();
   expect($("h1").textContent).toBe("Gmail session ended");
   await click(button("Back to Gmail setup"));
+  // That screen comes in a file of its own.
+  await act(() => import("../src/gmail/linking"));
   await tick();
   expect($("main").textContent).toContain("Link ended");
   expect($("main").textContent).toContain("me@example.invalid");
@@ -504,7 +512,7 @@ test("the address appears even when the first answer never came", async () => {
   await click(button("Refresh inbox"));
   await tick();
   expect(rows()).toEqual(["m0"]);
-  expect($("header").textContent).toContain("me@example.invalid · Gmail");
+  expect($("header").textContent).toContain("me@example.invalid");
 });
 
 test("disconnecting an address somebody else linked too says that their link stays", async () => {
@@ -879,9 +887,9 @@ test("typing a message does not draw the page again, and nothing typed is lost",
   expect($('textarea[aria-label="Message"]').value).toBe("Thank you.");
   await click(button("Discard"));
   expect($('[role="dialog"]')).not.toBeNull();
-  const confirmDiscard = [...$('[role="dialog"]').querySelectorAll("button")].find(
-    (b) => b.textContent === "Discard",
-  );
+  const confirmDiscard = [
+    ...$('[role="dialog"]').querySelectorAll("button"),
+  ].find((b) => b.textContent === "Discard");
   await click(confirmDiscard);
   expect(held()).toBe(false);
   expect($("form textarea")).toBeNull();
@@ -1353,15 +1361,15 @@ test("formatted HTML mail renders headings, emphasis, lists, quotes and links wi
   expect(prose.querySelector("h2")?.textContent).toBe("Weekly update");
   expect(prose.querySelector("strong")?.textContent).toBe("budget");
   expect(prose.querySelector("em")?.textContent).toBe("timeline");
-  expect([...prose.querySelectorAll("ul li")].map((li) => li.textContent)).toEqual([
-    "Alpha",
-    "Beta",
-  ]);
-  expect([...prose.querySelectorAll("ol li")].map((li) => li.textContent)).toEqual([
-    "First",
-    "Second",
-  ]);
-  expect(prose.querySelector("blockquote")?.textContent).toContain("Earlier reply");
+  expect(
+    [...prose.querySelectorAll("ul li")].map((li) => li.textContent),
+  ).toEqual(["Alpha", "Beta"]);
+  expect(
+    [...prose.querySelectorAll("ol li")].map((li) => li.textContent),
+  ).toEqual(["First", "Second"]);
+  expect(prose.querySelector("blockquote")?.textContent).toContain(
+    "Earlier reply",
+  );
   const links = [...prose.querySelectorAll("a.mail-link")];
   expect(links).toHaveLength(4);
   expect(links[0].getAttribute("href")).toBe("https://docs.example/plan");
@@ -1395,7 +1403,9 @@ test("plain-text mail renders bold, markdown links and collapsed breaks, and AI 
   const a = prose.querySelector("a.mail-link");
   expect(a?.textContent).toBe("the report");
   expect(a?.getAttribute("href")).toBe("https://a.example/r");
-  expect(prose.querySelector("blockquote")?.textContent).toContain("Quoted line");
+  expect(prose.querySelector("blockquote")?.textContent).toContain(
+    "Quoted line",
+  );
   expect(prose.textContent).not.toContain("\n\n\n");
   await click(button("Summarize with AI"));
   await tick();
@@ -1438,19 +1448,27 @@ test("attachments list under the message, download on click with progress and re
     return "blob:test-1";
   });
   const revokeUrl = vi.fn((url) => revokedUrls.push(url));
-  vi.stubGlobal("URL", Object.assign(URL, {
-    createObjectURL: createUrl,
-    revokeObjectURL: revokeUrl,
-  }));
+  vi.stubGlobal(
+    "URL",
+    Object.assign(URL, {
+      createObjectURL: createUrl,
+      revokeObjectURL: revokeUrl,
+    }),
+  );
   const clickedDownloads = [];
   const origClick = HTMLAnchorElement.prototype.click;
-  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function () {
-    if (this.hasAttribute("download")) {
-      clickedDownloads.push({ href: this.getAttribute("href"), download: this.download });
-      return;
-    }
-    return origClick.call(this);
-  });
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+    function () {
+      if (this.hasAttribute("download")) {
+        clickedDownloads.push({
+          href: this.getAttribute("href"),
+          download: this.download,
+        });
+        return;
+      }
+      return origClick.call(this);
+    },
+  );
 
   await open({ count: 0 });
   // Before reading, metadata list has no paperclip and made no attachment request.
@@ -1471,7 +1489,8 @@ test("attachments list under the message, download on click with progress and re
   expect(gmail.asked.some((r) => r.path.includes("/attachments/"))).toBe(false);
 
   // First click fails -> shows error and Retry button.
-  gmail.refuse = ({ path }) => (path.includes("/attachments/") ? 400 : undefined);
+  gmail.refuse = ({ path }) =>
+    path.includes("/attachments/") ? 400 : undefined;
   await click(section.querySelector("li button"));
   await tick();
   expect(section.querySelector('[role="alert"]')?.textContent).toContain(
@@ -1633,8 +1652,8 @@ test("row context menu acts on clicked row, supports Menu/Shift+F10, Escape, rea
   expect(menuItems().some((t) => t.includes("Open in Gmail"))).toBe(true);
 
   // Star b1 through the menu; a0 stays unstarred.
-  const starItem = [...menu().querySelectorAll('[role="menuitem"]')].find((el) =>
-    el.textContent.startsWith("Star"),
+  const starItem = [...menu().querySelectorAll('[role="menuitem"]')].find(
+    (el) => el.textContent.startsWith("Star"),
   );
   await click(starItem);
   await tick();
@@ -1652,8 +1671,8 @@ test("row context menu acts on clicked row, supports Menu/Shift+F10, Escape, rea
   // Open via ContextMenu key and click "Find mail from Alice".
   key("ContextMenu");
   expect(menu()).not.toBeNull();
-  const findItem = [...menu().querySelectorAll('[role="menuitem"]')].find((el) =>
-    el.textContent.includes("Find mail from Alice"),
+  const findItem = [...menu().querySelectorAll('[role="menuitem"]')].find(
+    (el) => el.textContent.includes("Find mail from Alice"),
   );
   await click(findItem);
   await tick();
@@ -1689,9 +1708,9 @@ test("read-only hides write actions in context menu and phone More sheet", async
       new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
     );
   });
-  const items = [...$('[role="menu"]').querySelectorAll('[role="menuitem"]')].map(
-    (el) => el.textContent,
-  );
+  const items = [
+    ...$('[role="menu"]').querySelectorAll('[role="menuitem"]'),
+  ].map((el) => el.textContent);
   expect(items).toEqual(["Find mail from Alice", "Open in Gmail"]);
   key("Escape");
 
@@ -2016,7 +2035,8 @@ test("conversations load thread after open message text, fold others oldest firs
   expect(text()).toBe("Second message in thread.");
   // Thread request started only after c2's own text loaded.
   const fullIndex = gmail.asked.findIndex(
-    (r) => r.path === "messages/c2" && r.url.searchParams.get("format") === "full",
+    (r) =>
+      r.path === "messages/c2" && r.url.searchParams.get("format") === "full",
   );
   const threadIndex = gmail.asked.findIndex((r) => r.path === "threads/t-conv");
   expect(fullIndex).toBeGreaterThanOrEqual(0);
@@ -2215,7 +2235,9 @@ test("saved draft Escape/Back offers Save changes and Discard changes without de
   expect(delDlg).not.toBeNull();
   expect(delDlg.textContent).toContain("Delete this draft?");
   await click(
-    [...delDlg.querySelectorAll("button")].find((b) => b.textContent === "Cancel"),
+    [...delDlg.querySelectorAll("button")].find(
+      (b) => b.textContent === "Cancel",
+    ),
   );
   expect($('[role="dialog"]')).toBeNull();
   expect($("form textarea")).not.toBeNull();
@@ -2244,7 +2266,9 @@ test("saved draft Escape/Back offers Save changes and Discard changes without de
       .filter(Boolean),
   ).toEqual(["Save as draft", "Discard"]);
   await click(
-    [...newDlg.querySelectorAll("button")].find((b) => b.textContent === "Discard"),
+    [...newDlg.querySelectorAll("button")].find(
+      (b) => b.textContent === "Discard",
+    ),
   );
   expect($("form textarea")).toBeNull();
   expect(gmail.drafts.size).toBe(0);
@@ -2372,7 +2396,9 @@ test("Gmail drafts with Bcc or signature open in Gmail, while plain-paragraph HT
   key("Enter");
   await tick();
   expect($("form textarea")).not.toBeNull();
-  expect($('textarea[aria-label="Message"]').value).toBe("Line one\n\nLine two");
+  expect($('textarea[aria-label="Message"]').value).toBe(
+    "Line one\n\nLine two",
+  );
   expect(openedUrls).toHaveLength(0);
   key("Escape", { on: $("form textarea") });
   expect($("form textarea")).toBeNull();
@@ -2703,7 +2729,8 @@ test("undoing Trash when /modify fails does not show message in Inbox and tells 
   expect(gmail.box.get("m0").labels).toEqual(["UNREAD", "TRASH"]);
 
   // Fail /modify when restoring INBOX after /untrash succeeds.
-  gmail.refuse = ({ path }) => (path === "messages/m0/modify" ? 400 : undefined);
+  gmail.refuse = ({ path }) =>
+    path === "messages/m0/modify" ? 400 : undefined;
   await click(
     [...document.querySelectorAll("button")].find((b) =>
       b.textContent?.includes("Undo"),
@@ -2740,7 +2767,8 @@ test("openDraft ignores stale slow drafts across moves, messages, composing, del
   folder("Drafts");
   await tick();
   let hold = Promise.withResolvers();
-  gmail.refuse = ({ path }) => (path === "drafts/d-slow-a" ? hold.promise : undefined);
+  gmail.refuse = ({ path }) =>
+    path === "drafts/d-slow-a" ? hold.promise : undefined;
   await click($("#gmail-slow-a"));
   folder("Inbox");
   await tick();
@@ -2754,7 +2782,8 @@ test("openDraft ignores stale slow drafts across moves, messages, composing, del
   folder("Drafts");
   await tick();
   hold = Promise.withResolvers();
-  gmail.refuse = ({ path }) => (path === "drafts/d-slow-a" ? hold.promise : undefined);
+  gmail.refuse = ({ path }) =>
+    path === "drafts/d-slow-a" ? hold.promise : undefined;
   await click($("#gmail-slow-a"));
   await write("friend@example.invalid", "My note", "Keep this text");
   gmail.refuse = () => undefined;
@@ -2779,7 +2808,8 @@ test("openDraft ignores stale slow drafts across moves, messages, composing, del
 
   // 3. Slow rich draft while user starts writing -> never opens a tab.
   hold = Promise.withResolvers();
-  gmail.refuse = ({ path }) => (path === "drafts/d-slow-b" ? hold.promise : undefined);
+  gmail.refuse = ({ path }) =>
+    path === "drafts/d-slow-b" ? hold.promise : undefined;
   await click($("#gmail-slow-b"));
   await write("other@example.invalid", "Writing", "Do not disturb");
   gmail.refuse = () => undefined;
@@ -2796,10 +2826,13 @@ test("openDraft ignores stale slow drafts across moves, messages, composing, del
 
   // 4. Slow draft while user deletes that draft -> ignored.
   hold = Promise.withResolvers();
-  gmail.refuse = ({ path }) => (path === "drafts/d-slow-a" ? hold.promise : undefined);
+  gmail.refuse = ({ path }) =>
+    path === "drafts/d-slow-a" ? hold.promise : undefined;
   await click($("#gmail-slow-a"));
   await click(
-    $("#gmail-slow-a").parentElement.querySelector('[aria-label="Delete draft"]'),
+    $("#gmail-slow-a").parentElement.querySelector(
+      '[aria-label="Delete draft"]',
+    ),
   );
   await click(button("Delete draft"));
   await tick();
@@ -2824,7 +2857,8 @@ test("openDraft ignores stale slow drafts across moves, messages, composing, del
   act(() => $("#gmail-search").form.requestSubmit());
   await tick();
   hold = Promise.withResolvers();
-  gmail.refuse = ({ path }) => (path === "drafts/d-slow-c" ? hold.promise : undefined);
+  gmail.refuse = ({ path }) =>
+    path === "drafts/d-slow-c" ? hold.promise : undefined;
   await click($("#gmail-slow-c"));
   // Clear search and open m0.
   type("#gmail-search", "");
@@ -2843,7 +2877,8 @@ test("openDraft ignores stale slow drafts across moves, messages, composing, del
   folder("Drafts");
   await tick();
   hold = Promise.withResolvers();
-  gmail.refuse = ({ path }) => (path === "drafts/d-slow-b" ? hold.promise : undefined);
+  gmail.refuse = ({ path }) =>
+    path === "drafts/d-slow-b" ? hold.promise : undefined;
   await click($("#gmail-slow-b"));
   await draw(false);
   gmail.refuse = () => undefined;
@@ -2855,10 +2890,15 @@ test("openDraft ignores stale slow drafts across moves, messages, composing, del
   await draw(true);
   await tick();
   hold = Promise.withResolvers();
-  gmail.refuse = ({ path }) => (path === "drafts/d-slow-c" ? hold.promise : undefined);
+  gmail.refuse = ({ path }) =>
+    path === "drafts/d-slow-c" ? hold.promise : undefined;
   await click($("#gmail-slow-c"));
   gmail.keys.clear();
-  changeGmail.mockResolvedValue({ available: true, linked: false, address: "me@example.invalid" });
+  changeGmail.mockResolvedValue({
+    available: true,
+    linked: false,
+    address: "me@example.invalid",
+  });
   await click($('[aria-label="Refresh"]'));
   await tick();
   expect($("h1")?.textContent).toBe("Gmail session ended");
@@ -2947,9 +2987,15 @@ test("sparse search does not keep auto-loading pages without canPredict() or api
 
   // Intercept messages? list for q=needle to simulate sparse pages with nextPageToken.
   const sparsePages = new Map([
-    ["", { messages: [{ id: "hit0", threadId: "t-hit0" }], nextPageToken: "p2" }],
+    [
+      "",
+      { messages: [{ id: "hit0", threadId: "t-hit0" }], nextPageToken: "p2" },
+    ],
     ["p2", { messages: [], nextPageToken: "p3" }],
-    ["p3", { messages: [{ id: "hit1", threadId: "t-hit1" }], nextPageToken: "p4" }],
+    [
+      "p3",
+      { messages: [{ id: "hit1", threadId: "t-hit1" }], nextPageToken: "p4" },
+    ],
     ["p4", { messages: [{ id: "hit2", threadId: "t-hit2" }] }],
   ]);
   const realFetch = gmail.fetch;
@@ -2957,16 +3003,20 @@ test("sparse search does not keep auto-loading pages without canPredict() or api
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input, init) => {
-      if (String(input).endsWith("/batch/gmail/v1") && typeof init.body === "string") {
-        const match = /GET \/gmail\/v1\/users\/me\/messages\?([^\r\n]+)/.exec(init.body);
+      if (
+        String(input).endsWith("/batch/gmail/v1") &&
+        typeof init.body === "string"
+      ) {
+        const match = /GET \/gmail\/v1\/users\/me\/messages\?([^\r\n]+)/.exec(
+          init.body,
+        );
         if (match) {
           const sp = new URLSearchParams(match[1]);
           if (sp.get("q") === "needle") {
             sparseCalls++;
             const tok = sp.get("pageToken") ?? "";
             const page = sparsePages.get(tok) ?? { messages: [] };
-            const body =
-              `--batch_s\r\nContent-Type: application/http\r\nContent-ID: <response-0>\r\n\r\nHTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(page)}\r\n--batch_s--`;
+            const body = `--batch_s\r\nContent-Type: application/http\r\nContent-ID: <response-0>\r\n\r\nHTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(page)}\r\n--batch_s--`;
             return new Response(body, {
               status: 200,
               headers: { "Content-Type": "multipart/mixed; boundary=batch_s" },
@@ -3012,4 +3062,426 @@ test("sparse search does not keep auto-loading pages without canPredict() or api
     configurable: true,
     value: undefined,
   });
+});
+
+/** Two mailboxes of one person. Each has its own messages and its own key. */
+const boxes = [
+  ["AAAAAAAAAAAAAAAA", "me@example.invalid", "good"],
+  ["BBBBBBBBBBBBBBBB", "work@example.invalid", "work"],
+].map(([id, address, token]) => ({ id, address, token }));
+async function openTwo({ search = "", known = true } = {}) {
+  const work = fakeGmail();
+  work.keys = new Set(["work"]);
+  gmail.add({ id: "m0", subject: "At home" });
+  work.add({ id: "w0", subject: "At work" });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((input, init) => {
+      const key = new Headers(init?.headers).get("authorization");
+      return (key === "Bearer work" ? work : gmail).fetch(input, init);
+    }),
+  );
+  const mailboxes = boxes.map(({ id, address }) => ({
+    id,
+    address,
+    access: "modify",
+    linked: true,
+  }));
+  const answer = (mailbox = boxes[0].id, list = mailboxes) => {
+    const box = boxes.find(({ id }) => id === mailbox);
+    return list.some(({ id }) => id === mailbox)
+      ? {
+          ...link,
+          address: box.address,
+          token: box.token,
+          mailbox,
+          mailboxes: list,
+        }
+      : { available: true, linked: false, mailboxes: list };
+  };
+  getGmail.mockImplementation(async (asked) => answer(asked?.mailbox));
+  localStorage.setItem("shreemail.gmail", "user_1 modify");
+  if (known)
+    localStorage.setItem(
+      "shreemail.gmail.mailboxes",
+      JSON.stringify({ owner: "user_1", open: boxes[0].id, list: mailboxes }),
+    );
+  history.replaceState(null, "", "/gmail" + search);
+  await draw();
+  await tick();
+  return { work, answer, mailboxes };
+}
+const tabs = () =>
+  [...document.querySelectorAll('nav[aria-label="Inboxes"] button')].map(
+    (b) => (b.getAttribute("aria-current") ? "*" : "") + b.textContent,
+  );
+const second = { altKey: true, code: "Digit2" };
+
+test("several inboxes are tabs, and a click or a key changes between them", async () => {
+  await openTwo();
+  expect(tabs()).toEqual(["*me@example.invalid", "work@example.invalid"]);
+  expect(rows()).toEqual(["m0"]);
+  await click(button("work@example.invalid"));
+  await tick();
+  expect(tabs()).toEqual(["me@example.invalid", "*work@example.invalid"]);
+  expect(rows()).toEqual(["w0"]);
+  key("1", { altKey: true, code: "Digit1" });
+  expect(rows()).toEqual(["m0"]);
+  // On a Mac the key types a sign, so only its place on the keyboard counts.
+  key("™", second);
+  expect(rows()).toEqual(["w0"]);
+  // There is no third one, and the number alone belongs to the trays.
+  key("3", { altKey: true, code: "Digit3" });
+  key("1", { code: "Digit1" });
+  expect(rows()).toEqual(["w0"]);
+  // The one open last opens first next time.
+  expect(
+    JSON.parse(localStorage.getItem("shreemail.gmail.mailboxes")).open,
+  ).toBe(boxes[1].id);
+});
+
+test("the other inboxes load quietly, so changing to them asks for nothing", async () => {
+  const { work } = await openTwo();
+  expect(work.asked).toHaveLength(0);
+  await tick(3000);
+  expect(work.asked.length).toBeGreaterThan(0);
+  const before = getGmail.mock.calls.length;
+  key("2", second);
+  expect(rows()).toEqual(["w0"]);
+  expect(getGmail).toHaveBeenCalledTimes(before);
+});
+
+test("what is written in one inbox waits there and goes out from there", async () => {
+  const { work } = await openTwo();
+  await write("a@example.invalid", "Mine", "From home only");
+  expect($("form").textContent).toContain("From me@example.invalid");
+  // In a field, Option and a number types a sign.
+  key("™", { ...second, on: $('textarea[aria-label="Message"]') });
+  expect($('textarea[aria-label="Message"]')).not.toBeNull();
+  key("™", second);
+  await tick();
+  expect($('textarea[aria-label="Message"]')).toBeNull();
+  expect(rows()).toEqual(["w0"]);
+  await click($('[aria-label="Add an inbox"]'));
+  expect(button("Continue with Google").disabled).toBe(true);
+  key("Escape", { on: $('[role="dialog"]') });
+  await tick();
+  key("1", { altKey: true, code: "Digit1" });
+  expect($('textarea[aria-label="Message"]').value).toBe("From home only");
+  await send();
+  key("2", second);
+  await tick(20_000);
+  expect(sent()).toHaveLength(1);
+  expect([...work.box.values()].filter((m) => m.raw)).toHaveLength(0);
+});
+
+test("adding an inbox goes to Google and comes back to its tab", async () => {
+  await openTwo({ search: "?mailbox=" + boxes[1].id, known: false });
+  expect(location.search).toBe("");
+  expect(rows()).toEqual(["w0"]);
+  expect(tabs()).toEqual(["me@example.invalid", "*work@example.invalid"]);
+  await click($('[aria-label="Add an inbox"]'));
+  changeGmail.mockResolvedValue({
+    available: true,
+    linked: false,
+    url: "#google",
+  });
+  await click(button("Continue with Google"));
+  expect(changeGmail).toHaveBeenCalledExactlyOnceWith({
+    action: "start",
+    access: "readonly",
+  });
+  // The ones linked already are still known on the way back.
+  expect(localStorage.getItem("shreemail.gmail")).toBe("user_1 modify");
+});
+
+test("an inbox that could not be added says why, over the mail", async () => {
+  await openTwo({ search: "?problem=cancelled" });
+  expect(rows()).toEqual(["m0"]);
+  expect($('[role="dialog"]').textContent).toContain("Nothing was linked");
+});
+
+test("disconnecting one inbox leaves the others open", async () => {
+  const { answer, mailboxes } = await openTwo();
+  await click(button("work@example.invalid"));
+  await tick();
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  changeGmail.mockResolvedValue({
+    available: true,
+    linked: false,
+    revoked: true,
+    mailboxes: [mailboxes[0]],
+  });
+  getGmail.mockImplementation(async (asked) =>
+    answer(asked?.mailbox, [mailboxes[0]]),
+  );
+  await click($('header [aria-label="Settings"]'));
+  await click($("#settings-tab-account"));
+  await click(button("Disconnect Gmail"));
+  await tick();
+  expect(changeGmail).toHaveBeenCalledExactlyOnceWith({
+    action: "unlink",
+    mailbox: boxes[1].id,
+  });
+  expect(rows()).toEqual(["m0"]);
+  expect(tabs()).toEqual([]);
+  expect($("header").textContent).toContain("me@example.invalid");
+  expect(localStorage.getItem("shreemail.gmail")).toBe("user_1 modify");
+});
+
+test("an inbox whose link has ended says so and keeps the others in reach", async () => {
+  const { mailboxes } = await openTwo();
+  const list = [mailboxes[0], { ...mailboxes[1], linked: false }];
+  getGmail.mockImplementation(async () => ({
+    available: true,
+    linked: false,
+    address: boxes[1].address,
+    mailbox: boxes[1].id,
+    mailboxes: list,
+  }));
+  key("2", second);
+  await tick();
+  expect($("h1").textContent).toBe("Link ended");
+  changeGmail.mockResolvedValue({
+    available: true,
+    linked: false,
+    url: "#google",
+  });
+  await click(button("Continue with Google"));
+  expect(changeGmail).toHaveBeenCalledExactlyOnceWith({
+    action: "start",
+    access: "modify",
+    mailbox: boxes[1].id,
+  });
+  await click(button("me@example.invalid"));
+  expect(rows()).toEqual(["m0"]);
+});
+
+test("an inbox disconnected in another tab gives way to one that is left", async () => {
+  const { answer, mailboxes } = await openTwo();
+  getGmail.mockImplementation(async (asked) =>
+    answer(asked?.mailbox, [mailboxes[0]]),
+  );
+  key("2", second);
+  await tick();
+  expect(rows()).toEqual(["m0"]);
+  expect(tabs()).toEqual([]);
+});
+
+test("a message begun in an inbox disconnected elsewhere stays in reach", async () => {
+  const { answer, mailboxes } = await openTwo();
+  key("2", second);
+  await tick();
+  await write("a@example.invalid", "Mine", "Not sent yet");
+  key("1", { altKey: true, code: "Digit1" });
+  // The first one hears, when its next key is due, that the other is gone.
+  getGmail.mockImplementation(async (asked) =>
+    answer(asked?.mailbox, [mailboxes[0]]),
+  );
+  vi.setSystemTime(Date.now() + 3_600_000);
+  await click($('[aria-label="Refresh"]'));
+  await tick();
+  expect(tabs()).toEqual(["*me@example.invalid", "work@example.invalid"]);
+  // What is kept on the device names only what is still linked.
+  const kept = JSON.parse(localStorage.getItem("shreemail.gmail.mailboxes"));
+  expect(kept.open).toBe(boxes[0].id);
+  expect(kept.list).toHaveLength(1);
+  key("2", second);
+  await tick();
+  expect(
+    $('textarea[aria-label="Message"]')?.value ?? $("textarea").value,
+  ).toContain("Not sent yet");
+  expect(held()).toBe(true);
+});
+
+test("an inbox with nothing unsent goes when it was disconnected elsewhere", async () => {
+  const { answer, mailboxes } = await openTwo();
+  key("2", second);
+  await tick();
+  key("1", { altKey: true, code: "Digit1" });
+  getGmail.mockImplementation(async (asked) =>
+    answer(asked?.mailbox, [mailboxes[0]]),
+  );
+  vi.setSystemTime(Date.now() + 3_600_000);
+  await click($('[aria-label="Refresh"]'));
+  await tick();
+  expect(tabs()).toEqual([]);
+  expect(rows()).toEqual(["m0"]);
+});
+
+test("two inboxes that end at once leave the third one open", async () => {
+  const { mailboxes } = await openTwo();
+  key("2", second);
+  await tick();
+  const third = {
+    ...mailboxes[0],
+    id: "CCCCCCCCCCCCCCCC",
+    address: "c@x.invalid",
+  };
+  getGmail.mockImplementation(async (asked) =>
+    asked?.mailbox === third.id
+      ? {
+          ...link,
+          address: third.address,
+          mailbox: third.id,
+          mailboxes: [third],
+        }
+      : { available: true, linked: false, mailboxes: [third] },
+  );
+  changeGmail.mockImplementation(async () => ({
+    available: true,
+    linked: false,
+    mailboxes: [third],
+  }));
+  vi.setSystemTime(Date.now() + 3_600_000);
+  await click($('[aria-label="Refresh"]'));
+  await tick();
+  await tick(5000);
+  if (button("Back to Gmail setup")) {
+    await click(button("Back to Gmail setup"));
+    await tick();
+  }
+  expect($("header").textContent).toContain("c@x.invalid");
+  expect(rows()).toEqual(["m0"]);
+});
+
+test("linking an ended inbox again waits for what is unsent in another", async () => {
+  const { mailboxes } = await openTwo();
+  await write("a@example.invalid", "Mine", "Not sent yet");
+  getGmail.mockImplementation(async () => ({
+    available: true,
+    linked: false,
+    address: boxes[1].address,
+    mailbox: boxes[1].id,
+    mailboxes: [mailboxes[0], { ...mailboxes[1], linked: false }],
+  }));
+  key("2", second);
+  await tick();
+  expect(button("Continue with Google").disabled).toBe(true);
+  expect($("main").textContent).toContain("still unsent");
+});
+
+test("a new inbox that does not open at first can be tried again", async () => {
+  getGmail.mockRejectedValueOnce(Error("offline"));
+  history.replaceState(null, "", "/gmail?mailbox=" + boxes[1].id);
+  await draw();
+  await act(() => import("../src/gmail/linking"));
+  await tick();
+  expect($("h1").textContent).toBe("Not open yet");
+  getGmail.mockResolvedValue({ ...link, mailbox: boxes[1].id });
+  gmail.add({ id: "m0" });
+  await click(button("Try again"));
+  await tick();
+  expect(rows()).toEqual(["m0"]);
+});
+
+test("the list of a disconnected inbox does not stay on the device", async () => {
+  localStorage.setItem(
+    "shreemail.inbox",
+    JSON.stringify({
+      owner: "user_1",
+      address: "gone@example.invalid",
+      at: Date.now(),
+      history: "1",
+      rows: [],
+    }),
+  );
+  await openTwo();
+  expect(localStorage.getItem("shreemail.inbox")).toBeNull();
+});
+
+test("after signing out elsewhere nothing about inboxes is written again", async () => {
+  await openTwo();
+  localStorage.clear();
+  isHere.mockReturnValue(false);
+  try {
+    key("2", second);
+    await tick();
+    expect(rows()).toEqual(["w0"]);
+    expect(localStorage.getItem("shreemail.gmail.mailboxes")).toBeNull();
+    expect(localStorage.getItem("shreemail.gmail")).toBeNull();
+  } finally {
+    isHere.mockReturnValue(true);
+  }
+});
+
+test("a damaged or foreign entry about inboxes is removed", () => {
+  const place = "shreemail.gmail.mailboxes";
+  const list = [{ id: boxes[0].id, address: "a", access: "modify" }];
+  const good = { owner: "user_1", open: boxes[0].id, list };
+  for (const [entry, owner] of [
+    [good, "user_2"],
+    [good, undefined],
+    [{ ...good, open: "x" }, "user_1"],
+    [{ ...good, list: [{ ...list[0], id: 1234567890123456 }] }, "user_1"],
+  ]) {
+    localStorage.setItem(place, JSON.stringify(entry));
+    expect(knownMailboxes(owner)).toBeUndefined();
+    expect(localStorage.getItem(place)).toBeNull();
+  }
+});
+
+test("Alt and an arrow of the number block still goes back a page", async () => {
+  await openTwo();
+  key("ArrowDown", { altKey: true, code: "Numpad2" });
+  expect(rows()).toEqual(["m0"]);
+  key("2", { altKey: true, code: "Numpad2" });
+  await tick();
+  expect(rows()).toEqual(["w0"]);
+});
+
+test("disconnecting the last inbox leads to linking, not to one that is gone", async () => {
+  await openTwo();
+  // The other one loads behind it, and is disconnected on another device.
+  await tick(3000);
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  const none = { available: true, linked: false };
+  getGmail.mockResolvedValue(none);
+  changeGmail.mockResolvedValue({ ...none, revoked: true });
+  await click($('header [aria-label="Settings"]'));
+  await click($("#settings-tab-account"));
+  await click(button("Disconnect Gmail"));
+  await act(() => import("../src/gmail/linking"));
+  await tick();
+  expect($("main").textContent).toContain("Not connected");
+  expect($("main").textContent).toContain("Google access revoked");
+  expect(localStorage.getItem("shreemail.gmail")).toBe("user_1 none");
+  expect(localStorage.getItem("shreemail.gmail.mailboxes")).toBeNull();
+});
+
+test("the list of an inbox disconnected elsewhere is not written again", async () => {
+  const { answer, mailboxes } = await openTwo();
+  key("2", second);
+  await tick();
+  await write("a@example.invalid", "Mine", "Not sent yet");
+  key("1", { altKey: true, code: "Digit1" });
+  getGmail.mockImplementation(async (asked) =>
+    answer(asked?.mailbox, [mailboxes[0]]),
+  );
+  vi.setSystemTime(Date.now() + 3_600_000);
+  await click($('[aria-label="Refresh"]'));
+  await tick();
+  key("2", second);
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+  act(() => void document.dispatchEvent(new Event("visibilitychange")));
+  hidden.mockRestore();
+  expect(localStorage.getItem("shreemail.inbox") ?? "").not.toContain(
+    "work@example.invalid",
+  );
+});
+
+test("an old address of a mailbox leads to linking when nothing is linked", async () => {
+  getGmail.mockResolvedValue({ available: true, linked: false });
+  history.replaceState(null, "", "/gmail?mailbox=" + boxes[1].id);
+  await draw();
+  await act(() => import("../src/gmail/linking"));
+  await tick();
+  expect($("main").textContent).toContain("Not connected");
+});
+
+test("a key without a place on the keyboard does no harm", async () => {
+  await openTwo();
+  const filled = new Event("keydown", { bubbles: true });
+  expect(() => window.dispatchEvent(filled)).not.toThrow();
+  expect(inboxNumber(filled)).toBe(0);
 });

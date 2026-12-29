@@ -9,10 +9,11 @@ People sign in with Google, and the same trip links their Gmail. There is no pas
 | Database, `people` | One row for each person: Google's ID, address, name, whether Google itself runs that address, and when they joined |
 | Database, `sessions` | One row for each browser that is signed in: only a hash of its cookie, and when it ends |
 | Database, `visits` | When each visit began, when it was last active, and the seconds spent |
-| Database, `gmail_accounts` | One row for each linked mailbox: address, access level, and Google's long-lived key sealed with `MAIL_VAULT_KEY` |
+| Database, `gmail_accounts` and `gmail_more` | One row for each linked mailbox, the first one and the others: address, access level, and Google's long-lived key sealed with `MAIL_VAULT_KEY` |
 | Server memory | The current hour-long key, so several tabs share it |
 | Browser memory | The hour-long key, the messages already read and AI's answers. Gone when the tab closes |
 | Browser storage, `shreemail.gmail` | The person's ID and `readonly`, `modify` or `none`, so the app opens on the right screen |
+| Browser storage, `shreemail.gmail.mailboxes` | Only for somebody with several mailboxes: their addresses and access levels, and which one was open last, so the tabs are there at once |
 | Browser storage, `shreemail.inbox` | The top of the inbox list (up to 50 rows, headers and preview only) with the owner, the address, the time and where Gmail's history stood. `src/lib/kept.ts` writes it when the page is hidden and removes it at sign-out, unlinking, another person, damage or after seven days. The list shows it at once, then asks Gmail only for what changed |
 | Browser storage, `shreemail.trays:<address>` | Custom Trays for that Gmail account (names, rules, order, which are displayed, and whether to show the tray icon). Stays in that browser only and is never sent to ShreeMail's server |
 | Cookies | `__Host-session` (HttpOnly) proves who is signed in. `__Host-person` only tells the page whose screen to draw. `__Host-google` (HttpOnly) holds the trip to Google, sealed, for ten minutes. Browsers let no other site set a cookie with this prefix. It is left out only where `MCP_PUBLIC_ORIGIN` is an `http://localhost` address, as on your own computer |
@@ -31,11 +32,15 @@ A session lasts thirty days after the last visit. `POST /api/sign-out` ends it o
 
 ## Linked mailboxes
 
-`GET /api/gmail` gives the browser its hour-long key. `renew` replaces a key Gmail refused, and `unlink` deletes the stored key and revokes it at Google. When Google has ended a link, the row keeps the address and loses the key.
+A person can link up to five mailboxes. The first is in `gmail_accounts`, the others in `gmail_more`, and when the first is unlinked the oldest of the others moves up. A version from before several mailboxes keeps working with the first. The server names a mailbox by a hash (`nameOf`), so no address shows up in a web address or a log. Signing in never adds a mailbox beside one that is linked, and never removes one.
+
+`GET /api/gmail?mailbox=<name>` gives the browser the hour-long key of that mailbox, or of the first one without a name, and lists them all. `renew` replaces a key Gmail refused, and `unlink` deletes the stored key and revokes it at Google. When Google has ended a link, the row keeps the address and loses the key.
 
 Google ends every link to an address when one of them is revoked. So if somebody else here has linked the same address, `unlink` only deletes the person's own key and answers `shared`. Deleting an account and linking another mailbox follow the same rule.
 
-A page belongs to one address. When another tab links another one, the first page stops and says so.
+In the app every mailbox has a slot of its own (`src/pages/gmail.tsx`), with its own key, list, drafts and outbox. Slots stay loaded behind the one in front, so changing between them is instant and nothing written in one can go out from another. Once the first has opened, the others load behind it. The top bar has a tab for each. Option or Alt with 1 to 5 changes between them, on a Mac also Control. Browsers on Linux use Alt and a number for their own tabs, so there the tabs are clicked.
+
+A slot belongs to one address. When another tab disconnects it, the page moves on to a mailbox that is left, or keeps what is unsent on the screen and says so.
 
 ## Who uses the app
 

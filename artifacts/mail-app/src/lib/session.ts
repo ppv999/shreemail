@@ -3,6 +3,7 @@ import { setSession, signOut } from "@workspace/api-client-react";
 import { early } from "./early";
 import { dropInbox, keptInbox } from "./kept";
 import { forget } from "./linked";
+import { forgetMailboxes, knownMailboxes } from "./mailboxes";
 import { isHeld, whenHeld } from "./unsent";
 
 // The server keeps who is signed in, behind a cookie no script can read. Beside
@@ -32,7 +33,10 @@ export const useOver = () => useSyncExternalStore(listen, () => over);
 function check() {
   if (leaving) return;
   const now = cookie();
-  if (now !== person) dropInbox();
+  if (now !== person) {
+    dropInbox();
+    forgetMailboxes();
+  }
   over = now !== person && isHeld();
   if (!over) {
     if (person && person !== now) forgetVisits(person);
@@ -46,8 +50,9 @@ setSession({
   asked: (url) => early(url, person),
 });
 whenHeld(check);
-// Takes out a list kept for somebody who is no longer signed in here.
+// Takes out what is kept for somebody who is no longer signed in here.
 keptInbox(person);
+knownMailboxes(person);
 /** Whether this browser is still signed in as this person. */
 export const isHere = (owner: string) => !leaving && cookie() === owner;
 // Another tab signed out or in, or this one was asleep meanwhile.

@@ -10,5 +10,10 @@ import type { GmailChangeAction } from './gmailChangeAction';
 
 export interface GmailChange {
   action: GmailChangeAction;
+  /**
+     * Which mailbox to link again, renew or unlink
+     * @maxLength 16
+     */
+  mailbox?: string;
   access?: GmailChangeAccess;
 }

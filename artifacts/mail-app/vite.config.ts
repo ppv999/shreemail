@@ -56,7 +56,7 @@ function startEarly(base: string): Plugin {
           );
         }
         const script = `(function(base,files,hero,asks){
-          var who=((location.protocol==="https:"?/(?:^|; )__Host-person=(\\d+)/:/(?:^|; )person=(\\d+)/).exec(document.cookie)||[])[1],signedIn=!!who,page=location.pathname.slice(base.length-1),linked="",frame="";
+          var who=((location.protocol==="https:"?/(?:^|; )__Host-person=(\\d+)/:/(?:^|; )person=(\\d+)/).exec(document.cookie)||[])[1],signedIn=!!who,page=location.pathname.slice(base.length-1),direct=page==="/gmail",linked="",frame="";
           try{linked=localStorage.getItem("shreemail.gmail")||""}catch(e){}
           if(linked.indexOf(who+" "))linked="";
           var gmail=/ (readonly|modify)$/.test(linked);
@@ -64,6 +64,7 @@ function startEarly(base: string): Plugin {
           var ask=page==="/"&&!linked?"/gmail":"";
           if(signedIn&&page==="/")page=gmail?"/gmail":"/inbox";
           ask=asks[ask||page];
+          if(ask&&page==="/gmail"){var name=/^[\\w-]{16}$/,box=direct&&new URLSearchParams(location.search).get("mailbox")||"";if(!name.test(box))try{var known=JSON.parse(localStorage.getItem("shreemail.gmail.mailboxes"));box=known.owner===who&&known.list.some(function(one){return one.id===known.open})?known.open:""}catch(e){box=""}if(typeof box==="string"&&name.test(box))ask+="?mailbox="+box}
           if(signedIn&&(page==="/inbox"||page==="/gmail"&&!/ none$/.test(linked)))frame="mail";
           else if(page==="/demo")frame="demo";
           else if(!signedIn)frame=page==="/"?"home":page==="/sign-in"?"sign-in":"";

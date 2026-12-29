@@ -47,22 +47,35 @@ const [ann, bob] = [browser(base), browser(base)];
 
 const change = (who, body, status) =>
   who.ask("/gmail", { method: "POST", body, status });
-const begin = async (who, access) =>
-  new URL((await change(who, { action: "start", access })).url);
-async function link(who, access, mailbox) {
+const begin = async (who, access, mailbox) =>
+  new URL((await change(who, { action: "start", access, mailbox })).url);
+/** Links a mailbox, or again the one named by `instead`. */
+async function link(who, access, mailbox, instead) {
   const page = await who.follow(
-    google.agree(await begin(who, access), mailbox),
+    google.agree(await begin(who, access, instead), mailbox),
   );
-  assert.equal(page, "/gmail");
-  return who.ask("/gmail");
+  // Somebody with several comes back to the one just linked.
+  const shown = /^\/gmail(?:\?mailbox=([\w-]{16}))?$/.exec(page);
+  assert(shown, page);
+  return who.ask("/gmail" + (shown[1] ? page.slice(6) : ""));
 }
+const more = async (owner) =>
+  (
+    await pool.query(
+      "select * from gmail_more where owner=$1 order by linked",
+      [owner.sub],
+    )
+  ).rows;
 const row = async (owner) =>
   (await pool.query("select * from gmail_accounts where owner=$1", [owner.sub]))
     .rows[0];
-const again = (owner) =>
-  pool.query("delete from trial_usage where key=$1", [
+/** Starts the counts of tries again. */
+const again = (owner) => {
+  ann.move();
+  return pool.query("delete from trial_usage where key=$1", [
     "gmail-link:" + owner.sub,
   ]);
+};
 
 try {
   for (const [name, value] of [
@@ -205,6 +218,16 @@ try {
   );
   assert.equal((await bob.ask("/gmail")).linked, false);
 
+  // Nor while the owner's key is being renewed.
+  const [hers, his] = await Promise.all([
+    change(ann, { action: "renew" }),
+    change(bob, { action: "renew" }),
+  ]);
+  assert.equal(hers.linked, true);
+  assert.equal(his.linked, false);
+  assert.equal(his.token, undefined);
+  google.renewals = 0;
+
   // Several tabs renewing at once ask Google once.
   const renew = () => change(ann, { action: "renew" });
   const renewed = await Promise.all(Array.from({ length: 4 }, renew));
@@ -222,53 +245,153 @@ try {
   // Linking the same address again keeps the newer key and revokes nothing.
   assert.equal((await link(ann, "readonly", someone)).access, "readonly");
   assert.deepEqual(revoked, []);
-  // A different address ends access to the first one.
-  const before = [...keys.keys()].at(-1);
-  assert.equal((await link(ann, "modify", other)).address, other.email);
-  assert.deepEqual(revoked, [before]);
-  // The same one, spelled another way, does not.
+  // A different address is added beside the first one, which stays.
+  const both = await link(ann, "modify", other);
+  assert.equal(both.address, other.email);
+  assert.deepEqual(
+    both.mailboxes.map(({ address, access, linked }) => [
+      address,
+      access,
+      linked,
+    ]),
+    [
+      [someone.email, "readonly", true],
+      [other.email, "modify", true],
+    ],
+  );
+  assert.deepEqual(revoked, []);
+  const [one, two] = both.mailboxes.map(({ id }) => id);
+  assert.equal(both.mailbox, two);
+  // Without a name it is the first one. Each has a key of its own.
+  const plain = await ann.ask("/gmail");
+  assert.equal(plain.mailbox, one);
+  assert.notEqual(plain.token, both.token);
+  assert.equal((await ann.ask("/gmail?mailbox=" + two)).token, both.token);
+  const fresh = await change(ann, { action: "renew", mailbox: two });
+  assert.equal(fresh.address, other.email);
+  assert.notEqual(fresh.token, both.token);
+  assert.equal((await ann.ask("/gmail")).token, plain.token);
+  // The name of somebody else's mailbox opens nothing.
+  const strange = await bob.ask("/gmail?mailbox=" + two);
+  assert.equal(strange.linked, false);
+  assert.equal(strange.token, undefined);
+  assert.equal(strange.address, undefined);
+  await bob.ask("/gmail?mailbox=" + "x".repeat(17), { status: 400 });
+  assert(!JSON.stringify(await more(a)).includes([...keys.keys()].at(-1)));
+  // The same one, spelled another way, is not a third.
   const loud = { ...other, email: other.email.toUpperCase() };
-  assert.equal((await link(ann, "modify", loud)).address, loud.email);
-  assert.deepEqual(revoked, [before]);
+  assert.equal((await link(ann, "modify", loud)).mailboxes.length, 2);
+  assert.deepEqual(revoked, []);
+  // Signing in changes nothing about mailboxes linked by choice.
+  assert.equal(
+    await ann.follow(google.agree(await ann.follow("/api/sign-in"), a)),
+    "/gmail",
+  );
+  assert.equal((await ann.ask("/gmail")).mailboxes.length, 2);
 
-  // Two people share a mailbox. One leaving does not end the other's link.
+  // Without the first one, the next moves up.
+  const last = [...keys.keys()];
+  const left = await change(ann, { action: "unlink", mailbox: one });
+  assert.equal(left.revoked, true);
+  assert.equal(revoked.length, 1);
+  assert(last.includes(revoked[0]));
+  assert.deepEqual(
+    left.mailboxes.map(({ id }) => id),
+    [two],
+  );
+  assert.equal((await row(a)).address, loud.email);
+  assert.deepEqual(await more(a), []);
+  assert.equal((await ann.ask("/gmail")).address, loud.email);
+  // Naming one that is gone ends nothing else.
+  assert.equal(
+    (await change(ann, { action: "unlink", mailbox: one })).mailboxes.length,
+    1,
+  );
+  await again(a);
+
+  // Five at most, also when two trips end at the same moment.
+  for (const name of ["c", "d", "e"])
+    await link(ann, "readonly", account(name));
+  const trips = [await begin(ann, "readonly"), await begin(ann, "readonly")];
+  assert.match(
+    await ann.follow(google.agree(trips[1], account("f"))),
+    /^\/gmail\?mailbox=/,
+  );
+  assert.equal((await ann.ask("/gmail")).mailboxes.length, 5);
+  await change(ann, { action: "start" }, 409);
+  const full = (await ann.ask("/gmail")).mailboxes;
+  await again(a);
+  // One that is linked already can be linked again.
+  await link(ann, "modify", loud, two);
+  await Promise.all(
+    full
+      .slice(1)
+      .map(({ id }) => change(ann, { action: "unlink", mailbox: id })),
+  );
+  assert.equal((await ann.ask("/gmail")).mailboxes.length, 1);
+  await change(ann, { action: "unlink" });
+  await again(a);
+
+  // Two people share a mailbox. One leaving does not end the other's link,
+  // whether it is their first one or not.
+  await change(bob, { action: "unlink" });
+  await link(ann, "modify", third);
+  await link(ann, "modify", other);
   await link(bob, "readonly", other);
   const count = revoked.length;
-  assert.deepEqual(await change(ann, { action: "unlink" }), {
+  const shared = await change(bob, { action: "unlink" });
+  assert.deepEqual(shared, {
     available: true,
     linked: false,
     revoked: false,
     shared: true,
   });
-  await link(ann, "modify", other);
-  await link(ann, "modify", third);
+  await link(bob, "readonly", other);
+  await change(ann, {
+    action: "unlink",
+    mailbox: (await ann.ask("/gmail")).mailboxes[1].id,
+  });
   assert.equal(revoked.length, count);
   assert.equal((await change(bob, { action: "renew" })).linked, true);
   // The last one to leave ends access at Google.
   assert.equal((await change(bob, { action: "unlink" })).revoked, true);
   assert.equal(revoked.length, count + 1);
-  await link(ann, "modify", other);
+  await change(ann, { action: "unlink" });
   await again(a);
 
   // Access ended at Google: the app says which address to link again.
-  keys.clear();
-  assert.deepEqual(await renew(), {
-    available: true,
-    linked: false,
-    address: other.email,
+  await link(ann, "modify", other);
+  const { mailbox } = await link(ann, "modify", third);
+  await pool.query("update gmail_more set token=null where owner=$1", [a.sub]);
+  assert.equal((await ann.ask("/gmail?mailbox=" + mailbox)).linked, false);
+  assert.equal((await ann.ask("/gmail")).linked, true);
+  // Another mailbox takes the place of one that has ended, when asked to.
+  assert.equal(
+    (await link(ann, "modify", someone, mailbox)).mailboxes.length,
+    2,
+  );
+  await change(ann, {
+    action: "unlink",
+    mailbox:
+      (await more(a)).length && (await ann.ask("/gmail")).mailboxes[1].id,
   });
+  keys.clear();
+  const ended = await renew();
+  assert.equal(ended.linked, false);
+  assert.equal(ended.address, other.email);
+  assert.equal(ended.token, undefined);
   assert.equal((await row(a)).token, null);
   assert.equal((await begin(ann)).searchParams.get("login_hint"), other.email);
 
   // Unlinking removes the row and ends access at Google.
   await link(ann, "modify", other);
-  const last = [...keys.keys()].at(-1);
+  const latest = [...keys.keys()].at(-1);
   assert.deepEqual(await change(ann, { action: "unlink" }), {
     available: true,
     linked: false,
     revoked: true,
   });
-  assert.equal(revoked.at(-1), last);
+  assert.equal(revoked.at(-1), latest);
   assert.equal(await row(a), undefined);
   await link(ann, "modify", other);
   google.down = true;
@@ -276,6 +399,17 @@ try {
   assert.equal(await row(a), undefined);
   google.down = false;
   assert.equal((await change(ann, { action: "unlink" })).revoked, true);
+
+  // Leaving takes every mailbox along, and ends each at Google.
+  await link(ann, "modify", other);
+  await link(ann, "modify", third);
+  const ends = revoked.length;
+  await ann.ask("/account", { method: "DELETE", status: 204 });
+  assert.equal(revoked.length, ends + 2);
+  assert.deepEqual(await more(a), []);
+  await ann.follow(
+    google.agree(await ann.follow("/api/sign-in"), a, { box: false }),
+  );
 
   // Ten attempts in ten minutes.
   for (let i = 0; i < 12; i++)

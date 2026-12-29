@@ -59,6 +59,7 @@ export function isDraftWritten(d: Draft): boolean {
 
 export function GmailCompose({
   draft,
+  from,
   quote,
   loadForward,
   online,
@@ -69,6 +70,8 @@ export function GmailCompose({
   onDiscard,
 }: {
   draft: Draft;
+  /** The mailbox it goes out from, when there are several. */
+  from?: string;
   /** What the message being answered says, for AI to go by. */
   quote: () => string;
   /** Loads the original body when forwarding an uncached message. */
@@ -226,7 +229,9 @@ export function GmailCompose({
     if (saveJob.current) return saveJob.current;
     if (!online) {
       setAsking(false);
-      setSaveError("Could not save draft while offline. Your text is still here.");
+      setSaveError(
+        "Could not save draft while offline. Your text is still here.",
+      );
       return Promise.resolve();
     }
     setSaving(true);
@@ -286,7 +291,9 @@ export function GmailCompose({
     }
     if (!online) {
       setConfirmingDelete(false);
-      setSaveError("Could not delete draft while offline. Your text is still here.");
+      setSaveError(
+        "Could not delete draft while offline. Your text is still here.",
+      );
       return;
     }
     setDeleting(true);
@@ -330,7 +337,8 @@ export function GmailCompose({
   useBack("window", !!source, endWriting);
   const line =
     "border-b bg-transparent py-3 outline-none focus:border-foreground";
-  const isReply = draft.kind === "reply" || draft.kind === "replyAll" || !!draft.reply;
+  const isReply =
+    draft.kind === "reply" || draft.kind === "replyAll" || !!draft.reply;
   const heading =
     draft.kind === "replyAll"
       ? "Reply all"
@@ -419,7 +427,12 @@ export function GmailCompose({
         >
           <ArrowLeft size={18} />
         </button>
-        <h1 className="display text-[28px]">{heading}</h1>
+        <h1 className="display shrink-0 text-[28px]">{heading}</h1>
+        {from && (
+          <p className="ml-auto min-w-0 truncate text-sm text-muted-foreground">
+            From {from}
+          </p>
+        )}
       </div>
       {saveError && (
         <p role="alert" className="py-1 text-sm text-destructive">

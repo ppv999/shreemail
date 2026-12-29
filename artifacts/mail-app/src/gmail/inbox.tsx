@@ -6,6 +6,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 import { Link, useLocation } from "wouter";
 import { PenLine, RefreshCw, Settings } from "lucide-react";
@@ -26,7 +27,7 @@ import { useBack } from "@/lib/back";
 import { letGo } from "@/lib/focus";
 import { fullTime } from "@/lib/mail";
 import { canPredict } from "@/lib/read-queue";
-import { modifier } from "@/lib/shortcut-key";
+import { modifier, switchKeys } from "@/lib/shortcut-key";
 import { useStable } from "@/lib/stable";
 import { byTouch } from "@/lib/touch";
 import { hold } from "@/lib/unsent";
@@ -59,11 +60,19 @@ function formatForwarded(m: Message, bodyText: string) {
   return `\n\n${headerLines.join("\n")}\n\n${bodyText}`;
 }
 
+const nothing = () => false;
+type Unsent = { current: () => boolean };
+
 export default function GmailInbox({
   api,
   active = true,
   expired,
   address,
+  tabs,
+  from,
+  told,
+  onFront,
+  unsent,
   close,
   signOut,
   disconnect,
@@ -73,6 +82,16 @@ export default function GmailInbox({
   active?: boolean;
   expired: boolean;
   address: string;
+  /** The mailboxes, for the top bar. */
+  tabs?: ReactNode;
+  /** Named above what is written, when there are several mailboxes. */
+  from?: string;
+  /** Something to tell that happened outside of this mailbox. */
+  told?: string;
+  /** Brings this mailbox to the front, from behind another one. */
+  onFront?: () => void;
+  /** Gets a way to ask whether something here is written but not sent. */
+  unsent?: Unsent;
   close: () => void;
   signOut: () => Promise<void>;
   disconnect: () => Promise<void>;
@@ -80,7 +99,7 @@ export default function GmailInbox({
   const readingAttributes = useReadingAttributes();
   useTheme();
   const ai = useContext(Personal);
-  const [, go] = useLocation();
+  const [screen, go] = useLocation();
   const write = api.access === "modify";
   const trays = useTrays(address);
   const [folder, setFolder] = useState<Folder>("Inbox");
@@ -240,17 +259,20 @@ export default function GmailInbox({
       invalidateDraftOpen();
     };
   }, []);
-  useEffect(() => invalidateDraftOpen, [
-    folder,
-    activeTray?.id,
-    activeTray?.rule,
-    query,
-    reading,
-    active,
-    expired,
-    api,
-    address,
-  ]);
+  useEffect(
+    () => invalidateDraftOpen,
+    [
+      folder,
+      activeTray?.id,
+      activeTray?.rule,
+      query,
+      reading,
+      active,
+      expired,
+      api,
+      address,
+    ],
+  );
   const trayView = activeTray ? `${activeTray.id}\0${activeTray.rule}` : "";
   const seenTrayView = useRef(trayView);
   const [listReset, setListReset] = useState(0);
@@ -272,6 +294,21 @@ export default function GmailInbox({
     };
   }, []);
   useEffect(() => () => hold(writing, false), []);
+  const hasUnsent = useStable(
+    () =>
+      outbox.entries.length > 0 ||
+      (!!writing.current && isDraftWritten(writing.current)),
+  );
+  useEffect(() => {
+    if (!unsent) return;
+    unsent.current = hasUnsent;
+    return () => {
+      unsent.current = nothing;
+    };
+  }, [unsent, hasUnsent]);
+  useEffect(() => {
+    if (told) setError(told);
+  }, [told]);
   useEffect(() => {
     if (!notice) return;
     const timer = window.setTimeout(() => setNotice(""), 6000);
@@ -935,10 +972,8 @@ export default function GmailInbox({
   });
   const showing = active && !expired;
   useBack("folder", showing && folder !== "Inbox", () => show("Inbox", ""));
-  useBack(
-    "tray",
-    showing && folder === "Inbox" && !query && !!activeTray,
-    () => selectTray(null),
+  useBack("tray", showing && folder === "Inbox" && !query && !!activeTray, () =>
+    selectTray(null),
   );
   useBack("search", showing && !!query, () => show(folder, ""));
   useBack("message", showing && reading, () => setReading(false));
@@ -977,7 +1012,8 @@ export default function GmailInbox({
             ...outbox,
             undo(item) {
               outbox.undo(item);
-              go("/gmail");
+              onFront?.();
+              if (screen !== "/gmail") go("/gmail");
             },
           }}
           editing={!!draft}
@@ -991,7 +1027,8 @@ export default function GmailInbox({
       ...outbox.entries.map((item) => item.value),
     ];
     return (
-      <main className="pane-scroll mx-auto h-dvh w-full max-w-xl p-8">
+      <main className="pane-scroll mx-auto min-h-0 w-full max-w-xl flex-1 p-8">
+        {from && <div className="ink mb-6 flex items-center p-2">{tabs}</div>}
         <h1 className="display text-[34px]">Gmail session ended</h1>
         <p className="my-4">
           Reconnect to continue.
@@ -1082,6 +1119,7 @@ export default function GmailInbox({
               "Esc · Back",
               "[ / ] · Previous / next tray",
               "0 / 1–5 · Inbox / tray 1–5",
+              ...(from ? [`${switchKeys} · Switch inbox`] : []),
               "/ · Search",
               ", · Settings",
               "Menu / Shift+F10 · Message menu (or Edit tray on a tray)",
@@ -1147,6 +1185,8 @@ export default function GmailInbox({
         <Top
           address={address}
           write={write}
+          tabs={tabs}
+          several={!!from}
           onSettings={() => openSettings("appearance")}
         />
       )}
@@ -1196,6 +1236,7 @@ export default function GmailInbox({
         <GmailCompose
           key={session}
           draft={writing.current ?? draft}
+          from={from}
           quote={() =>
             draft.reply ? textOf(api.peek(draft.reply.id)).slice(0, 6000) : ""
           }
@@ -1276,7 +1317,9 @@ export default function GmailInbox({
               settled={list.settled}
               more={list.more}
               failed={!!list.error}
-              emptyText={activeTray ? `Nothing in ${activeTray.name}.` : undefined}
+              emptyText={
+                activeTray ? `Nothing in ${activeTray.name}.` : undefined
+              }
               point={point}
               onOpen={openMessage}
               onContextMenu={openContext}
@@ -1326,16 +1369,19 @@ export default function GmailInbox({
   );
 }
 
-const Top = memo(function Top({
+export const Top = memo(function Top({
   address,
   write,
+  tabs,
+  several,
   onSettings,
 }: {
   address: string;
   write: boolean;
-  onSettings: () => void;
+  tabs?: ReactNode;
+  several?: boolean;
+  onSettings?: () => void;
 }) {
-  const kind = write ? "Gmail" : "Read only";
   return (
     <header className="ink -mx-4 flex items-center gap-1 px-4 py-2 dark:border-b md:-mx-8 md:gap-2 md:px-8">
       <Link
@@ -1346,19 +1392,26 @@ const Top = memo(function Top({
       >
         <Mark className="size-8" />
       </Link>
-      <span className="mr-auto min-w-0 truncate text-sm">
-        {address || kind}
-        {address && <span className="max-md:hidden"> · {kind}</span>}
-      </span>
-      <button
-        type="button"
-        className="icon-button"
-        aria-label="Settings"
-        title="Settings (,)"
-        onClick={onSettings}
-      >
-        <Settings size={18} strokeWidth={1.6} />
-      </button>
+      {!several && (
+        <span className="min-w-0 truncate text-sm">
+          {address || "Gmail"}
+          {!write && address && (
+            <span className="text-muted-foreground"> · Read only</span>
+          )}
+        </span>
+      )}
+      {tabs}
+      {onSettings && (
+        <button
+          type="button"
+          className="icon-button ml-auto"
+          aria-label="Settings"
+          title="Settings (,)"
+          onClick={onSettings}
+        >
+          <Settings size={18} strokeWidth={1.6} />
+        </button>
+      )}
     </header>
   );
 });

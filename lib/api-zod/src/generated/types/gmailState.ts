@@ -5,6 +5,7 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { GmailMailbox } from './gmailMailbox';
 import type { GmailStateAccess } from './gmailStateAccess';
 
 export interface GmailState {
@@ -19,6 +20,10 @@ export interface GmailState {
   seconds?: number;
   /** Google's page for starting a link */
   url?: string;
+  /** The name of this mailbox here */
+  mailbox?: string;
+  /** All mailboxes this person linked, in the order of their tabs */
+  mailboxes?: GmailMailbox[];
   /** Google confirmed that access has ended */
   revoked?: boolean;
   /** Somebody else here has linked this address too, so Google was not asked to end access */

@@ -10,7 +10,7 @@ router.get("/healthz", async (_req, res) => {
     // A release without its tables must not replace a working one. This checks
     // the schema as well as the connection, and reads no user data.
     await pool.query(
-      "select owner_id, calls, address, proven, expires, seconds from emails, trial_usage, gmail_accounts, people, sessions, visits limit 0",
+      "select owner_id, calls, a.address, m.address, proven, expires, seconds from emails, trial_usage, gmail_accounts a, gmail_more m, people, sessions, visits limit 0",
     );
   } catch {
     res.status(503).json({status:"unavailable"});
