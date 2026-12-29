@@ -1,5 +1,4 @@
 import { modifier } from "@/lib/shortcut-key";
-import { ReadingSettings } from "./reading-settings";
 import { Link } from "wouter";
 import { memo, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -8,6 +7,7 @@ import {
   Check,
   Clock,
   Command,
+  Ellipsis,
   Settings,
   PanelRight,
   Inbox,
@@ -24,7 +24,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { Email, MailboxSummary } from "@workspace/api-client-react";
-import { THEMES, type Theme } from "@/hooks/use-theme";
+import { useBack } from "@/lib/back";
 import {
   can,
   VIEWS,
@@ -97,7 +97,7 @@ export const Rail = memo(function Rail({
         <button
           aria-label="ShreeMail inbox"
           data-testid="button-mail"
-          className="flex items-center gap-2 text-foreground transition-opacity hover:opacity-80"
+          className="flex items-center gap-2 text-foreground transition-opacity hover:opacity-80 pointer-coarse:min-h-11"
           onClick={onInbox}
         >
           <Mark className="size-7 md:size-8" />
@@ -111,10 +111,11 @@ export const Rail = memo(function Rail({
         <button
           aria-label="Commands and AI"
           data-testid="button-palette"
-          className="flex h-9 items-center gap-2 px-2 text-[13px] text-muted-foreground hover:text-foreground md:mr-3"
+          className="flex h-9 items-center gap-2 px-2 pointer-coarse:h-11 pointer-coarse:px-3 text-[13px] text-muted-foreground hover:text-foreground md:mr-3"
           onClick={onPalette}
         >
-          <Command size={16} strokeWidth={1.8} />
+          <Command size={16} strokeWidth={1.8} className="by-key" />
+          <Ellipsis size={22} strokeWidth={1.8} className="by-touch" />
           <span className="hidden md:inline">Commands</span>
         </button>
       </Tip>
@@ -130,8 +131,9 @@ export const Rail = memo(function Rail({
           </button>
         </Tip>
       )}
-      <Tip label="Settings">
+      <Tip label="Settings" keys={[","]}>
         <button
+          type="button"
           className="icon-button"
           onClick={onSettings}
           aria-label="Settings"
@@ -202,7 +204,7 @@ export const ListHeader = memo(function ListHeader({
         <div
           role="tablist"
           aria-label="Inbox split"
-          className="flex min-w-0 flex-1 items-center gap-3.5 overflow-x-auto whitespace-nowrap [scrollbar-width:none] md:gap-6"
+          className="flex min-w-0 flex-1 items-center gap-2.5 overflow-x-auto whitespace-nowrap [scrollbar-width:none] sm:gap-3.5 md:gap-6"
         >
           {tabs.map((tab) => {
             const active = !vip && tab.id === category;
@@ -215,7 +217,7 @@ export const ListHeader = memo(function ListHeader({
                 onClick={() => onCategory(tab.id)}
                 data-testid={`tab-${tab.id}`}
                 className={cn(
-                  "display flex h-10 items-center gap-1.5 text-[15px] transition-colors duration-75 md:text-[19px]",
+                  "display flex h-10 items-center gap-1.5 text-[15px] transition-colors duration-75 pointer-coarse:h-11 md:text-[19px]",
                   active
                     ? "text-foreground"
                     : "text-muted-foreground hover:text-foreground",
@@ -251,7 +253,7 @@ export const ListHeader = memo(function ListHeader({
             role="tab"
             aria-selected={vip}
             className={cn(
-              "display h-10 text-[15px] transition-colors duration-75 md:text-[19px]",
+              "display h-10 text-[15px] transition-colors duration-75 pointer-coarse:h-11 md:text-[19px]",
               !vip && "text-muted-foreground hover:text-foreground",
             )}
             onClick={onVip}
@@ -267,13 +269,15 @@ export const ListHeader = memo(function ListHeader({
           {viewLabel(view)}
         </h1>
       )}
-      <IconButton
-        icon={PenLine}
-        label="Compose"
-        keys={["C"]}
-        onClick={onCompose}
-        testId="button-compose-header"
-      />
+      <span className="contents max-md:hidden">
+        <IconButton
+          icon={PenLine}
+          label="Compose"
+          keys={["C"]}
+          onClick={onCompose}
+          testId="button-compose-header"
+        />
+      </span>
       <IconButton
         icon={Search}
         label="Search"
@@ -336,7 +340,8 @@ export function SelectionHeader({
         aria-live="polite"
         data-testid="text-selected-count"
       >
-        {emails.length} selected
+        {emails.length}
+        <span className="max-md:sr-only"> selected</span>
       </p>
       {tools
         .filter((t) => emails.some((e) => can(t.id, e)))
@@ -392,7 +397,7 @@ export function SearchHeader({
         aria-label="Search all mail"
         data-testid="input-search"
         spellCheck={false}
-        className="min-w-0 flex-1 bg-transparent text-[22px] font-bold tracking-[-0.025em] outline-none placeholder:font-medium placeholder:text-muted-foreground"
+        className="min-w-0 flex-1 bg-transparent text-[18px] font-bold tracking-[-0.025em] outline-none placeholder:font-medium placeholder:text-muted-foreground sm:text-[22px]"
       />
       {searchStatus && (
         <span role="status" className="shrink-0 text-xs text-muted-foreground">
@@ -413,13 +418,9 @@ export function SearchHeader({
 }
 
 export function Drawer({
-  account,
   gmail,
-  settings = false,
   view,
   summary,
-  theme,
-  onTheme,
   onView,
   onHelp,
   onTool,
@@ -427,17 +428,14 @@ export function Drawer({
 }: {
   view: View;
   summary?: MailboxSummary;
-  settings?: boolean;
-  account?: ReactNode;
   /** The name of the way to Gmail. Left out in the public demo. */
   gmail?: string;
-  theme: Theme;
-  onTheme: (theme: Theme) => void;
   onView: (view: View) => void;
   onHelp: () => void;
-  onTool?: (tool: "drafts" | "ask" | "ai" | "connections") => void;
+  onTool?: (tool: "drafts" | "ask") => void;
   onClose: () => void;
 }) {
+  useBack("window", true, onClose);
   const counts: Partial<Record<View, number>> = {
     inbox: summary?.inboxUnread,
     starred: summary?.starredCount,
@@ -476,121 +474,66 @@ export function Drawer({
             e.preventDefault();
             if (e.currentTarget instanceof HTMLElement)
               e.currentTarget
-                .querySelector<HTMLElement>(
-                  settings ? '[aria-pressed="true"]' : '[aria-current="page"]',
-                )
+                .querySelector<HTMLElement>('[aria-current="page"]')
                 ?.focus();
           }}
           data-testid="drawer-menu"
-          className="window slide-in pane-scroll fixed inset-y-0 left-0 z-50 flex w-[min(360px,88vw)] flex-col bg-popover pb-5 pt-5 text-popover-foreground outline-none"
+          className="window slide-in pane-scroll fixed inset-y-0 left-0 z-50 flex w-[min(360px,88vw)] flex-col bg-popover pb-[max(1.25rem,env(safe-area-inset-bottom))] pl-[env(safe-area-inset-left)] pt-[max(1.25rem,env(safe-area-inset-top))] text-popover-foreground outline-none"
         >
           <Dialog.Title className="display px-6 pb-6 text-[28px]">
-            {settings ? "Settings" : "Mail"}
+            Mail
           </Dialog.Title>
           <Dialog.Description className="sr-only">
-            Folders, shortcuts and theme.
+            Folders and shortcuts.
           </Dialog.Description>
-          {!settings && (
-            <nav aria-label="Folders" className="border-t-2 border-foreground">
-              {VIEWS.map(({ id, label, chord }) => {
-                const Icon = ICONS[id];
-                const active = id === view;
-                return (
-                  <Tip
-                    key={id}
-                    label={label}
-                    keys={["G", chord.toUpperCase()]}
-                    side="right"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => onView(id)}
-                      aria-current={active ? "page" : undefined}
-                      data-testid={`button-view-${id}`}
-                      className={cn(
-                        row,
-                        "border-b text-[17px] font-semibold",
-                        active && "bg-foreground text-background",
-                      )}
-                    >
-                      <Icon className="size-[18px]" strokeWidth={1.8} />
-                      <span className="flex-1">{label}</span>
-                      {!!counts[id] && (
-                        <span
-                          className="text-[14px] font-medium"
-                          data-testid={`text-count-${id}`}
-                        >
-                          {counts[id]}
-                        </span>
-                      )}
-                    </button>
-                  </Tip>
-                );
-              })}
-              {onTool && (
-                <>
-                  <button className={row} onClick={() => onTool("drafts")}>
-                    Drafts
-                  </button>
-                  <button className={row} onClick={() => onTool("ask")}>
-                    Ask Inbox
-                  </button>
-                </>
-              )}
-            </nav>
-          )}
-          {settings && (
-            <section className="border-t-2 border-foreground px-6 pb-7 pt-4">
-              {onTool && (
-                <button
-                  className="mb-5 flex w-full items-center justify-between border-b pb-4 text-left"
-                  onClick={() => onTool("ai")}
+          <nav aria-label="Folders" className="border-t-2 border-foreground">
+            {VIEWS.map(({ id, label, chord }) => {
+              const Icon = ICONS[id];
+              const active = id === view;
+              return (
+                <Tip
+                  key={id}
+                  label={label}
+                  keys={["G", chord.toUpperCase()]}
+                  side="right"
                 >
-                  <strong>AI</strong>
-                  <span className="text-sm text-muted-foreground">
-                    Providers & automatic drafts →
-                  </span>
-                </button>
-              )}
-              {onTool && (
-                <button
-                  className="mb-5 flex w-full items-center justify-between border-b pb-4 text-left"
-                  onClick={() => onTool("connections")}
-                >
-                  <strong>Connected assistants</strong>
-                  <span className="text-sm text-muted-foreground">
-                    Claude & ChatGPT →
-                  </span>
-                </button>
-              )}
-              <h3 className="label mb-3">Appearance</h3>
-              <div
-                role="group"
-                aria-label="Theme"
-                className="grid grid-cols-3 border-[1.5px] border-foreground"
-              >
-                {THEMES.map((t) => (
                   <button
-                    key={t.id}
                     type="button"
-                    aria-pressed={theme === t.id}
-                    onClick={() => onTheme(t.id)}
-                    data-testid={`button-theme-${t.id}`}
+                    onClick={() => onView(id)}
+                    aria-current={active ? "page" : undefined}
+                    data-testid={`button-view-${id}`}
                     className={cn(
-                      "h-10 text-[14px] font-semibold transition-colors duration-75",
-                      theme === t.id
-                        ? "bg-foreground text-background"
-                        : "hover:bg-secondary",
+                      row,
+                      "border-b text-[17px] font-semibold",
+                      active && "bg-foreground text-background",
                     )}
                   >
-                    {t.label}
+                    <Icon className="size-[18px]" strokeWidth={1.8} />
+                    <span className="flex-1">{label}</span>
+                    {!!counts[id] && (
+                      <span
+                        className="text-[14px] font-medium"
+                        data-testid={`text-count-${id}`}
+                      >
+                        {counts[id]}
+                      </span>
+                    )}
                   </button>
-                ))}
-              </div>
-              <ReadingSettings />
-            </section>
-          )}
-          <div className={cn(settings ? "border-t" : "mt-5")}>
+                </Tip>
+              );
+            })}
+            {onTool && (
+              <>
+                <button className={row} onClick={() => onTool("drafts")}>
+                  Drafts
+                </button>
+                <button className={row} onClick={() => onTool("ask")}>
+                  Ask Inbox
+                </button>
+              </>
+            )}
+          </nav>
+          <div className="mt-5">
             <Link href="/notices" className={row}>
               Trial terms and privacy
             </Link>
@@ -607,7 +550,10 @@ export function Drawer({
               className={row}
             >
               <Keyboard className="size-[18px]" strokeWidth={1.8} />
-              <span className="flex-1">Shortcuts</span>
+              <span className="flex-1">
+                <span className="by-touch">Swipes</span>
+                <span className="by-key">Shortcuts</span>
+              </span>
               <Key>?</Key>
             </button>
           </div>
@@ -617,7 +563,6 @@ export function Drawer({
               without delivering it.
             </p>
           </div>
-          {account}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

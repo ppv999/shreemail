@@ -3,6 +3,7 @@ import { WritingCommands, type WritingMode } from "./writing-commands";
 import { Writer } from "./assist";
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { ArrowLeft, Ellipsis } from "lucide-react";
+import { useBack } from "@/lib/back";
 import type { Draft } from "@/lib/mail";
 import { hold } from "@/lib/unsent";
 import { cn } from "@/lib/utils";
@@ -166,6 +167,11 @@ export function Composer({
     }
   }
   const back = () => (persist ? void finish("save") : onClose());
+  useBack("writing", true, back);
+  useBack("window", !!source, () => {
+    setSource(null);
+    setFocus("body");
+  });
   function submit(e: { preventDefault: () => void }) {
     e.preventDefault();
     tried.current = true;
@@ -273,7 +279,7 @@ export function Composer({
               aria-expanded={showQuote}
               aria-label="Quoted text"
               data-testid="button-toggle-quote"
-              className="grid h-8 w-9 place-items-center rounded-full bg-secondary text-muted-foreground hover:text-foreground"
+              className="grid h-8 w-9 place-items-center rounded-full bg-secondary text-muted-foreground hover:text-foreground pointer-coarse:size-11"
             >
               <Ellipsis className="size-4" />
             </button>
@@ -292,7 +298,7 @@ export function Composer({
   );
 
   const footer = (
-    <footer className="shrink-0 border-t pb-5 pt-3">
+    <footer className="shrink-0 border-t pb-5 pt-3 max-md:py-2">
       {problem && (
         <p
           role="alert"
@@ -338,8 +344,9 @@ export function Composer({
           />
         </div>
         {persist && (
+          // On a phone the arrow back does the same.
           <button
-            className="btn-quiet"
+            className="btn-quiet max-md:hidden"
             type="button"
             disabled={!!source || busy}
             onClick={back}
@@ -407,7 +414,7 @@ export function Composer({
             </button>
           </Tip>
         </div>
-        <h1 className="text-[21px] font-semibold tracking-tight">
+        <h1 className="min-w-0 truncate text-[18px] font-semibold tracking-tight sm:text-[21px]">
           {kind === "new"
             ? "New message"
             : kind === "reply"
@@ -416,7 +423,7 @@ export function Composer({
         </h1>
         <span
           data-testid="text-compose-notice"
-          className="ml-auto pr-5 text-[13px] text-muted-foreground"
+          className="ml-auto shrink-0 pl-2 pr-3 text-[13px] text-muted-foreground sm:pr-5"
         >
           <span className="sm:hidden">Trial · Not sent</span>
           <span className="hidden sm:inline">

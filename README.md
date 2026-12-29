@@ -8,7 +8,7 @@ ShreeMail is a web inbox for the Gmail account you already have. One key for eac
 
 <img src="docs/images/keys.gif" alt="An inbox handled with the keyboard: next, archive, star, open, reply, send with ten seconds to undo" width="100%">
 
-- **One key, one move.** Next, archive, star and reply, without reaching for the mouse.
+- **One key, one move — or one swipe on a phone.** Next, archive, star and reply, without reaching for the mouse. On a phone, swipe left to archive, right to star, and pull down to refresh.
 - **It shows at once.** Your change is on the screen before Gmail has answered, and is taken back if Gmail refuses.
 - **The next message is ready.** ShreeMail reads a little ahead, so opening one rarely means waiting.
 - **Ten seconds to change your mind.** Every message you send can be called back.
@@ -37,7 +37,7 @@ Your mail travels between **your browser and Google**. The server keeps your acc
 
 | | Goes through the ShreeMail server | Stored there |
 |---|---|---|
-| Reading, searching, sending | No | No |
+| Reading, searching, downloading attachments, sending | No | No |
 | What you use AI for | Yes, on its way to the provider you chose | No |
 | Your Gmail link and AI key | Yes | Yes, encrypted |
 
@@ -50,14 +50,19 @@ Pictures in mail are not loaded, because they tell the sender that you opened it
 | <kbd>J</kbd> <kbd>K</kbd> | Next, previous |
 | <kbd>Enter</kbd> <kbd>Esc</kbd> | Open, back |
 | <kbd>E</kbd> | Archive |
+| <kbd>#</kbd> | Move to trash |
+| <kbd>U</kbd> | Mark read or unread |
 | <kbd>S</kbd> | Star |
-| <kbd>R</kbd> <kbd>C</kbd> | Reply, compose |
+| <kbd>Z</kbd> | Undo |
+| <kbd>R</kbd> <kbd>A</kbd> <kbd>F</kbd> <kbd>C</kbd> | Reply, reply all, forward, compose |
 | <kbd>/</kbd> | Search all your mail |
+| <kbd>,</kbd> | Settings |
+| <kbd>Menu</kbd> / <kbd>Shift</kbd> <kbd>F10</kbd> | Message menu |
 | <kbd>Ctrl</kbd> <kbd>J</kbd> | Write with AI, while composing |
 | <kbd>Ctrl</kbd> <kbd>Enter</kbd> | Send |
 | <kbd>Ctrl</kbd> <kbd>K</kbd> | All shortcuts, or commands while composing |
 
-On a Mac, use <kbd>⌘</kbd> instead of <kbd>Ctrl</kbd>.
+On a Mac, use <kbd>⌘</kbd> instead of <kbd>Ctrl</kbd>. On a phone, swipe a message left to archive, swipe right to star, pull down to refresh, and use Back or the edge swipe to step back; see [On a phone](docs/phone.md).
 
 ## Two inboxes
 
@@ -66,10 +71,9 @@ On a Mac, use <kbd>⌘</kbd> instead of <kbd>Ctrl</kbd>.
 
 ## Not there yet
 
-- Attachments are not shown. **Open in Gmail** under each message leads to them.
-- Mail is shown as text with links, without bold, italics or pictures.
-- One message at a time, not whole conversations. No reply to all.
-- A Gmail message you are writing is not saved as a draft.
+- Pictures in mail are not shown (by design, to block tracking). **Open in Gmail** under each message leads to them.
+- Tables and complex email layouts are simplified to formatted text.
+- Attachments are not forwarded or added in the composer, and drafts with attachments or formatting made in Gmail open in Gmail so nothing is lost.
 
 ## Run your own
 
@@ -139,7 +143,7 @@ Until Google has verified your copy, people see a warning when they sign in, and
 | `lib/db` | The tables: PostgreSQL with Drizzle |
 | `lib/api-spec` | The API as OpenAPI. The code in `lib/api-zod` and `lib/api-client-react` is generated from it |
 
-More in [Signing in and Gmail](docs/gmail.md), [AI](docs/ai.md) and [Assistants](docs/assistants.md). To change something, start with [CONTRIBUTING.md](CONTRIBUTING.md). To report a weakness, see [SECURITY.md](SECURITY.md).
+More in [Signing in and Gmail](docs/gmail.md), [On a phone](docs/phone.md), [AI](docs/ai.md) and [Assistants](docs/assistants.md). To change something, start with [CONTRIBUTING.md](CONTRIBUTING.md). To report a weakness, see [SECURITY.md](SECURITY.md).
 
 ## The name
 

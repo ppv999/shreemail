@@ -9,7 +9,9 @@ import { part } from "@/lib/part";
 import { hold } from "@/lib/unsent";
 import "@/pages/account";
 import "@/pages/admin";
+import "@/pages/demo";
 import "@/pages/gmail";
+import "@/pages/mail";
 import "@/pages/notices";
 import "@/pages/sign-in";
 import "@/pages/welcome";
@@ -247,6 +249,8 @@ test("signed out before Send is pressed: the message goes all the same", async (
 test("signing out ends the mailbox at once, in every tab", async () => {
   await open("/gmail");
   expect($("#gmail-m0")).not.toBeNull();
+  await act(async () => $('header [aria-label="Settings"]').click());
+  await act(async () => $("#settings-tab-account").click());
   await act(async () => button("Sign out").click());
   await tick();
   expect(asked.at(-1)).toEqual(["POST /api/sign-out", { everywhere: false }]);
@@ -478,4 +482,123 @@ test("a screen a release took away starts the page again once, never over someth
   // Behind another screen it says nothing.
   await show({ active: false });
   expect($("#root").textContent).toBe("");
+});
+
+test("phone: following links out of Settings or side menu leaves no { layer } entries behind, Back returns in one step, and unsent mail stays safe", async () => {
+  // Simulate a phone: coarse pointer and narrow viewport (< 768px).
+  vi.stubGlobal("matchMedia", (q) => ({
+    matches: q.includes("pointer: coarse"),
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+  // Provide trial inbox API responses too.
+  server["GET /api/emails?view=inbox&category=important"] = {
+    emails: [],
+    summary: {
+      inboxUnread: 0,
+      importantCount: 0,
+      otherCount: 0,
+      starredCount: 0,
+      snoozedCount: 0,
+    },
+    total: 0,
+    hasMore: false,
+  };
+
+  // Start at /welcome -> navigate to /gmail so there is a real prior page too.
+  history.replaceState(null, "", "/welcome");
+  history.pushState(null, "", "/gmail");
+  await act(async () => root.render(<App />));
+  await tick();
+  expect(location.pathname).toBe("/gmail");
+  expect(history.state).toBeNull();
+
+  // Queue a pending send so we verify unsent work is never lost across link navigation.
+  await write("Still sending.");
+  await act(async () => $("form textarea").form.requestSubmit());
+  await tick();
+  expect($('[aria-label="Outbox"]')).not.toBeNull();
+
+  const section = (name) =>
+    [...document.querySelectorAll("button")].find((b) =>
+      b.textContent?.startsWith(name),
+    );
+
+  // Open Settings (layer 1) -> Account (layer 2) -> tap Manage account (/account).
+  await act(async () => $('header [aria-label="Settings"]').click());
+  await tick();
+  expect(history.state).toEqual({ layer: 1 });
+  await act(async () => section("Account").click());
+  await tick();
+  expect(history.state).toEqual({ layer: 2 });
+  await act(async () => $('a[href="/account"]').click());
+  await tick(20);
+  expect(location.pathname).toBe("/account");
+  expect(history.state).toBeNull();
+  // Pending send is still alive on /account!
+  expect($('[aria-label="Outbox"]')).not.toBeNull();
+
+  // Back from /account returns directly to /gmail in ONE step (no { layer } entries behind).
+  history.back();
+  await tick(20);
+  expect(location.pathname).toBe("/gmail");
+  expect(history.state).toBeNull();
+
+  // Open Settings -> Account -> tap Privacy policy and terms (/notices), then Back in one step.
+  await act(async () => $('header [aria-label="Settings"]').click());
+  await tick();
+  await act(async () => section("Account").click());
+  await tick();
+  await act(async () => $('a[href="/notices"]').click());
+  await tick(20);
+  expect(location.pathname).toBe("/notices");
+  expect(history.state).toBeNull();
+  history.back();
+  await tick(20);
+  expect(location.pathname).toBe("/gmail");
+  expect(history.state).toBeNull();
+
+  // Open Settings -> Account -> tap Trial inbox (/inbox), then Back in one step.
+  await act(async () => $('header [aria-label="Settings"]').click());
+  await tick();
+  await act(async () => section("Account").click());
+  await tick();
+  await act(async () => $('a[href="/inbox"]').click());
+  await tick(20);
+  expect(location.pathname).toBe("/inbox");
+  expect(history.state).toBeNull();
+
+  // From Trial inbox, open side menu Drawer (layer 1) -> tap Notices (/notices), then Back in one step to /inbox.
+  await act(async () => $('[data-testid="button-menu"]').click());
+  await tick();
+  expect(history.state).toEqual({ layer: 1 });
+  await act(async () => $('[data-testid="drawer-menu"] a[href="/notices"]').click());
+  await tick(20);
+  expect(location.pathname).toBe("/notices");
+  expect(history.state).toBeNull();
+  history.back();
+  await tick(20);
+  expect(location.pathname).toBe("/inbox");
+  expect(history.state).toBeNull();
+
+  // From Trial inbox, open side menu Drawer (layer 1) -> tap Gmail (/gmail), then Back in one step to /inbox.
+  await act(async () => $('[data-testid="button-menu"]').click());
+  await tick();
+  expect(history.state).toEqual({ layer: 1 });
+  await act(async () => $('[data-testid="link-add-gmail"]').click());
+  await tick(20);
+  expect(location.pathname).toBe("/gmail");
+  expect(history.state).toBeNull();
+  history.back();
+  await tick(20);
+  expect(location.pathname).toBe("/inbox");
+  expect(history.state).toBeNull();
+
+  // From Trial inbox, Back returns to /gmail in ONE step, and pending send delivers cleanly.
+  history.back();
+  await tick(20);
+  expect(location.pathname).toBe("/gmail");
+  expect(history.state).toBeNull();
+  await tick(10_000);
+  expect(sent()).toHaveLength(1);
 });

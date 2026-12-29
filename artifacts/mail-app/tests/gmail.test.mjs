@@ -2,13 +2,23 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 import {
+  cleanFilename,
   gmailClient,
   LinkEnded,
+  normalizeDraftRecipients,
   outgoing,
+  price,
   reportedOpen,
 } from "../src/gmail/client.ts";
-import { answerTo, who } from "../src/gmail/people.ts";
-import { blocks, linked, readable, size } from "../src/gmail/readable.ts";
+import { answerTo, replyAllTo, senderAddress, who } from "../src/gmail/people.ts";
+import {
+  blocks,
+  isPlainDraftHtml,
+  linked,
+  readable,
+  size,
+  textOf,
+} from "../src/gmail/readable.ts";
 import { fakeGmail } from "./fake-gmail.mjs";
 
 globalThis.document = new JSDOM().window.document;
@@ -456,57 +466,173 @@ test("a message deleted elsewhere leaves the list without an error", async (t) =
   assert.deepEqual(ids((await listing).rows), ["m0", "m2"]);
 });
 
-test("plain text wins, unless it only stands in for a formatted message", async (t) => {
+test("HTML wins whenever it has usable text, falling back to plain text otherwise", async (t) => {
   const { gmail, api } = mailbox(t, { count: 0 });
   const html = `<style>p{color:red}</style><p>${"Real words. ".repeat(20)}</p>`;
   gmail.add({ id: "both", text: "The whole story. ".repeat(30), html });
-  gmail.add({ id: "short", text: "Hello 世界", html: "<p>Hello 世界</p>" });
+  gmail.add({
+    id: "short",
+    text: "Hello 世界",
+    html: "<p>Hello <b>世界</b></p>",
+  });
   gmail.add({ id: "stand-in", text: "View this in your browser", html });
   gmail.add({ id: "html", text: "", html: "<b>Only</b> this" });
+  gmail.add({
+    id: "empty-html",
+    text: "Plain fallback",
+    html: '<style>p{}</style><img src="https://track.example/x.gif">',
+  });
   gmail.add({ id: "none", text: "" });
-  assert.match(await api.read("both"), /^The whole story/);
-  assert.equal(await api.read("short"), "Hello 世界");
-  assert.match(await api.read("stand-in"), /^Real words/);
-  assert.equal(await api.read("html"), "Only this");
+  assert.match(textOf(await api.read("both")), /^Real words/);
+  assert.deepEqual(await api.read("short"), [
+    "Hello ",
+    { text: "世界", bold: true },
+  ]);
+  assert.equal(textOf(await api.read("short")), "Hello 世界");
+  assert.match(textOf(await api.read("stand-in")), /^Real words/);
+  assert.deepEqual(await api.read("html"), [
+    { text: "Only", bold: true },
+    " this",
+  ]);
+  assert.equal(textOf(await api.read("html")), "Only this");
+  assert.equal(await api.read("empty-html"), "Plain fallback");
   assert.equal(await api.read("none"), "");
 });
 
-test("formatted mail is read as words and links, with nothing hidden or loaded", () => {
-  assert.equal(
-    readable(`<html><head><title>No</title></head><body>
+test("formatted mail is read as words, formatting and links, with nothing hidden or loaded", () => {
+  const rich = readable(`<html><head><title>No</title></head><body>
       <div style="display:none">Preview padding &zwnj;&nbsp;&zwnj;&nbsp;&zwnj;</div>
-      <h1>Invoice   42</h1><p>Dear Ana,<br>thanks &amp; see you.</p>
+      <h1>Invoice   42</h1><p>Dear <strong>Ana</strong>,<br>thanks &amp; see <em>you</em>.</p>
       <ul><li>One</li><li>Two</li></ul>
+      <ol start="3"><li>Third</li><li>Fourth</li></ol>
+      <blockquote><p>Quoted text</p></blockquote>
       <table><tr><td>Total</td><td>₹500</td></tr></table>
       <script>alert(1)</script><img src="https://track.example/x.gif" alt="">
-      </body></html>`),
-    "Invoice 42\n\nDear Ana,\nthanks & see you.\n\n• One\n\n• Two\n\nTotal ₹500",
+      </body></html>`);
+  assert.deepEqual(rich, [
+    { text: "Invoice 42", heading: 1 },
+    "\n\nDear ",
+    { text: "Ana", bold: true },
+    ",\nthanks & see ",
+    { text: "you", italic: true },
+    ".\n\n",
+    { text: "One", list: "ul", item: 1 },
+    "\n",
+    { text: "Two", list: "ul", item: 2 },
+    "\n\n",
+    { text: "Third", list: "ol", item: 3 },
+    "\n",
+    { text: "Fourth", list: "ol", item: 4 },
+    "\n\n",
+    { text: "Quoted text", quote: 1 },
+    "\n\nTotal ₹500",
+  ]);
+  assert.equal(
+    textOf(rich),
+    "Invoice 42\n\nDear Ana,\nthanks & see you.\n\nOne\nTwo\n\nThird\nFourth\n\nQuoted text\n\nTotal ₹500",
   );
   assert.deepEqual(
     readable(
-      `<p>Read <a href="https://a.example/x?y=1"> the report </a>or <a href="javascript:alert(1)">this</a>.</p>`,
+      `<p>Read <a href="https://a.example/x?y=1"> the report </a>or <a href="javascript:alert(1)">this</a>, write <a href="mailto:help@a.example">support</a> or call <a href="tel:+1-555-0199">us</a>.</p>`,
     ),
     [
       "Read ",
       { text: "the report", href: "https://a.example/x?y=1" },
-      " or this.",
+      " or this, write ",
+      { text: "support", href: "mailto:help@a.example" },
+      " or call ",
+      { text: "us", href: "tel:+1-555-0199" },
+      ".",
+    ],
+  );
+  // Inline CSS bold/italic and heading levels h1..h6
+  assert.deepEqual(
+    readable(
+      `<h2>Sub</h2><h4>Small</h4><span style="font-weight:700">Heavy</span> <span style="font-style:italic">Lean</span>`,
+    ),
+    [
+      { text: "Sub", heading: 2 },
+      "\n\n",
+      { text: "Small", heading: 3 },
+      "\n\n",
+      { text: "Heavy", bold: true },
+      " ",
+      { text: "Lean", italic: true },
     ],
   );
   assert.deepEqual(linked("See https://a.example/b, (https://c.example)."), [
     "See ",
     { text: "https://a.example/b", href: "https://a.example/b" },
     ", (",
-    { text: "https://c.example", href: "https://c.example" },
+    { text: "https://c.example", href: "https://c.example/" },
     ").",
   ]);
   assert.equal(linked("No address here"), "No address here");
+});
+
+test("plain-text mail supports conservative bold, markdown links, quotes and collapsed line breaks", () => {
+  assert.deepEqual(
+    linked("Check *urgent* and [the doc](https://a.example/d_(1))."),
+    [
+      "Check ",
+      { text: "urgent", bold: true },
+      " and ",
+      { text: "the doc", href: "https://a.example/d_(1)" },
+      ".",
+    ],
+  );
+  assert.equal(
+    textOf(linked("Check *urgent* and [the doc](https://a.example/d).")),
+    "Check urgent and the doc.",
+  );
+  // Conservative *bold* does not misfire on math, mid-word stars, bullets or multi-line spans.
+  for (const plain of [
+    "2 * 3 * 4",
+    "foo*bar*baz",
+    "* bullet one\n* bullet two",
+    "**double**",
+    "*unclosed bold",
+    "*across\nline*",
+    "*---*",
+    "[bad](javascript:alert(1))",
+  ])
+    assert.equal(linked(plain), plain, plain);
+  // Whole-word *bold* with surrounding punctuation still works.
+  assert.deepEqual(linked("(*Action required:* reply now!)"), [
+    "(",
+    { text: "Action required:", bold: true },
+    " reply now!)",
+  ]);
+  // honest() applies to markdown links in plain text.
+  assert.deepEqual(linked("Pay [bank.example](https://evil.example/pay)"), [
+    "Pay ",
+    {
+      text: "bank.example (evil.example)",
+      href: "https://evil.example/pay",
+    },
+  ]);
+  // Collapse 3+ line breaks to 2 in both plain text and HTML.
+  assert.equal(linked("a\n\n\n\nb\r\n\r\n\r\nc\n   \n  \nd"), "a\n\nb\n\nc\n\nd");
+  assert.equal(
+    textOf(readable("<p>a</p><br><br><br><br><p>b</p><pre>c\n\n\n\nd</pre>")),
+    "a\n\nb\n\nc\n\nd",
+  );
+  // Plain-text quote lines become quoted pieces; textOf keeps plain text.
+  const quoted = linked("Thanks!\n\n> Earlier note\n> Second line");
+  assert.deepEqual(quoted, [
+    "Thanks!\n\n",
+    { text: "Earlier note\nSecond line", quote: 1 },
+  ]);
+  assert.equal(textOf(quoted), "Thanks!\n\nEarlier note\nSecond line");
 });
 
 const flat = (body) =>
   typeof body === "string"
     ? body
     : body
-        .map((p) => (typeof p === "string" ? p : `[${p.text}](${p.href})`))
+        .map((p) =>
+          typeof p === "string" ? p : p.href ? `[${p.text}](${p.href})` : p.text,
+        )
         .join("");
 
 test("badly made mail reads as it would in a browser", () => {
@@ -516,8 +642,8 @@ test("badly made mail reads as it would in a browser", () => {
     '<table><tr><td style="display:none">a<td>b<td>c<tr><td>d</table>e':
       "b c\n\nd\n\ne",
     "<ul><li>One<li>Two<ul><li>Three</ul><li>Four</ul>":
-      "• One\n\n• Two\n\n• Three\n\n• Four",
-    "<ul><li><p>One</p></li><li></li></ul>Two": "• One\n\nTwo",
+      "One\nTwo\nThree\nFour",
+    "<ul><li><p>One</p></li><li></li></ul>Two": "One\n\nTwo",
     // Bold words end inside a paragraph, and the paragraph goes on.
     "<b><p>One</b> two</p>": "One two",
     "<table><tr><td><font>a</td></font><td>b</td></tr></table>": "a b",
@@ -543,7 +669,7 @@ test("badly made mail reads as it would in a browser", () => {
     "<a title='>' href=https://a.example/?a=1&copy=2&amp;b=3>x</a>":
       "[x](https://a.example/?a=1&copy=2&b=3)",
     "<a href=' https://a.example/\n'>x</a><a href='//b.example'>y</a>":
-      "[x]( https://a.example/\n)y",
+      "[x](https://a.example/)y",
     '<a href="https://a.example/?a=1&#38;b=2&#38c">x</a>':
       "[x](https://a.example/?a=1&b=2&c)",
     // What was hidden ends with its own tag. Without one it is shown, or the
@@ -657,12 +783,47 @@ test("a link that names another site shows where it really leads", () => {
     flat(linked("Pay at https://bank.example@evil.example/")),
     "Pay at [https://bank.example@evil.example/ (evil.example)](https://bank.example@evil.example/)",
   );
+  // Split inline tags inside a link cannot fool honest().
+  assert.equal(
+    textOf(readable(`<a href="${real}"><b>bank</b>.example</a>`)),
+    "bank.example (login.evil.example)",
+  );
+  // tel: links are allowed when well-formed and checked by honest().
+  assert.equal(read("Call +1-555-0199", "tel:+1-555-0199"), "Call +1-555-0199");
+  assert.equal(
+    read("bank.example", "tel:+1-555-0199"),
+    "bank.example (tel:+1-555-0199)",
+  );
+  assert.equal(readable('<a href="tel:not-a-number">Call</a>'), "Call");
+  // Leading spaces and control characters are stripped via URL normalization
+  // for http:, https:, mailto: and tel:, while keeping real-site warnings.
+  assert.deepEqual(
+    readable(
+      `<p><a href=" https://evil.example/a ">bank.example</a> <a href="&#1;&#9;https://evil.example/b">docs</a> <a href="  mailto:thief@evil.example?subject=Hi ">help@bank.example</a> <a href="&#7; tel:+1-555-0199 ">bank.example</a></p>`,
+    ),
+    [
+      { text: "bank.example (evil.example)", href: "https://evil.example/a" },
+      " ",
+      { text: "docs", href: "https://evil.example/b" },
+      " ",
+      {
+        text: "help@bank.example (thief@evil.example)",
+        href: "mailto:thief@evil.example?subject=Hi",
+      },
+      " ",
+      { text: "bank.example (tel:+1-555-0199)", href: "tel:+1-555-0199" },
+    ],
+  );
 });
 
 test("a message made to keep the browser busy opens like any other", async (t) => {
   const many = 200_000;
   const nasty = {
     nested: "<div>a".repeat(many),
+    deepQuotes:
+      "<blockquote>".repeat(20_000) + "hi" + "</blockquote>".repeat(20_000),
+    unclosedTags: "<b><i><blockquote><ul><li><h1>".repeat(8_000),
+    manyPieces: "<b>a</b><i>b</i>".repeat(20_000),
     fonts: "<p>" + "<font size=1>".repeat(5000) + "<p>x".repeat(5000),
     bold: "<b><p>x".repeat(many) + "</b>".repeat(many),
     stray: "<i>".repeat(many) + "</u>".repeat(many),
@@ -680,16 +841,145 @@ test("a message made to keep the browser busy opens like any other", async (t) =
   };
   for (const [name, html] of Object.entries(nasty)) {
     const from = performance.now();
-    readable(html);
+    const out = readable(html);
     const took = performance.now() - from;
     assert(took < 500, `${name} took ${Math.round(took)} ms`);
+    if (Array.isArray(out)) assert(out.length <= 10_002, `${name} pieces`);
+  }
+  for (const [name, plain] of Object.entries({
+    dots: "https://a.example" + ".".repeat(5 * many) + "x",
+    stars: "*".repeat(many),
+    unclosedStars: "*a ".repeat(100_000),
+    brackets: "[a](".repeat(100_000),
+    unclosedLinks: "[a](https://x".repeat(20_000),
+    nestedLinkParens: "[a](https://(".repeat(20_000) + ")".repeat(20_000),
+    quotes: ">".repeat(many),
+    breaks: "\n".repeat(many),
+    spacesNoBreak: " ".repeat(100_000),
+    spacesWithBreak: " ".repeat(100_000) + "\n",
+    tabsNoBreak: "\t".repeat(100_000),
+    tabsWithBreak: "\t".repeat(100_000) + "\n",
+    spaceTabsNoBreak: " \t".repeat(50_000),
+    spaceTabsWithBreak: " \t".repeat(50_000) + "\n",
+    gtNoBreak: ">".repeat(100_000),
+    gtWithBreak: ">".repeat(100_000) + "\n",
+    gtSpaceNoBreak: "> ".repeat(50_000),
+    gtSpaceWithBreak: "> ".repeat(50_000) + "\n",
+    trailingParenLinks: "[a](https://".repeat(16_000) + ")",
+  })) {
+    const from = performance.now();
+    const out = linked(plain);
+    const took = performance.now() - from;
+    assert(took < 300, `plain ${name} took ${Math.round(took)} ms`);
+    if (Array.isArray(out)) assert(out.length <= 10_002, `plain ${name} pieces`);
   }
   const from = performance.now();
-  linked("https://a.example" + ".".repeat(5 * many) + "x");
   const { gmail, api } = mailbox(t, { count: 0 });
   gmail.add({ id: "long", type: "multipart/report ".repeat(many) });
   assert.equal((await api.list("in:inbox")).rows[0].report, false);
   assert(performance.now() - from < 500);
+});
+
+test("attachments are listed, sanitized, skip inline cid images, and download only on click", async (t) => {
+  assert.equal(cleanFilename("../../etc/passwd"), "etcpasswd");
+  assert.equal(cleanFilename("a/b\\c\r\n\x00.pdf"), "abc.pdf");
+  assert.equal(cleanFilename("photo\u202egpj.exe"), "photogpj.exe");
+  assert.equal(cleanFilename("///..."), "attachment");
+  assert.equal(cleanFilename("a".repeat(300)).length, 200);
+
+  const { gmail, api } = mailbox(t, { count: 0 });
+  const bin = Buffer.from([0x25, 0x50, 0x44, 0x46, 0xfb, 0xff, 0x00, 0x42]);
+  gmail.add({
+    id: "att1",
+    text: "See invoice",
+    html: '<p>See invoice</p><img src="cid:logo@example">',
+    attachments: [
+      {
+        id: "a-logo",
+        filename: "logo.png",
+        mimeType: "image/png",
+        contentId: "<logo@example>",
+        disposition: "inline",
+        data: "png-bytes",
+      },
+      {
+        id: "a-pdf",
+        filename: "../dir/invoice\r\n.pdf",
+        mimeType: "application/pdf",
+        disposition: "attachment",
+        data: bin,
+      },
+      {
+        id: "a-photo",
+        filename: "photo.jpg",
+        mimeType: "image/jpeg",
+        disposition: "inline",
+        data: "jpg-bytes",
+      },
+    ],
+  });
+  // An image-only HTML email has no other place for its cid image, so keep it.
+  gmail.add({
+    id: "imgonly",
+    text: "",
+    html: '<img src="cid:scan@example">',
+    attachments: [
+      {
+        id: "a-scan",
+        filename: "scan.png",
+        mimeType: "image/png",
+        contentId: "<scan@example>",
+        disposition: "inline",
+        data: "scan-bytes",
+      },
+    ],
+  });
+
+  const { rows } = await api.list("in:inbox");
+  // Metadata list cannot know attachments and makes no extra requests.
+  assert.equal(rows.every((r) => !r.hasAttachments), true);
+  await api.read("att1");
+  // Nothing was fetched from /attachments/ yet.
+  assert.equal(
+    gmail.asked.some((r) => r.path.includes("/attachments/")),
+    false,
+  );
+  const files = api.attachments("att1");
+  assert.deepEqual(files, [
+    {
+      id: "a-pdf",
+      name: "dirinvoice.pdf",
+      type: "application/pdf",
+      size: bin.length,
+    },
+    {
+      id: "a-photo",
+      name: "photo.jpg",
+      type: "image/jpeg",
+      size: 9,
+    },
+  ]);
+  // After read, known row records hasAttachments without extra requests.
+  const attRow = rows.find((r) => r.id === "att1");
+  assert.equal(api.current(attRow).hasAttachments, true);
+
+  // Download on demand via GET messages/{id}/attachments/{attachmentId}.
+  const got = await api.attachment("att1", files[0]);
+  assert.deepEqual(Buffer.from(got), bin);
+  const req = gmail.asked.at(-1);
+  assert.equal(req.method, "GET");
+  assert.equal(req.path, "messages/att1/attachments/a-pdf");
+
+  // Image-only HTML email keeps its cid image as an attachment.
+  await api.read("imgonly");
+  assert.deepEqual(api.attachments("imgonly"), [
+    {
+      id: "a-scan",
+      name: "scan.png",
+      type: "image/png",
+      size: 10,
+    },
+  ]);
 });
 
 test("a message as long as a book shows its beginning and says so", () => {
@@ -745,6 +1035,21 @@ test("a long message is drawn in blocks that nobody sees", () => {
     assert.ok(all.every((last) => last.endsWith(end)));
   }
   assert.equal(blocks("x\n".repeat(2000)).length, 1);
+  // Formatted pieces keep their marks across block splits.
+  const formatted = [
+    { text: "Heading", heading: 1 },
+    "\n\n",
+    { text: "word ".repeat(2000), bold: true, quote: 1 },
+    "\n",
+    { text: "Item one", list: "ol", item: 1 },
+  ];
+  const splitBlocks = blocks(formatted);
+  assert.ok(splitBlocks.length >= 2);
+  assert.equal(textOf(splitBlocks.flat()), textOf(formatted));
+  assert.equal(splitBlocks[0][0].heading, 1);
+  assert.ok(splitBlocks.flat().some((p) => typeof p !== "string" && p.bold && p.quote === 1));
+  assert.equal(splitBlocks.at(-1).at(-1).list, "ol");
+  assert.equal(splitBlocks.at(-1).at(-1).item, 1);
 });
 
 test("rows name people, and answers go to an address", async (t) => {
@@ -805,4 +1110,500 @@ test("rows name people, and answers go to an address", async (t) => {
       assert.ok(who({ ...row, labels }).length < 5000);
   assert(performance.now() - from < 200);
   assert.ok(rows.every((row) => row.subject.length === 2001));
+});
+
+test("read and unread changes made in Gmail arrive through history both ways", async (t) => {
+  const { gmail, api } = mailbox(t, { count: 2 });
+  const { rows } = await api.list("in:inbox");
+  assert.ok(rows[0].labels.includes("UNREAD"));
+
+  // Marked read in Gmail itself.
+  gmail.relabel("m0", [], ["UNREAD"]);
+  assert.equal(await api.sync(), true);
+  assert.ok(!api.current(rows[0]).labels.includes("UNREAD"));
+
+  // Marked unread again in Gmail itself.
+  gmail.relabel("m0", ["UNREAD"], []);
+  assert.equal(await api.sync(), true);
+  assert.ok(api.current(rows[0]).labels.includes("UNREAD"));
+
+  // And optimistic toggle rolls back when Gmail refuses.
+  gmail.refuse = ({ method }) => (method === "POST" ? 400 : undefined);
+  const failed = api.labels("m0", [], ["UNREAD"], rows[0]);
+  assert.ok(!api.current(rows[0]).labels.includes("UNREAD"));
+  await assert.rejects(failed);
+  assert.ok(api.current(rows[0]).labels.includes("UNREAD"));
+});
+
+test("trash and untrash use Gmail endpoints, roll back on refusal, and never delete permanently", async (t) => {
+  const { gmail, api } = mailbox(t, { count: 2 });
+  const { rows } = await api.list("in:inbox");
+
+  const trashing = api.trash("m0", rows[0]);
+  assert.ok(api.current(rows[0]).labels.includes("TRASH"));
+  assert.ok(!api.current(rows[0]).labels.includes("INBOX"));
+  await trashing;
+  assert.equal(gmail.asked.at(-1).method, "POST");
+  assert.equal(gmail.asked.at(-1).path, "messages/m0/trash");
+  assert.ok(gmail.box.get("m0").labels.includes("TRASH"));
+
+  const untrashing = api.untrash("m0", api.current(rows[0]), true);
+  assert.ok(!api.current(rows[0]).labels.includes("TRASH"));
+  assert.ok(api.current(rows[0]).labels.includes("INBOX"));
+  const untrashed = await untrashing;
+  assert.deepEqual(
+    gmail.asked.slice(-2).map((r) => [r.method, r.path]),
+    [
+      ["POST", "messages/m0/untrash"],
+      ["POST", "messages/m0/modify"],
+    ],
+  );
+  assert.deepEqual(gmail.asked.at(-1).body, {
+    addLabelIds: ["INBOX"],
+    removeLabelIds: [],
+  });
+  assert.ok(untrashed.labelIds.includes("INBOX"));
+  assert.ok(gmail.box.get("m0").labels.includes("INBOX"));
+  assert.ok(!gmail.box.get("m0").labels.includes("TRASH"));
+
+  // Untrash without restoreInbox leaves the message out of INBOX (like Gmail).
+  await api.trash("m0", api.current(rows[0]));
+  const archived = await api.untrash("m0", api.current(rows[0]), false);
+  assert.equal(gmail.asked.at(-1).path, "messages/m0/untrash");
+  assert.ok(!archived.labelIds.includes("TRASH"));
+  assert.ok(!archived.labelIds.includes("INBOX"));
+  assert.ok(!api.current(rows[0]).labels.includes("INBOX"));
+  assert.ok(!gmail.box.get("m0").labels.includes("INBOX"));
+
+  // If the second step (/modify) fails after /untrash succeeds, the message is
+  // NOT shown as being in INBOX and the rejection informs the caller.
+  await api.trash("m0", api.current(rows[0]));
+  gmail.refuse = ({ path }) => (path === "messages/m0/modify" ? 400 : undefined);
+  await assert.rejects(
+    api.untrash("m0", api.current(rows[0]), true),
+    /Check permissions/,
+  );
+  assert.ok(!gmail.box.get("m0").labels.includes("TRASH"));
+  assert.ok(!gmail.box.get("m0").labels.includes("INBOX"));
+  assert.ok(!api.current(rows[0]).labels.includes("TRASH"));
+  assert.ok(!api.current(rows[0]).labels.includes("INBOX"));
+  gmail.refuse = () => undefined;
+
+  // Refusal rolls back.
+  gmail.refuse = ({ method }) => (method === "POST" ? 400 : undefined);
+  const refused = api.trash("m1", rows[1]);
+  assert.ok(api.current(rows[1]).labels.includes("TRASH"));
+  await assert.rejects(refused);
+  assert.ok(!api.current(rows[1]).labels.includes("TRASH"));
+  assert.ok(api.current(rows[1]).labels.includes("INBOX"));
+  assert.equal(
+    gmail.asked.some((r) => r.method === "DELETE" && r.path.startsWith("messages/")),
+    false,
+  );
+});
+
+test("replyAllTo, Cc, threading headers and header injection checks", () => {
+  const msg = {
+    labels: ["INBOX"],
+    from: "Alice <alice@example.invalid>",
+    reply: "Support <support@example.invalid>",
+    to: "Me <me@example.invalid>, Bob <bob@example.invalid>, alice@example.invalid",
+    cc: "Carol <carol@example.invalid>, BOB@example.invalid, me@example.invalid",
+  };
+  assert.deepEqual(replyAllTo(msg, "me@example.invalid"), {
+    to: "support@example.invalid",
+    cc: "bob@example.invalid, alice@example.invalid, carol@example.invalid",
+  });
+  assert.equal(senderAddress(msg), "alice@example.invalid");
+
+  // Without Reply-To, From goes in To and is deduplicated from Cc.
+  assert.deepEqual(
+    replyAllTo(
+      {
+        ...msg,
+        reply: msg.from,
+      },
+      "ME@EXAMPLE.INVALID",
+    ),
+    {
+      to: "alice@example.invalid",
+      cc: "bob@example.invalid, carol@example.invalid",
+    },
+  );
+
+  // outgoing() builds Cc, multiple To, and chained References.
+  const built = outgoing(
+    "alice@example.invalid, bob@example.invalid",
+    "Re: Plan",
+    "Sounds good",
+    {
+      id: "m1",
+      thread: "t-conv",
+      reference: "<m1@example.invalid>",
+      references: "<m0@example.invalid>",
+    },
+    "carol@example.invalid, dave@example.invalid",
+  );
+  assert.equal(built.threadId, "t-conv");
+  const mime = Buffer.from(built.raw, "base64url").toString();
+  assert.match(mime, /^To: alice@example\.invalid, bob@example\.invalid\r\n/);
+  assert.match(mime, /\r\nCc: carol@example\.invalid, dave@example\.invalid\r\n/);
+  assert.match(mime, /\r\nIn-Reply-To: <m1@example\.invalid>\r\n/);
+  assert.match(
+    mime,
+    /\r\nReferences: <m0@example\.invalid> <m1@example\.invalid>\r\n/,
+  );
+
+  // Header injection must remain impossible in To, Cc, Subject (both send and draft).
+  for (const bad of [
+    () => outgoing("a@b.c\r\nBcc: evil@x.y", "Hi", "Body"),
+    () => outgoing("a@b.c", "Hi", "Body", undefined, "c@d.e\nBcc: evil@x.y"),
+    () => outgoing("a@b.c", "Hi\r\nBcc: evil@x.y", "Body"),
+    () =>
+      outgoing("a@b.c\r\nBcc: evil@x.y", "Hi", "Body", undefined, "", {
+        draft: true,
+      }),
+    () =>
+      outgoing("a@b.c", "Hi", "Body", undefined, "c@d.e\r\nX-Evil: 1", {
+        draft: true,
+      }),
+    () => outgoing("a@b.c", "Hi\nBad", "Body", undefined, "", { draft: true }),
+  ]) {
+    assert.throws(bad);
+  }
+});
+
+test("drafts lifecycle: create, list, get, update, send, delete, and rich detection", async (t) => {
+  const { gmail, api } = mailbox(t, { count: 0 });
+  const created = await api.createDraft(
+    "alex@example.invalid",
+    "Quarterly notes",
+    "First draft",
+    undefined,
+    "sam@example.invalid",
+  );
+  assert.ok(created.draftId);
+  assert.equal(gmail.drafts.size, 1);
+
+  const listed = await api.list("in:drafts");
+  assert.equal(listed.rows.length, 1);
+  assert.equal(listed.rows[0].draftId, created.draftId);
+  assert.equal(listed.rows[0].cc, "sam@example.invalid");
+
+  const loaded = await api.getDraft(created.draftId);
+  assert.equal(loaded.rich, false);
+  assert.equal(loaded.to, "alex@example.invalid");
+  assert.equal(loaded.cc, "sam@example.invalid");
+  assert.equal(loaded.subject, "Quarterly notes");
+  assert.equal(loaded.text, "First draft");
+
+  // Updating updates the same draft without creating a second one.
+  await api.updateDraft(
+    created.draftId,
+    "alex@example.invalid",
+    "Quarterly notes",
+    "Updated draft",
+    undefined,
+    "sam@example.invalid",
+  );
+  assert.equal(gmail.drafts.size, 1);
+  assert.equal((await api.getDraft(created.draftId)).text, "Updated draft");
+
+  // Sending sends the draft and removes it from Drafts.
+  await api.sendDraft(
+    created.draftId,
+    "alex@example.invalid",
+    "Quarterly notes",
+    "Final draft",
+    undefined,
+    "sam@example.invalid",
+  );
+  assert.equal(gmail.drafts.size, 0);
+  assert.equal((await api.list("in:drafts")).rows.length, 0);
+  assert.equal((await api.list("in:sent")).rows.length, 1);
+
+  // Rich HTML and attachment drafts are detected so they open in Gmail instead.
+  const htmlDraft = gmail.addDraft({
+    subject: "Formatted",
+    text: "Bold",
+    html: "<p><b>Bold</b></p>",
+  });
+  const attDraft = gmail.addDraft({
+    subject: "With file",
+    text: "See attached",
+    attachments: [
+      { id: "a1", filename: "doc.pdf", mimeType: "application/pdf", data: "x" },
+    ],
+  });
+  assert.equal((await api.getDraft(htmlDraft.draftId)).rich, true);
+  assert.equal((await api.getDraft(attDraft.draftId)).rich, true);
+
+  // Deleting removes the draft permanently.
+  await api.deleteDraft(htmlDraft.draftId, htmlDraft.id);
+  assert.equal(gmail.drafts.has(htmlDraft.draftId), false);
+});
+
+test("read only denies trash and draft writes before network access", async (t) => {
+  const { gmail, api } = mailbox(t, { mode: "readonly" });
+  await assert.rejects(api.trash("m0"), /Read-only/);
+  await assert.rejects(api.untrash("m0"), /Read-only/);
+  await assert.rejects(api.createDraft("a@b.c", "S", "T"), /Read-only/);
+  await assert.rejects(api.updateDraft("d1", "a@b.c", "S", "T"), /Read-only/);
+  await assert.rejects(api.deleteDraft("d1"), /Read-only/);
+  await assert.rejects(api.sendDraft("d1", "a@b.c", "S", "T"), /Read-only/);
+  assert.equal(gmail.trips, 0);
+});
+
+test("thread() loads all messages in a thread oldest first", async (t) => {
+  const { gmail, api } = mailbox(t, { count: 0 });
+  gmail.add({ id: "c3", threadId: "t-1", date: 3000, text: "Third" });
+  gmail.add({ id: "c1", threadId: "t-1", date: 1000, text: "First" });
+  gmail.add({ id: "c2", threadId: "t-1", date: 2000, text: "Second" });
+  const msgs = await api.thread("t-1");
+  assert.deepEqual(
+    msgs.map((m) => m.id),
+    ["c1", "c2", "c3"],
+  );
+  const req = gmail.asked.at(-1);
+  assert.equal(req.path, "threads/t-1");
+  assert.equal(req.url.searchParams.get("format"), "metadata");
+});
+
+test("drafts with Bcc are treated as rich so they open in Gmail", async (t) => {
+  const { gmail, api } = mailbox(t, { count: 0 });
+  const plainBcc = gmail.addDraft({
+    to: "alex@example.invalid",
+    bcc: "secret@example.invalid",
+    subject: "Confidential",
+    text: "Plain text with Bcc",
+  });
+  const htmlBcc = gmail.addDraft({
+    to: "alex@example.invalid",
+    bcc: "secret@example.invalid",
+    subject: "Gmail plain with Bcc",
+    text: "Hello",
+    html: '<div dir="ltr">Hello</div>',
+  });
+  assert.equal((await api.getDraft(plainBcc.draftId)).rich, true);
+  assert.equal((await api.getDraft(htmlBcc.draftId)).rich, true);
+});
+
+test("plain-paragraph HTML drafts from Gmail edit in our composer; formatted or uncertain HTML opens in Gmail", async (t) => {
+  const plainCases = [
+    '<div dir="ltr">Hello world</div>',
+    '<div dir="ltr">First line<div>Second line</div><div><br></div><div>Third line</div></div>',
+    "<p>First paragraph</p><p>Second paragraph</p>",
+    '<div dir="ltr">See <a href="https://example.com/path?a=1&amp;b=2">https://example.com/path?a=1&amp;b=2</a></div>',
+    '<div dir="ltr">See <a href="https://example.com/" target="_blank">https://example.com</a></div>',
+    '<div dir="ltr">Write <a href="mailto:help@example.invalid">help@example.invalid</a></div>',
+    '<div dir="ltr">Visit <a href="http://www.example.com">www.example.com</a></div>',
+    "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body><div dir=\"auto\">Hi<br/>There</div></body></html>",
+  ];
+  for (const html of plainCases)
+    assert.equal(isPlainDraftHtml(html), true, html);
+
+  const richCases = [
+    '<div dir="ltr"><b>Bold</b></div>',
+    '<div dir="ltr"><strong>Strong</strong></div>',
+    '<div dir="ltr"><i>Italic</i></div>',
+    '<div dir="ltr">Check <a href="https://example.com">this link</a></div>',
+    '<div dir="ltr"><a href="https://evil.example">https://bank.example</a></div>',
+    '<div dir="ltr"><a href="mailto:a@b.c?subject=hi">a@b.c</a></div>',
+    '<div dir="ltr"><ul><li>Item</li></ul></div>',
+    '<div dir="ltr"><blockquote>Quoted</blockquote></div>',
+    '<div dir="ltr"><img src="https://example.com/a.png"></div>',
+    '<div dir="ltr"><table><tr><td>Cell</td></tr></table></div>',
+    '<div dir="ltr"><span style="color:red">Red</span></div>',
+    '<div dir="ltr"><font color="blue">Blue</font></div>',
+    '<div dir="ltr">Hi<div class="gmail_signature">-- <br>Alice</div></div>',
+    '<div dir="ltr">Hi<div data-smartmail="gmail_signature">Alice</div></div>',
+    '<div dir="ltr">Hi</div><div class="gmail_quote">On Mon...</div>',
+    '<div dir="ltr">Hi<!-- comment --></div>',
+    '<div dir="ltr">Unclosed',
+    '<div dir="ltr"><a href="https://example.com">https://example.com</div>',
+  ];
+  for (const html of richCases)
+    assert.equal(isPlainDraftHtml(html), false, html);
+
+  const { gmail, api } = mailbox(t, { count: 0 });
+  const gmailPlain = gmail.addDraft({
+    to: "alex@example.invalid",
+    subject: "Typed in Gmail",
+    text: "Hello\n\nSee https://example.com",
+    html: '<div dir="ltr">Hello<div><br></div><div>See <a href="https://example.com">https://example.com</a></div></div>',
+  });
+  const loadedPlain = await api.getDraft(gmailPlain.draftId);
+  assert.equal(loadedPlain.rich, false);
+  assert.equal(loadedPlain.text, "Hello\n\nSee https://example.com");
+
+  // HTML-only plain draft falls back to extracted text instead of blanking it.
+  const htmlOnly = gmail.addDraft({
+    to: "alex@example.invalid",
+    subject: "HTML only",
+    text: "",
+    html: '<div dir="ltr">Line one<div><br></div><div>Line two</div></div>',
+  });
+  const loadedHtmlOnly = await api.getDraft(htmlOnly.draftId);
+  assert.equal(loadedHtmlOnly.rich, false);
+  assert.equal(loadedHtmlOnly.text, "Line one\n\nLine two");
+
+  // Plain HTML with an attachment still opens in Gmail.
+  const plainWithAtt = gmail.addDraft({
+    subject: "Plain HTML + file",
+    text: "See attached",
+    html: '<div dir="ltr">See attached</div>',
+    attachments: [
+      { id: "a1", filename: "doc.pdf", mimeType: "application/pdf", data: "x" },
+    ],
+  });
+  assert.equal((await api.getDraft(plainWithAtt.draftId)).rich, true);
+});
+
+test("quota prices match Google Gmail API table and govern api.room()", async (t) => {
+  assert.equal(price.thread, 40);
+  assert.equal(price.draftCreate, 10);
+  assert.equal(price.draftUpdate, 15);
+  assert.equal(price.draftDelete, 10);
+  assert.equal(price.draftGet, 60);
+  assert.equal(price.draftList, 5);
+  assert.equal(price.send, 100);
+  assert.equal(price.trash, 20);
+  assert.equal(price.untrash, 5);
+  assert.equal(price.attachment, 20);
+
+  // Verify threads.get spends 40 units per call (87*40 = 3480 < 3500; 88*40 = 3520 >= 3500).
+  stopClock(t);
+  {
+    const { gmail, api } = mailbox(t, { count: 0 });
+    for (let i = 0; i < 88; i++)
+      gmail.add({ id: "tm" + i, threadId: "th-" + i, date: i });
+    for (let i = 0; i < 87; i++) await api.thread("th-" + i);
+    assert.equal(api.room(), true);
+    await api.thread("th-87");
+    assert.equal(api.room(), false);
+  }
+
+  // Verify drafts.get (format=full) spends 60 units per call (58*60 = 3480 < 3500; 59*60 = 3540).
+  t.mock.timers.tick(61_000);
+  {
+    const { gmail, api } = mailbox(t, { count: 0 });
+    const d = gmail.addDraft({ subject: "D", text: "Body" });
+    for (let i = 0; i < 58; i++) await api.getDraft(d.draftId);
+    assert.equal(api.room(), true);
+    await api.getDraft(d.draftId);
+    assert.equal(api.room(), false);
+  }
+
+  // Verify trash (20), attachment (20), draftCreate (10), draftUpdate (15), draftSend (100).
+  t.mock.timers.tick(61_000);
+  {
+    const { gmail, api } = mailbox(t, { count: 0 });
+    gmail.add({
+      id: "attm",
+      attachments: [
+        { id: "a1", filename: "f.bin", mimeType: "application/octet-stream", data: "hi" },
+      ],
+    });
+    // 33 sendDraft calls = 3300 units; + 5 trash (100) + 4 attachment (80) = 3480 (< 3500)
+    for (let i = 0; i < 33; i++) {
+      const d = gmail.addDraft({ to: "a@b.c", subject: "S", text: "T" });
+      await api.sendDraft(d.draftId, "a@b.c", "S", "T");
+    }
+    for (let i = 0; i < 5; i++) {
+      gmail.add({ id: "tr" + i });
+      await api.trash("tr" + i);
+    }
+    for (let i = 0; i < 4; i++) await api.attachment("attm", { id: "a1" });
+    assert.equal(api.room(), true);
+    // + 1 draftCreate (10) = 3490 (< 3500), + 1 draftUpdate (15) = 3505 (>= 3500)
+    const created = await api.createDraft("a@b.c", "S", "v1");
+    assert.equal(api.room(), true);
+    await api.updateDraft(created.draftId, "a@b.c", "S", "v2");
+    assert.equal(api.room(), false);
+  }
+
+  // Verify untrash with restoreInbox prices BOTH /untrash (5) and /modify (5) = 10 units.
+  t.mock.timers.tick(61_000);
+  {
+    const { gmail, api } = mailbox(t, { count: 0 });
+    gmail.add({ id: "u0", labels: ["TRASH"] });
+    // 349 * 10 = 3490 (< 3500); + 1 more = 3500 (>= 3500).
+    for (let i = 0; i < 349; i++) {
+      gmail.box.get("u0").labels = ["TRASH"];
+      await api.untrash("u0", undefined, true);
+    }
+    assert.equal(api.room(), true);
+    gmail.box.get("u0").labels = ["TRASH"];
+    await api.untrash("u0", undefined, true);
+    assert.equal(api.room(), false);
+  }
+});
+
+test("getDraft normalizes complete To/Cc entries to bare addresses, keeps unfinished text, minds quoted commas and linear time", async (t) => {
+  assert.equal(
+    normalizeDraftRecipients(
+      'Alice Smith <alice@example.com>, "Rao, Asha" <asha@example.com>',
+    ),
+    "alice@example.com, asha@example.com",
+  );
+  assert.equal(
+    normalizeDraftRecipients(
+      '"The \\"A\\" team" <a@example.com>, "a <b>" <c@example.com>, bob',
+    ),
+    "a@example.com, c@example.com, bob",
+  );
+  assert.equal(
+    normalizeDraftRecipients(
+      '"Rao, Asha" <asha@example.com>, "Patel, Dev"',
+    ),
+    'asha@example.com, "Patel, Dev"',
+  );
+  // Malformed or unfinished angle-bracket entries never drop a recipient.
+  assert.equal(
+    normalizeDraftRecipients(
+      "Alice <alice@example.com, Bob <bob@example.com>",
+    ),
+    "Alice <alice@example.com, bob@example.com",
+  );
+  assert.equal(
+    normalizeDraftRecipients(
+      "Alice <alice@example.com> Bob <bob@example.com>",
+    ),
+    "Alice <alice@example.com> Bob <bob@example.com>",
+  );
+
+  // Linear time on pathological inputs.
+  for (const nasty of [
+    '"'.repeat(100_000),
+    '"' + '\\"'.repeat(100_000),
+    "<".repeat(100_000),
+    ",".repeat(100_000),
+  ]) {
+    const start = performance.now();
+    normalizeDraftRecipients(nasty);
+    assert.ok(performance.now() - start < 200);
+  }
+
+  // Round-trip through getDraft and updateDraft never loses a recipient.
+  const { gmail, api } = mailbox(t, { count: 0 });
+  const d = gmail.addDraft({
+    to: 'Alice Smith <alice@example.com>, "Rao, Asha" <asha@example.com>',
+    cc: '"Patel, Dev" <dev@example.com>, "Unfinished, Name"',
+    subject: "Round trip",
+    text: "Body",
+  });
+  const loaded = await api.getDraft(d.draftId);
+  assert.equal(loaded.to, "alice@example.com, asha@example.com");
+  assert.equal(loaded.cc, 'dev@example.com, "Unfinished, Name"');
+  await api.updateDraft(
+    d.draftId,
+    loaded.to,
+    loaded.subject,
+    "Body updated",
+    undefined,
+    loaded.cc,
+  );
+  const reloaded = await api.getDraft(d.draftId);
+  assert.equal(reloaded.to, "alice@example.com, asha@example.com");
+  assert.equal(reloaded.cc, 'dev@example.com, "Unfinished, Name"');
 });

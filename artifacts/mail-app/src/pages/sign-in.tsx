@@ -27,7 +27,7 @@ export default function SignIn() {
           </div>
           <Link
             href="/"
-            className="display inline-flex items-center gap-2.5 text-[19px]"
+            className="display inline-flex min-h-11 items-center gap-2.5 text-[19px]"
           >
             <Mark className="size-10" /> ShreeMail
           </Link>
@@ -66,10 +66,16 @@ export default function SignIn() {
               doesn’t store them.
             </p>
             <div className="mt-2 flex flex-wrap justify-between gap-x-4 font-medium text-foreground">
-              <Link className="text-link py-1" href="/demo">
+              <Link
+                className="text-link inline-flex min-h-11 items-center whitespace-nowrap"
+                href="/demo"
+              >
                 Try the demo
               </Link>
-              <Link className="text-link py-1" href="/notices">
+              <Link
+                className="text-link inline-flex min-h-11 items-center whitespace-nowrap"
+                href="/notices"
+              >
                 Privacy policy and terms
               </Link>
             </div>

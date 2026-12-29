@@ -6,7 +6,6 @@ import {
 } from "@workspace/api-client-react";
 import {
   Accepted,
-  AISettings,
   Panel,
   Personal,
   Terms,
@@ -16,8 +15,9 @@ import { useStable } from "@/lib/stable";
 
 /**
  * AI for the mailbox inside. Nothing is asked, or even loaded, until the person
- * presses something. The first time it leads them through what is missing: a
- * key of their own, then their agreement. After that it goes on by itself.
+ * presses something or opens Settings. The first time it leads them through
+ * what is missing: a key of their own, then their agreement. After that it goes
+ * on by itself.
  */
 export function GmailAI({
   owner,
@@ -49,6 +49,7 @@ export function GmailAI({
     const mine = ++asked.current;
     try {
       const found = await getAISettings();
+      if (!found) return undefined;
       return mine === asked.current ? learn(found) : found;
     } catch {
       if (mine === asked.current) setFailed(true);
@@ -76,11 +77,26 @@ export function GmailAI({
     setStep(known && known.active !== "none" ? "terms" : "settings");
     return new Promise<boolean>((answer) => (waiting.current = answer));
   });
+  const prepare = useStable(() => {
+    opened.current++;
+    finish(false);
+    void load();
+  });
   const setup = useStable(() => {
     opened.current++;
     finish(false);
     void load();
     setStep("settings");
+  });
+  const reload = useStable(async (tested?: boolean) => {
+    const found = await load();
+    // With a key in place, what was pressed goes on by itself.
+    if (waiting.current && found && found.active !== "none")
+      if (found.gmail) finish(true);
+      else setStep(tested ? "accepted" : "terms");
+  });
+  const cancelSetup = useStable(() => {
+    if (step === "settings") finish(false);
   });
   // The question belongs to this screen. It does not wait for a way back.
   useEffect(() => {
@@ -88,23 +104,20 @@ export function GmailAI({
   }, [active]);
 
   return (
-    <Personal.Provider value={{ owner, state, setup, allow }}>
+    <Personal.Provider
+      value={{
+        owner,
+        state,
+        failed,
+        setup,
+        prepare,
+        reload,
+        needsSetup: active && step === "settings",
+        cancelSetup,
+        allow,
+      }}
+    >
       {children}
-      {active && step === "settings" && (
-        <AISettings
-          gmail
-          state={state}
-          failed={failed}
-          reload={async (tested) => {
-            const found = await load();
-            // With a key in place, what was pressed goes on by itself.
-            if (waiting.current && found && found.active !== "none")
-              if (found.gmail) finish(true);
-              else setStep(tested ? "accepted" : "terms");
-          }}
-          close={() => finish(false)}
-        />
-      )}
       {active && state && (step === "terms" || step === "accepted") && (
         <Agree
           state={state}
@@ -142,7 +155,7 @@ function Agree({
         <Terms state={state} />
       </p>
       <p className="text-muted-foreground">
-        You can turn this off in Reading settings (Aa) → AI settings.
+        You can turn this off in Settings → AI.
       </p>
       {error !== undefined && (
         <p role="alert">

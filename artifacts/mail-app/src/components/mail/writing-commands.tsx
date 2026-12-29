@@ -1,6 +1,7 @@
 import { useContext } from "react";
 import { ExtraSnippets } from "./connections";
 import { modifier } from "@/lib/shortcut-key";
+import { byTouch } from "@/lib/touch";
 import { useEffect, useState, type RefObject } from "react";
 import { Command } from "cmdk";
 import { Key } from "./bits";
@@ -106,10 +107,15 @@ export function WritingCommands({
         aria-label="Writing commands"
         disabled={busy}
         onClick={() => setMode("commands")}
-        className="min-h-9 truncate px-1 text-[13px] text-muted-foreground hover:text-foreground"
+        className="min-h-9 truncate px-1 text-[13px] text-muted-foreground hover:text-foreground pointer-coarse:min-h-11"
       >
-        <span className="sm:hidden">{modifier} K</span>
-        <span className="hidden sm:inline">{hints[tip % hints.length]}</span>
+        <span className="by-key sm:hidden">{modifier} K</span>
+        <span className="by-key hidden sm:inline">
+          {hints[tip % hints.length]}
+        </span>
+        <span className="by-touch">
+          {write ? "AI and snippets" : "Snippets"}
+        </span>
       </button>
       {mode === "help" ? (
         <Help gmail={gmail} onClose={close} />
@@ -123,7 +129,7 @@ export function WritingCommands({
           >
             <Command key={mode} loop className="flex min-h-0 flex-col">
               <Command.Input
-                autoFocus
+                autoFocus={!byTouch()}
                 aria-label="Find a writing command"
                 placeholder={
                   mode === "snippets"
@@ -149,7 +155,10 @@ export function WritingCommands({
                     <Command.Item onSelect={() => setMode("snippets")}>
                       Insert snippet <Key>{modifier} ;</Key>
                     </Command.Item>
-                    <Command.Item onSelect={() => setMode("help")}>
+                    <Command.Item
+                      className="by-key"
+                      onSelect={() => setMode("help")}
+                    >
                       All keyboard shortcuts <Key>?</Key>
                     </Command.Item>
                   </Command.Group>

@@ -22,19 +22,36 @@ import {
 } from "@workspace/api-client-react";
 import { Window } from "./overlays";
 import { X } from "lucide-react";
-export type Tool = "ai" | "ask" | "drafts";
-const names = {
+export type Tool = "ask" | "drafts";
+export const providerNames = {
   openai: "OpenAI",
   anthropic: "Claude (Anthropic)",
   none: "No provider",
 };
-const titles = { ai: "Settings · AI", ask: "Ask Inbox", drafts: "Drafts" };
+const names = providerNames;
+export function aiStateSummary(state?: AIState, failed = false) {
+  if (state)
+    return state.available && state.active !== "none"
+      ? names[state.active]
+      : "No key added";
+  return failed ? "Unavailable" : "";
+}
+const titles = { ask: "Ask Inbox", drafts: "Drafts" };
 export const Personal = createContext<{
   /** Whose AI this is. What it answered is kept for nobody else. */
   owner: string;
   setup: () => void;
   reply?: (email: Email, text: string) => void;
   state?: AIState;
+  failed?: boolean;
+  /** Loads AI settings when the Settings window opens (never before). */
+  prepare?: () => void;
+  /** Refreshes AI settings after a key change or test. */
+  reload?: (tested?: boolean) => Promise<unknown>;
+  /** True when GmailAI asked for the Settings window to open on AI. */
+  needsSetup?: boolean;
+  /** Called when the Settings window closes to cancel any waiting AI action. */
+  cancelSetup?: () => void;
   /**
    * In Gmail only: whether AI may have this text. Asks the person for a key and
    * for their agreement first, where one is missing, unless what they pressed
@@ -150,13 +167,12 @@ export function usePersonal(owner: string, say: (s: string) => void) {
   }, [owner, state, say]);
   return query;
 }
-/** The person's keys, and what may be sent with them. */
-export function AISettings({
+/** The person's keys, and what may be sent with them. Rendered inside Settings. */
+export function AISettingsContent({
   state,
   failed,
   reload,
   gmail,
-  close,
 }: {
   state?: AIState;
   failed: boolean;
@@ -164,20 +180,23 @@ export function AISettings({
   reload: (tested?: boolean) => Promise<unknown>;
   /** Opened from Gmail, where the trial inbox does not matter. */
   gmail?: boolean;
-  close: () => void;
 }) {
   return (
-    <Panel title={titles.ai} close={close}>
+    <div className="space-y-4 text-sm leading-relaxed">
       {state ? (
         <Settings state={state} gmail={gmail} reload={reload} />
       ) : failed ? (
-        <button className="text-link" onClick={() => void reload()}>
+        <button
+          type="button"
+          className="text-link inline-flex items-center pointer-coarse:min-h-11"
+          onClick={() => void reload()}
+        >
           Settings unavailable · Retry
         </button>
       ) : (
-        "Loading…"
+        <p className="text-muted-foreground">Loading…</p>
       )}
-    </Panel>
+    </div>
   );
 }
 export function Panel({
@@ -201,7 +220,7 @@ export function Panel({
       <button
         aria-label="Close"
         onClick={close}
-        className="icon-button absolute right-3 top-2"
+        className="icon-button absolute right-3 top-2 max-md:hidden"
       >
         <X size={17} />
       </button>
@@ -217,24 +236,13 @@ export function Tools({
   open,
   edit,
   pending,
-  query,
 }: {
   tool: Tool;
   close: () => void;
   open: (e: Email) => void;
   edit: (d: MailDraft) => void;
   pending: string[];
-  query: ReturnType<typeof usePersonal>;
 }) {
-  if (tool === "ai")
-    return (
-      <AISettings
-        state={query.data}
-        failed={query.isError}
-        reload={() => query.refetch()}
-        close={close}
-      />
-    );
   return (
     <Panel
       title={titles[tool]}
@@ -261,6 +269,14 @@ function Settings({
   const [editing, set] = useState<AIConfig["provider"]>();
   const [busy, wait] = useState(false);
   const [notice, tell] = useState<ReactNode>("");
+  const keyInput = useRef<HTMLInputElement>(null);
+  // Never leave a half-typed key in the field after closing or switching away.
+  useEffect(
+    () => () => {
+      if (keyInput.current) keyInput.current.value = "";
+    },
+    [editing],
+  );
   async function change(input: AIConfig) {
     const tested = input.action === "connect" || input.action === "check";
     wait(true);
@@ -325,10 +341,11 @@ function Settings({
               .map(({ name, use }) => `${name} for ${use}`)
               .join(" · ")}
           </p>
-          <div className="flex flex-wrap gap-4">
+          <div className="flex flex-wrap gap-x-4 gap-y-1">
             {state.available && (
               <button
-                className="text-link"
+                type="button"
+                className="text-link inline-flex items-center pointer-coarse:min-h-11"
                 onClick={() => set(editing === provider ? undefined : provider)}
               >
                 {editing === provider
@@ -342,7 +359,8 @@ function Settings({
               <>
                 {state.available && (
                   <button
-                    className="text-link"
+                    type="button"
+                    className="text-link inline-flex items-center pointer-coarse:min-h-11"
                     onClick={() => change({ provider, action: "check" })}
                   >
                     Test key
@@ -350,14 +368,16 @@ function Settings({
                 )}
                 {state.available && state.active !== provider && (
                   <button
-                    className="text-link"
+                    type="button"
+                    className="text-link inline-flex items-center pointer-coarse:min-h-11"
                     onClick={() => change({ provider, action: "switch" })}
                   >
                     Make active
                   </button>
                 )}
                 <button
-                  className="text-link"
+                  type="button"
+                  className="text-link inline-flex items-center pointer-coarse:min-h-11"
                   onClick={() => change({ provider, action: "disconnect" })}
                 >
                   Disconnect
@@ -377,6 +397,7 @@ function Settings({
               }}
             >
               <input
+                ref={keyInput}
                 type="password"
                 required
                 autoComplete="off"
@@ -398,7 +419,7 @@ function Settings({
         className="space-y-3 border-t pt-4 disabled:opacity-60"
       >
         <h3 className="font-semibold">Gmail</h3>
-        <label className="flex items-center gap-3">
+        <label className="flex min-h-11 items-center gap-3">
           <input
             type="checkbox"
             checked={state.gmail}
@@ -424,7 +445,7 @@ function Settings({
         >
           <h3 className="font-semibold">Automatic drafts</h3>
           {(["responses", "followups"] as const).map((key) => (
-            <label key={key} className="flex items-center gap-3">
+            <label key={key} className="flex min-h-11 items-center gap-3">
               <input
                 type="checkbox"
                 checked={state[key]}
@@ -462,7 +483,7 @@ function Settings({
   );
 }
 const asked = (state: AIState, provider: AIState["active"]) =>
-  state.models.filter((model) => model.provider === provider);
+  (state.models ?? []).filter((model) => model.provider === provider);
 /** A key counts only when every model ShreeMail asks has answered. */
 export function Accepted({
   state,
@@ -607,7 +628,7 @@ export function Replies({
         <button
           key={i}
           type="button"
-          className="mt-2 block w-full border-l-2 p-2 text-left hover:bg-secondary"
+          className="mt-2 block w-full border-l-2 p-2 text-left hover:bg-secondary pointer-coarse:min-h-11 pointer-coarse:py-2.5"
           onClick={() => pick(text)}
         >
           {text}

@@ -7,6 +7,7 @@ export const choices = {
   previews: ["Show", "Hide"],
   font: ["Serif", "Sans"],
   size: ["Standard", "Large", "Larger"],
+  escape: ["Ask", "Always save as draft"],
 } as const;
 type Reading = { [K in keyof typeof choices]: (typeof choices)[K][number] };
 function load(): Reading {
@@ -16,6 +17,7 @@ function load(): Reading {
     previews: "Show",
     font: "Serif",
     size: "Standard",
+    escape: "Ask",
   };
   try {
     const stored = JSON.parse(localStorage.getItem(key) ?? "{}");
@@ -43,7 +45,11 @@ export function setReading(patch: Partial<Reading>) {
   current = { ...current, ...patch };
   listeners.forEach((notify) => notify());
   try {
-    localStorage.setItem(key, JSON.stringify(current));
+    const { escape, ...rest } = current;
+    localStorage.setItem(
+      key,
+      JSON.stringify(escape === "Ask" ? rest : current),
+    );
     return true;
   } catch {
     return false;

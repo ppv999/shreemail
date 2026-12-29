@@ -55,7 +55,10 @@ export default function Connect({ id }: { id: string }) {
               Return address: {data.redirect}
             </p>
             {data.scopes.map((s) => (
-              <label key={s} className="flex items-center gap-3 border-t pt-3">
+              <label
+                key={s}
+                className="flex min-h-11 items-center gap-3 border-t py-2.5"
+              >
                 <input
                   type="checkbox"
                   checked={chosen.includes(s)}
@@ -81,9 +84,9 @@ export default function Connect({ id }: { id: string }) {
             <p>
               Sending, trashing and discarding require a second approval here.
               Trial sends only save to Sent. Gmail and account controls stay
-              private. Revoke in Settings → Connected assistants.
+              private. Revoke in Settings → AI.
             </p>
-            <div className="flex gap-4">
+            <div className="flex flex-wrap gap-3">
               <button
                 disabled={busy}
                 className="btn"

@@ -2,7 +2,10 @@
   <article
     class="mx-auto max-w-[66ch] space-y-5 text-base leading-relaxed [&_a]:underline [&_a]:underline-offset-4 [&_h2]:pt-5 [&_h2]:text-xl [&_h2]:font-semibold [&_li]:mt-2 [&_ul]:list-disc [&_ul]:pl-5"
   >
-    <a href="%BASE_URL%" class="inline-flex items-center gap-2 font-semibold">
+    <a
+      href="%BASE_URL%"
+      class="inline-flex min-h-11 items-center gap-2 font-semibold"
+    >
       <svg viewBox="0 0 100 100" class="size-8" aria-hidden="true">
         <path
           fill="currentColor"
@@ -73,13 +76,15 @@
       </li>
       <li>
         <strong>Your Gmail, to manage mail</strong> (Google’s permission
-        <code>gmail.modify</code>): your Gmail address, and your messages with
-        their sender, recipients, reply address, subject, date, text, names of
-        attachments, labels and read status. Also permission to send the
-        messages you write, to archive messages or move them back to the inbox,
-        to star them and to change their read status. Google’s permission also
-        covers drafts, other labels and moving messages to Trash. ShreeMail has
-        no function for these.
+        <code>gmail.modify</code>): your Gmail address, and your messages,
+        conversations and drafts with their sender, recipients (including Cc),
+        reply address, subject, date, text, attachments (names, types, sizes,
+        and contents when you click to download one), labels and read status.
+        Also permission to send the messages you write, to save, edit, send and
+        discard drafts in Gmail, to archive messages or move them back to the
+        inbox, to move messages to Trash or take them back out, to star them and
+        to change their read status. Google’s permission also covers other
+        labels, which ShreeMail has no function for.
       </li>
       <li>
         <strong>Your Gmail, read only</strong> (Google’s permission
@@ -92,9 +97,14 @@
     </ul>
     <p>
       ShreeMail never sees your Google password. It does not access your
-      contacts, calendar, files or any other Google service. It does not show or
-      save attachments, and it has no function that deletes a message from
-      Gmail.
+      contacts, calendar, files or any other Google service. When you click an
+      attachment on a message, your browser fetches it directly from Google and
+      saves it as a download; attachments are never fetched beforehand, never
+      sent to ShreeMail’s server and never stored by ShreeMail. ShreeMail never
+      deletes a message from Gmail permanently — moving a message to Trash only
+      places it in Gmail’s Trash, where you can undo it or recover it in Gmail.
+      The only permanent deletion is discarding or deleting a draft you choose
+      to remove.
     </p>
 
     <h2>How ShreeMail uses Google user data</h2>
@@ -111,13 +121,19 @@
         address in a list of its users, described below.
       </li>
       <li>
-        To list, search and open your messages. Your browser can fetch a few
-        messages before you ask for them, so that they open at once.
+        To list, search and open your messages and conversations, and to
+        download an attachment directly from Google when you click it. Your
+        browser can fetch a few messages before you ask for them, so that they
+        open at once. Other messages in a conversation are fetched only after
+        you open a message, and attachment contents are never fetched until you
+        click to download one.
       </li>
       <li>
-        To send what you write, to archive messages or move them back to the
-        inbox, to star them and to change their read status. With
-        <em>Manage mail</em>, opening a message marks it as read.
+        To send what you write, to save, update, send and delete your drafts in
+        Gmail, to archive messages or move them back to the inbox, to move
+        messages to Trash or untrash them, to star them and to change their read
+        status. With <em>Manage mail</em>, opening a message (or unfolding one
+        in a conversation) marks it as read.
       </li>
       <li>
         To summarize a message, suggest replies or help you write, if you ask
@@ -180,13 +196,16 @@
       hour. The server and your browser hold them in memory only.
     </p>
     <p>
-      ShreeMail never stores your Gmail messages, their subjects, senders,
+      ShreeMail never stores your Gmail messages, drafts, subjects, senders,
       recipients or attachments, your Gmail searches or what you write in the
-      Gmail inbox. Your browser exchanges all of that with Google directly, and
-      holds it in the memory of the tab until you close it. The one exception is
-      AI: the texts named under <a href="#ai">AI with your own key</a> and the
-      answers pass through ShreeMail’s server, without being stored or logged
-      there.
+      Gmail inbox. Drafts you save in the Gmail inbox are kept in Gmail itself,
+      not by ShreeMail. Your browser exchanges all of that with Google directly,
+      including attachment downloads when you click them, and holds open
+      messages in the memory of the tab until you close it. Attachments are
+      never sent to ShreeMail’s server and never stored by ShreeMail. The one
+      exception for message text is AI: the texts named under
+      <a href="#ai">AI with your own key</a> and the answers pass through
+      ShreeMail’s server, without being stored or logged there.
     </p>
     <p>
       What ShreeMail stores for the trial inbox, AI and connected assistants is
@@ -234,9 +253,11 @@
         linked the mailbox.
       </li>
       <li>
-        Formatted Gmail messages are shown as text and links. Their pictures are
+        Formatted Gmail messages are rendered with ShreeMail’s own elements as
+        formatted text and links, never as the sender’s HTML. Their pictures are
         not loaded, because pictures can tell a sender that you opened the
-        message.
+        message. Attachments are fetched from Google by your browser only on a
+        click and saved as downloads, never opened inside the page.
       </li>
     </ul>
 
@@ -256,11 +277,11 @@
       </li>
       <li>
         <strong>Gmail link:</strong> to end only this, choose
-        <em>Disconnect</em> in the Gmail inbox. ShreeMail then deletes the link
-        at once: the mailbox address, the kind of access, the date and the key.
-        It also asks Google to end the access. The email address you sign in
-        with stays until you delete your account. An AI key, and what you
-        allowed AI to do, stay too. You can remove both in the AI settings. At
+        <em>Disconnect Gmail</em> in Settings → Account. ShreeMail then deletes
+        the link at once: the mailbox address, the kind of access, the date and
+        the key. It also asks Google to end the access. The email address you
+        sign in with stays until you delete your account. An AI key, and what
+        you allowed AI to do, stay too. You can remove both in Settings → AI. At
         your next sign-in, Google asks again whether ShreeMail may use your
         Gmail.
       </li>
@@ -289,18 +310,17 @@
         when that happens. You can then remove it there yourself.
       </li>
       <li>
-        <strong>Trial inbox:</strong> Settings → <em>Reset trial inbox</em>
-        deletes your trial messages, drafts and VIP contacts, and puts the
-        starter messages back. Moving a trial message to Trash does not delete
-        it for good. Reading preferences stay until you change them. Snippets,
-        which a connected assistant can add, stay until you delete your account.
+        <strong>Trial inbox:</strong> Settings → Account →
+        <em>Reset trial inbox</em> deletes your trial messages, drafts and VIP
+        contacts, and puts the starter messages back. Moving a trial message to
+        Trash does not delete it for good. Reading preferences stay until you
+        change them. Snippets, which a connected assistant can add, stay until
+        you delete your account.
       </li>
       <li>
-        <strong>AI keys:</strong> <em>Disconnect</em> in the AI settings deletes
-        a key from ShreeMail. You find them in the Gmail inbox under
-        <em>Aa</em>, and in the trial inbox under Settings. The key itself keeps
-        working until you delete it at OpenAI or Anthropic. What they already
-        received is not deleted with it.
+        <strong>AI keys:</strong> <em>Disconnect</em> in Settings → AI deletes a
+        key from ShreeMail. The key itself keeps working until you delete it at
+        OpenAI or Anthropic. What they already received is not deleted with it.
       </li>
       <li>
         <strong>Unused accounts:</strong> ShreeMail does not delete them by
@@ -357,8 +377,8 @@
     <p>
       <strong>With Gmail</strong>, ShreeMail asks for your agreement before the
       first use, and again when you change the provider. You can take it back at
-      any time in the AI settings. AI starts only when you press its button or
-      its shortcut. ShreeMail then sends the provider you chose:
+      any time in Settings → AI. AI starts only when you press its button or its
+      shortcut. ShreeMail then sends the provider you chose:
     </p>
     <ul>
       <li>
@@ -425,8 +445,7 @@
       and make the changes you allow. It never reaches Gmail. If you allow it to
       use ShreeMail’s AI, it uses your AI key. Its own data policies apply.
       Access lasts 15 minutes or renews for up to 30 days if you allow it.
-      Revoke it in Settings → Connected assistants. Revoking does not erase
-      copies already shared.
+      Revoke it in Settings → AI. Revoking does not erase copies already shared.
     </p>
     <p>
       ShreeMail keeps assistant action names, client type, status and times for
@@ -456,13 +475,46 @@
     <p>
       ShreeMail uses only cookies it needs: to keep you signed in, to protect
       the way to Google’s page and back, and to connect an assistant. Your
-      browser also stores your account ID, display settings, VIP contacts, which
-      trial messages you opened recently and when, whether you linked Gmail and
-      with which access, and when you last signed out. Most of this stays after
-      you sign out, so clear site data on shared devices. There are no
-      advertising cookies and no analytics by other companies. ShreeMail itself
-      records your visits, as described above: your browser counts the time you
-      use ShreeMail and sends only the seconds.
+      browser also stores a small set of entries locally:
+    </p>
+    <ul>
+      <li>
+        <code>shreemail-theme</code> and <code>shreemail.reading</code>: light,
+        dark or system theme, accent color, spacing, message previews, reading
+        font and size, and what Escape does while writing in Gmail.
+      </li>
+      <li>
+        <code>shreemail.panel</code> and <code>shreemail.readerPanel</code>:
+        whether the details side panel is open in the trial inbox.
+      </li>
+      <li>
+        <code>shreemail.swipes</code>: whether you have already seen the
+        one-time swipe hint on a touch device.
+      </li>
+      <li>
+        <code>shreemail.gmail</code> and
+        <code>shreemail.gmail.permission</code>: your account ID, whether Gmail
+        is linked and which access level you chose.
+      </li>
+      <li>
+        <code>shreemail.vip:&lt;id&gt;</code>: your trial inbox VIP contacts.
+      </li>
+      <li>
+        <code>shreemail.out</code>: when you last signed out, so other open tabs
+        sign out too.
+      </li>
+      <li>
+        In session storage (cleared when the tab closes):
+        <code>shreemail.visits:&lt;id&gt;</code> for which trial messages you
+        opened recently and when, and <code>shreemail.reloaded</code> so a
+        release reload happens at most once.
+      </li>
+    </ul>
+    <p>
+      Most entries in local storage stay after you sign out, so clear site data
+      on shared devices. There are no advertising cookies and no analytics by
+      other companies. ShreeMail itself records your visits, as described above:
+      your browser counts the time you use ShreeMail and sends only the seconds.
     </p>
 
     <h2>Changes to this page</h2>
@@ -504,10 +556,14 @@
         >Third-party software notices</a
       >
     </p>
-    <nav class="flex gap-6 border-t py-5">
-      <a href="%BASE_URL%demo">Try demo</a>
-      <a href="%BASE_URL%inbox">Trial inbox</a>
-      <a href="%BASE_URL%">Home</a>
+    <nav class="flex flex-wrap gap-x-6 gap-y-1 border-t py-5">
+      <a class="inline-flex min-h-11 items-center" href="%BASE_URL%demo"
+        >Try demo</a
+      >
+      <a class="inline-flex min-h-11 items-center" href="%BASE_URL%inbox"
+        >Trial inbox</a
+      >
+      <a class="inline-flex min-h-11 items-center" href="%BASE_URL%">Home</a>
     </nav>
   </article>
 </main>

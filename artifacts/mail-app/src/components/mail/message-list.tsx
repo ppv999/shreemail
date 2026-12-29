@@ -1,4 +1,6 @@
 import { useRowWindow } from "@/hooks/use-row-window";
+import { useSwipe, type Ways } from "@/hooks/use-swipe";
+import { Swipes } from "./swipe";
 import { useEffect, Fragment, memo, useRef, useState } from "react";
 import { format, isYesterday } from "date-fns";
 import { Check, Clock, Star, type LucideIcon } from "lucide-react";
@@ -15,16 +17,41 @@ import {
   type ActionId,
   type View,
 } from "@/lib/mail";
+import { useStable } from "@/lib/stable";
+import { byTouch } from "@/lib/touch";
 import { cn } from "@/lib/utils";
 
-const EMPTY: Record<View, string> = {
-  inbox: "No messages here.",
-  starred: "No starred messages. Press S on anything worth keeping close.",
-  snoozed: "No reminders. Press H on a message to bring it back later.",
-  sent: "Nothing sent yet. Press C to write something.",
-  done: "Nothing marked done yet. Press E on a message when you are finished with it.",
-  trash: "Trash is empty.",
+/** Why there is nothing here, and how to change that by key or by finger. */
+const EMPTY: Record<View, [string, key?: string, touch?: string]> = {
+  inbox: ["No messages here."],
+  starred: [
+    "No starred messages.",
+    "Press S on anything worth keeping close.",
+    "Open a message worth keeping close and tap its star.",
+  ],
+  snoozed: [
+    "No reminders.",
+    "Press H on a message to bring it back later.",
+    "Swipe a message right to bring it back later.",
+  ],
+  sent: ["Nothing sent yet.", "Press C to write something."],
+  done: [
+    "Nothing marked done yet.",
+    "Press E on a message when you are finished with it.",
+    "Swipe a message left when you are finished with it.",
+  ],
+  trash: ["Trash is empty."],
 };
+function empty(view: View) {
+  const [text, key, touch] = EMPTY[view];
+  return (
+    <>
+      {text}
+      {key && <span className="by-key"> {key}</span>}
+      {touch && <span className="by-touch"> {touch}</span>}
+    </>
+  );
+}
 
 interface Props {
   loadMore?: () => void;
@@ -41,6 +68,7 @@ interface Props {
   onOpen: (email: Email) => void;
   onAction: (action: ActionId, email: Email) => void;
   onRetry: () => void;
+  onRefresh?: () => Promise<unknown>;
 }
 
 const received = (email: Email) => email.receivedAt;
@@ -60,8 +88,10 @@ export const MessageList = memo(function MessageList({
   onOpen,
   onAction,
   onRetry,
+  onRefresh,
 }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
+  const swipes = useRef<HTMLDivElement>(null);
   const currentId = emails[index]?.id;
 
   const range = useRowWindow(
@@ -76,11 +106,41 @@ export const MessageList = memo(function MessageList({
     if (range.end === emails.length || index >= emails.length - 12)
       loadMore?.();
   }, [range.end, emails.length, index, loadMore]);
+  useSwipe({
+    pane: scroller,
+    swipes,
+    rows: emails,
+    refresh: onRefresh,
+    ways(id): Ways | undefined {
+      const email = emails.find((e) => String(e.id) === id);
+      if (!email) return;
+      const way = (action: ActionId, look: "done" | "inbox" | "later") =>
+        can(action, email)
+          ? { look, run: () => onAction(action, email) }
+          : undefined;
+      const away = way("done", "done") ?? way("inbox", "inbox");
+      return {
+        // A search and the starred messages keep what is done.
+        left: away && { ...away, leaves: !searching && view !== "starred" },
+        right: way("snooze", "later"),
+      };
+    },
+  });
+  /** A finger beside the name selects. Once one is, so does every tap. */
+  const press = useStable((email: Email, x: number) =>
+    byTouch() && (x < 40 || selected.size > 0)
+      ? onSelect(email)
+      : onOpen(email),
+  );
   // Lines up with the header text, past the unread gutter.
-  const message = "max-w-[56ch] pl-[52px] pr-6 pt-3 md:pl-[64px]";
+  const message = "max-w-[56ch] pl-[34px] pr-6 pt-3 md:pl-[64px]";
 
   return (
-    <div ref={scroller} className="pane-scroll min-h-0 flex-1 pb-6">
+    <div
+      ref={scroller}
+      className="pane-scroll relative min-h-0 flex-1 overflow-x-hidden pb-6 max-md:pb-24"
+    >
+      <Swipes ref={swipes} />
       {error && emails.length === 0 ? (
         <div className={message} role="alert" data-testid="status-list-error">
           <p className="display text-[24px]">Your mail didn't load.</p>
@@ -101,7 +161,7 @@ export const MessageList = memo(function MessageList({
           {[58, 74, 49, 66, 81, 55, 70, 46].map((w, i) => (
             <div
               key={i}
-              className="mail-wait flex h-[68px] items-center pl-[52px] pr-7 md:h-9 md:pl-[64px]"
+              className="mail-wait flex h-[68px] items-center pl-[34px] pr-7 md:h-9 md:pl-[64px]"
             >
               <div className="w-[120px] shrink-0 md:w-[228px]">
                 <div className="h-2 bg-secondary" style={{ width: `${w}%` }} />
@@ -120,7 +180,7 @@ export const MessageList = memo(function MessageList({
         >
           {activeQuery
             ? `Nothing matches "${activeQuery}". Trash is not searched.`
-            : EMPTY[view]}
+            : empty(view)}
         </p>
       ) : (
         <div
@@ -142,7 +202,8 @@ export const MessageList = memo(function MessageList({
                 {heading && (
                   <div
                     role="presentation"
-                    className="label flex h-10 items-end pb-1.5 pl-[52px] text-muted-foreground md:pl-16"
+                    data-heading={date.toDateString()}
+                    className="label flex h-10 items-end pb-1.5 pl-[34px] text-muted-foreground md:pl-16"
                   >
                     {isYesterday(date) ? "Yesterday" : format(date, "MMMM do")}
                   </div>
@@ -156,7 +217,7 @@ export const MessageList = memo(function MessageList({
                   place={searching ? placeOf(email) : null}
                   anticipate={anticipate}
                   onSelect={onSelect}
-                  onOpen={onOpen}
+                  onOpen={press}
                   onAction={onAction}
                 />
               </Fragment>
@@ -192,7 +253,8 @@ const Row = memo(function Row({
   checked: boolean;
   place: string | null;
   onSelect: (email: Email) => void;
-  onOpen: (email: Email) => void;
+  /** Says as well how far from the start of the row it was pressed. */
+  onOpen: (email: Email, x: number) => void;
   onAction: (action: ActionId, email: Email) => void;
 }) {
   // The buttons are only there for the row being pointed at or read. Building
@@ -232,8 +294,9 @@ const Row = memo(function Row({
       role="option"
       aria-selected={checked}
       data-current={current}
-      onPointerEnter={() => {
-        setPointed(true);
+      onPointerEnter={(e) => {
+        // They are for a mouse. A finger only means that this one may open.
+        if (e.pointerType !== "touch") setPointed(true);
         anticipate(email);
       }}
       onPointerLeave={() => {
@@ -241,11 +304,14 @@ const Row = memo(function Row({
         anticipate();
       }}
       data-row
+      data-swipe={email.id}
       style={{ height }}
       data-testid={`row-email-${email.id}`}
-      onClick={() => onOpen(email)}
+      onClick={(e) =>
+        onOpen(email, e.clientX - e.currentTarget.getBoundingClientRect().left)
+      }
       className={cn(
-        "mail-row group relative grid grid-cols-[minmax(0,1fr)_auto] content-center items-center gap-x-4 gap-y-0.5 pl-[52px] pr-5 md:text-[14px] md:min-h-0 md:grid-cols-[min(19vw,212px)_minmax(0,1fr)_auto] md:pl-16 md:pr-6",
+        "mail-row group relative grid grid-cols-[minmax(0,1fr)_auto] content-center items-center gap-x-4 gap-y-0.5 pl-[34px] pr-5 md:text-[14px] md:min-h-0 md:grid-cols-[min(19vw,212px)_minmax(0,1fr)_auto] md:pl-16 md:pr-6",
         checked && !current && "bg-accent",
         current ? "mail-current" : !checked && "hover:bg-muted",
       )}
@@ -253,7 +319,7 @@ const Row = memo(function Row({
       {(isReturned(email) || !email.read) && !checked && (
         <span
           className={cn(
-            "absolute left-[30px] top-[20px] size-[9px] rounded-full md:left-[42px] md:top-1/2 md:-translate-y-1/2 md:group-hover:hidden md:group-focus-within:hidden",
+            "absolute left-[14px] top-[20px] size-[9px] rounded-full md:left-[42px] md:top-1/2 md:-translate-y-1/2 md:group-hover:hidden md:group-focus-within:hidden",
             isReturned(email) ? "border-2 border-foreground" : "bg-unread",
           )}
           data-testid={`status-${isReturned(email) ? "reminder" : "unread"}-${email.id}`}
@@ -276,7 +342,7 @@ const Row = memo(function Row({
             onSelect(email);
           }}
           className={cn(
-            "absolute left-[18px] top-2 size-8 md:left-[30px] place-items-center md:top-1/2 md:-translate-y-1/2",
+            "absolute left-0.5 top-2 size-8 pointer-coarse:size-11 md:left-[30px] place-items-center md:top-1/2 md:-translate-y-1/2",
             checked ? "grid" : "hidden md:group-hover:grid",
           )}
         >

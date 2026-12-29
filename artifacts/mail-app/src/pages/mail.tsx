@@ -1,6 +1,5 @@
 import {
   ExtraSnippets,
-  Connections,
   AssistantBar,
   useAssistants,
 } from "@/components/mail/connections";
@@ -11,12 +10,14 @@ import {
   usePersonal,
   type Tool,
 } from "@/components/mail/personal";
+import { SettingsWindow } from "@/components/mail/settings";
 import {
   saveDraft,
   discardDraft,
   type MailDraft,
 } from "@workspace/api-client-react";
 import { SendBar, useOutbox } from "@/components/mail/outbox";
+import { ComposeButton, SwipeHint } from "@/components/mail/thumb";
 import { useReadingAttributes } from "@/hooks/use-reading";
 import { useReadAhead } from "@/hooks/use-read-ahead";
 import { Activity, useVisits } from "@/components/mail/activity";
@@ -66,12 +67,14 @@ import {
 } from "@/lib/mail";
 import { remembered } from "@/lib/linked";
 import { canPredict } from "@/lib/read-queue";
+import { useBack } from "@/lib/back";
 import { useStable } from "@/lib/stable";
+import { byTouch } from "@/lib/touch";
 import { cn } from "@/lib/utils";
 
 type Overlay =
   | Tool
-  | "connections"
+  | "ai"
   | "palette"
   | "help"
   | "remind"
@@ -304,7 +307,7 @@ export default function MailPage({
     setContacts,
     theme,
     setTheme,
-    overlay === "connections",
+    overlay === "ai" || overlay === "settings",
   );
   const change = async (changes: Change[]) => {
     const saved = await Promise.all(
@@ -634,7 +637,8 @@ export default function MailPage({
         draft.toEmail !== blank.toEmail)
     )
       say(
-        `Draft kept while ShreeMail is open. Press ${shortcut} to pick it up.`,
+        "Draft kept while ShreeMail is open." +
+          (byTouch() ? "" : ` Press ${shortcut} to pick it up.`),
       );
   };
 
@@ -712,6 +716,7 @@ export default function MailPage({
       c: compose,
       z: undo,
       "/": openSearch,
+      ",": () => setOverlay("settings"),
       "?": () => setOverlay("help"),
       g: () => {
         setChord(true);
@@ -923,7 +928,12 @@ export default function MailPage({
     openAnywhere: useStable(openAnywhere),
     action: useStable((action: ActionId, email: Email) => act(action, [email])),
     retry: useStable(() => void list.refetch()),
+    refresh: useStable(() => list.refetch()),
   };
+  useBack("folder", view !== "inbox", () => goView("inbox"));
+  useBack("search", searchOpen, closeSearch);
+  useBack("selection", picked.length > 0, () => setSelected(NONE));
+  useBack("message", !!openEmail, closeReader);
   const zero =
     view === "inbox" &&
     !searchOpen &&
@@ -965,7 +975,7 @@ export default function MailPage({
         <div
           {...readingAttributes}
           onMouseDown={keepKeyboard}
-          className="relative flex h-[100dvh] w-full flex-col overflow-hidden"
+          className="screen relative flex w-full flex-col overflow-hidden"
         >
           {!composing && !(inline && message) && (
             <Rail
@@ -1061,7 +1071,12 @@ export default function MailPage({
                     onOpen={on.open}
                     onAction={on.action}
                     onRetry={on.retry}
+                    onRefresh={on.refresh}
                   />
+                )}
+                <ComposeButton onClick={on.compose} />
+                {emails.length > 0 && !notice && (
+                  <SwipeHint left="Done" right="Remind me" />
                 )}
               </div>
               {openEmail && (
@@ -1141,7 +1156,7 @@ export default function MailPage({
           {owner && (
             <AssistantBar
               controls={controls}
-              review={() => setOverlay("connections")}
+              review={() => setOverlay("ai")}
             />
           )}
           <SendBar
@@ -1156,6 +1171,7 @@ export default function MailPage({
             notice={notice}
             onUndo={undo}
             aboveOutbox={!!outbox.entries.length}
+            aboveBar={!!openEmail && !composing && !inline}
           />
         </div>
 
@@ -1179,7 +1195,12 @@ export default function MailPage({
         )}
         {overlay === "palette" && (
           <Palette
-            targets={composing ? [] : targets}
+            // On a phone no row stands out, so commands are for an open message.
+            targets={
+              composing || (byTouch() && !openEmail && !picked.length)
+                ? []
+                : targets
+            }
             reading={!!openEmail && !composing}
             selecting={picked.length > 0}
             inboxList={
@@ -1248,6 +1269,7 @@ export default function MailPage({
               undo();
             }}
             onTool={owner ? setOverlay : undefined}
+            onSettings={() => setOverlay("settings")}
             onHelp={() => setOverlay("help")}
             onMenu={() => setOverlay("drawer")}
             onTheme={(next) => {
@@ -1256,31 +1278,57 @@ export default function MailPage({
             }}
           />
         )}
-        {(overlay === "drawer" || overlay === "settings") && (
+        {overlay === "drawer" && (
           <Drawer
-            account={account}
             gmail={
               owner &&
               (["readonly", "modify"].includes(remembered(owner) ?? "")
                 ? "Gmail"
                 : "Add Gmail")
             }
-            settings={overlay === "settings"}
             view={view}
             summary={summary}
-            theme={theme}
-            onTheme={setTheme}
             onView={goView}
             onTool={owner ? setOverlay : undefined}
             onHelp={() => setOverlay("help")}
             onClose={() => setOverlay(null)}
           />
         )}
-        {(overlay === "ai" || overlay === "ask" || overlay === "drafts") && (
+        {(overlay === "settings" || overlay === "ai") && (
+          <SettingsWindow
+            initial={overlay === "ai" ? "ai" : "appearance"}
+            mode="trial"
+            onClose={() => setOverlay(null)}
+            ai={
+              owner
+                ? {
+                    state: personal.data,
+                    failed: personal.isError,
+                    reload: () => personal.refetch(),
+                  }
+                : undefined
+            }
+            assistants={owner ? controls : undefined}
+            account={
+              owner
+                ? {
+                    trial: {
+                      gmailLabel: ["readonly", "modify"].includes(
+                        remembered(owner) ?? "",
+                      )
+                        ? "Gmail"
+                        : "Add Gmail",
+                      controls: account,
+                    },
+                  }
+                : undefined
+            }
+          />
+        )}
+        {(overlay === "ask" || overlay === "drafts") && (
           <Tools
             key={overlay}
             tool={overlay}
-            query={personal}
             close={() => setOverlay(null)}
             open={(e) => {
               setOverlay(null);
@@ -1292,9 +1340,6 @@ export default function MailPage({
             }}
             pending={outbox.entries.map((e) => e.value.saved?.id ?? "")}
           />
-        )}
-        {overlay === "connections" && (
-          <Connections controls={controls} close={() => setOverlay(null)} />
         )}
         {overlay === "help" && <Help onClose={() => setOverlay(null)} />}
         {chord && <ChordHint view={view} />}

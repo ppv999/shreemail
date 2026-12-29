@@ -26,7 +26,7 @@ const api = `http://127.0.0.1:${process.env.API_PORT || 3001}`;
 // Gmail when lib/linked.ts remembers a link, otherwise the trial inbox.
 const pages: Record<string, string> = {
   '/': 'welcome',
-  '/demo': 'welcome',
+  '/demo': 'demo',
   '/inbox': 'mail',
   '/gmail': 'gmail',
   '/sign-in': 'sign-in',

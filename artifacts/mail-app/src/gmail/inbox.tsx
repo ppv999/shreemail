@@ -1,31 +1,53 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
-import { PenLine, RefreshCw } from "lucide-react";
-import { Mark } from "@/components/mail/bits";
+import { PenLine, RefreshCw, Settings } from "lucide-react";
+import { Mark, Notice, type NoticeState } from "@/components/mail/bits";
 import { SendBar, useOutbox } from "@/components/mail/outbox";
 import { Window } from "@/components/mail/overlays";
-import { GmailReadingMenu } from "@/components/mail/reading-settings";
+import { Personal } from "@/components/mail/personal";
+import {
+  SettingsWindow,
+  type SettingsSection,
+} from "@/components/mail/settings";
+import type { Look } from "@/components/mail/swipe";
+import { ComposeButton, SwipeHint } from "@/components/mail/thumb";
 import { useReadingAttributes } from "@/hooks/use-reading";
+import type { Ways } from "@/hooks/use-swipe";
 import { useTheme } from "@/hooks/use-theme";
+import { useBack } from "@/lib/back";
 import { letGo } from "@/lib/focus";
+import { fullTime } from "@/lib/mail";
 import { canPredict } from "@/lib/read-queue";
 import { modifier } from "@/lib/shortcut-key";
 import { useStable } from "@/lib/stable";
+import { byTouch } from "@/lib/touch";
 import { hold } from "@/lib/unsent";
 import { GmailActivity } from "./activity";
 import type { Gmail, Message } from "./client";
-import { GmailCompose, type Draft } from "./compose";
+import { GmailCompose, isDraftWritten, type Draft } from "./compose";
 import { GmailList } from "./list";
-import { answerTo } from "./people";
+import {
+  gmailMessageUrl,
+  MessageContextMenu,
+  type MessageMenuActions,
+} from "./menu";
+import { answerTo, replyAllTo } from "./people";
 import { textOf } from "./readable";
 import { GmailReader } from "./reader";
 import { useGmailAhead } from "./use-gmail-ahead";
 import { belongs, folders, useGmailList, type Folder } from "./use-gmail-list";
 
-const control = "btn-quiet";
-/** Whether something would be lost with this draft. */
-const written = ({ reply, to, subject, text }: Draft) =>
-  !!(text.trim() || (!reply && (to || subject)));
+function formatForwarded(m: Message, bodyText: string) {
+  const headerLines = [
+    "---------- Forwarded message ---------",
+    `From: ${m.from}`,
+    `Date: ${fullTime(new Date(m.date).toISOString())}`,
+    `Subject: ${m.subject || "(no subject)"}`,
+    `To: ${m.to}`,
+    ...(m.cc ? [`Cc: ${m.cc}`] : []),
+  ];
+  return `\n\n${headerLines.join("\n")}\n\n${bodyText}`;
+}
 
 export default function GmailInbox({
   api,
@@ -46,6 +68,8 @@ export default function GmailInbox({
   disconnect: () => Promise<void>;
 }) {
   const readingAttributes = useReadingAttributes();
+  useTheme();
+  const ai = useContext(Personal);
   const [, go] = useLocation();
   const write = api.access === "modify";
   const [folder, setFolder] = useState<Folder>("Inbox");
@@ -53,8 +77,23 @@ export default function GmailInbox({
   const [reading, setReading] = useState(false);
   const [draft, setDraft] = useState<Draft>();
   const [commands, setCommands] = useState(false);
+  const [settings, setSettings] = useState<SettingsSection | null>(null);
+  const [menu, setMenu] = useState<{
+    message: Message;
+    x: number;
+    y: number;
+    align?: "left" | "right";
+    trigger?: HTMLElement | null;
+  }>();
+  const [deletingDraft, setDeletingDraft] = useState<Message>();
+  const [deletingBusy, setDeletingBusy] = useState(false);
+  const [richDraft, setRichDraft] = useState<{
+    url: string;
+    subject: string;
+  }>();
   const [error, setError] = useState(""),
     [notice, setNotice] = useState("");
+  const [undoing, setUndoing] = useState<NoticeState & { run: () => void }>();
   const [online, setOnline] = useState(navigator.onLine);
   // The choice follows its message when new mail moves it down the list.
   const [chosen, choose] = useState<{ id?: string; at: number }>({ at: 0 });
@@ -65,7 +104,63 @@ export default function GmailInbox({
     reading ? chosen.id : undefined,
     active && !expired,
   );
-  const { rows } = list;
+  const outbox = useOutbox<Draft>({
+    blocked: expired || !write || !online,
+    async deliver(message) {
+      if (message.draftId) {
+        await api.sendDraft(
+          message.draftId,
+          message.to,
+          message.subject,
+          message.text,
+          message.reply,
+          message.cc,
+          message.thread,
+        );
+      } else if (message.cc || message.thread) {
+        await api.send(
+          message.to,
+          message.subject,
+          message.text,
+          message.reply,
+          message.cc,
+          message.thread,
+        );
+      } else {
+        await api.send(
+          message.to,
+          message.subject,
+          message.text,
+          message.reply,
+        );
+      }
+      setNotice("Sent through Gmail.");
+      if ((folder === "Sent" || folder === "Drafts") && !query)
+        void list.refresh();
+    },
+    restore(message) {
+      if (draft) return false;
+      edit(message);
+      return true;
+    },
+  });
+  const pending = outbox.entries.length > 0;
+  const queuedDraftIds = useMemo(
+    () =>
+      new Set(
+        outbox.entries
+          .map((item) => item.value.draftId)
+          .filter((id): id is string => !!id),
+      ),
+    [outbox.entries],
+  );
+  const rows = useMemo(
+    () =>
+      queuedDraftIds.size && folder === "Drafts"
+        ? list.rows.filter((m) => !m.draftId || !queuedDraftIds.has(m.draftId))
+        : list.rows,
+    [list.rows, queuedDraftIds, folder],
+  );
   const found = rows.findIndex((m) => m.id === chosen.id);
   const index =
     found < 0 ? Math.max(0, Math.min(chosen.at, rows.length - 1)) : found;
@@ -82,7 +177,7 @@ export default function GmailInbox({
     rows,
     index,
     reading,
-    active && online && !expired && !draft,
+    active && online && !expired && !draft && folder !== "Drafts",
   );
   /** What is written now, without drawing the page for every key. */
   const writing = useRef<Draft>(undefined);
@@ -90,21 +185,41 @@ export default function GmailInbox({
   const moved = useRef({ at: 0, hurry: false });
   // Older mail loads by itself once the person is on the way to it.
   const used = useRef(false);
+  const wantMore = useRef(false);
+  const mountedRef = useRef(true);
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const expiredRef = useRef(expired);
+  expiredRef.current = expired;
+  const apiRef = useRef(api);
+  apiRef.current = api;
+  const addressRef = useRef(address);
+  addressRef.current = address;
+  const draftOpen = useRef(0);
+  const openingDraft = useRef<{ token: number; id: string } | null>(null);
+  const draftSession = useRef(0);
+  const [session, setSession] = useState(0);
+  const invalidateDraftOpen = () => {
+    draftOpen.current++;
+    openingDraft.current = null;
+  };
 
-  const outbox = useOutbox<Draft>({
-    blocked: expired || !write || !online,
-    async deliver(message) {
-      await api.send(message.to, message.subject, message.text, message.reply);
-      setNotice("Sent through Gmail.");
-      if (folder === "Sent" && !query) list.refresh();
-    },
-    restore(message) {
-      if (draft) return false;
-      edit(message);
-      return true;
-    },
-  });
-  const pending = outbox.entries.length > 0;
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      invalidateDraftOpen();
+    };
+  }, []);
+  useEffect(() => invalidateDraftOpen, [
+    folder,
+    query,
+    reading,
+    active,
+    expired,
+    api,
+    address,
+  ]);
 
   useEffect(() => {
     const sync = () => setOnline(navigator.onLine);
@@ -121,36 +236,41 @@ export default function GmailInbox({
     const timer = window.setTimeout(() => setNotice(""), 6000);
     return () => window.clearTimeout(timer);
   }, [notice]);
+  useEffect(() => {
+    if (!undoing) return;
+    const timer = window.setTimeout(() => setUndoing(undefined), 6000);
+    return () => window.clearTimeout(timer);
+  }, [undoing]);
+  const openMessageId = reading ? current?.id : undefined;
+  useEffect(() => {
+    setMenu(undefined);
+  }, [folder, query, reading, draft, openMessageId]);
+  useEffect(() => {
+    if (!active || expired) setSettings(null);
+  }, [active, expired]);
+  const openSettings = useStable((section: SettingsSection = "appearance") => {
+    ai?.prepare?.();
+    setSettings(section);
+  });
+  const closeSettings = useStable(() => {
+    setSettings(null);
+    ai?.cancelSetup?.();
+  });
 
   const problem = (e: unknown) =>
     setError(e instanceof Error ? e.message : "Gmail request failed.");
   function show(next: Folder, search: string) {
+    invalidateDraftOpen();
+    wantMore.current = false;
     setFolder(next);
     setQuery(search);
     setError("");
+    setRichDraft(undefined);
     choose({ at: 0 });
     place.current = 0;
     direction.current = 1;
   }
-  function open(message: Message) {
-    moved.current = { at: 0, hurry: false };
-    choose({ id: message.id, at: rows.indexOf(message) });
-    setReading(true);
-  }
-  function move(delta: 1 | -1) {
-    const next = rows[index + delta];
-    if (!next) return;
-    used.current = true;
-    const now = Date.now();
-    moved.current = { at: now, hurry: now - moved.current.at < 150 };
-    direction.current = delta;
-    choose({ id: next.id, at: index + delta });
-  }
-  /** The change shows at once. If Gmail refuses, it is undone and explained. */
-  function change(message: Message, add: string[], remove: string[]) {
-    if (!write || !online) return;
-    setError("");
-    const job = api.labels(message.id, add, remove, message);
+  function advanceIfLeaves(message: Message) {
     const leaves =
       !query &&
       belongs(folder, message.labels) &&
@@ -161,47 +281,326 @@ export default function GmailInbox({
       choose({ id: next?.id, at: after ? index : index - 1 });
       if (!next) setReading(false);
     }
+  }
+  async function openDraft(message: Message) {
+    if (openingDraft.current?.id === message.id) return;
+    setError("");
+    setRichDraft(undefined);
+    if (!write) {
+      const url = gmailMessageUrl(address, message);
+      window.open(url, "_blank", "noopener,noreferrer");
+      setRichDraft({ url, subject: message.subject || "(no subject)" });
+      return;
+    }
+    if (!online) {
+      setError("Offline. Cannot open this draft right now.");
+      return;
+    }
+    const token = ++draftOpen.current;
+    const expectedApi = api;
+    const expectedAddress = address;
+    openingDraft.current = { token, id: message.id };
+    const stale = () =>
+      draftOpen.current !== token ||
+      !mountedRef.current ||
+      !activeRef.current ||
+      expiredRef.current ||
+      apiRef.current !== expectedApi ||
+      addressRef.current !== expectedAddress ||
+      !!writing.current;
+    try {
+      const draftId = message.draftId ?? (await api.findDraftId(message.id));
+      if (stale()) return;
+      if (!draftId) throw Error("This draft is no longer in Gmail.");
+      const loaded = await api.getDraft(draftId);
+      if (stale()) return;
+      if (loaded.rich) {
+        const url = gmailMessageUrl(address, message);
+        window.open(url, "_blank", "noopener,noreferrer");
+        setRichDraft({ url, subject: message.subject || "(no subject)" });
+        return;
+      }
+      const baseline = {
+        to: loaded.to,
+        cc: loaded.cc,
+        subject: loaded.subject,
+        text: loaded.text,
+      };
+      edit({
+        draftId: loaded.draftId,
+        messageId: loaded.messageId,
+        to: loaded.to,
+        cc: loaded.cc,
+        subject: loaded.subject,
+        text: loaded.text,
+        kind: loaded.inReplyTo ? "reply" : "new",
+        thread: {
+          threadId: loaded.threadId,
+          inReplyTo: loaded.inReplyTo,
+          references: loaded.references,
+        },
+        baseline,
+      });
+    } catch (e) {
+      if (!stale()) problem(e);
+    } finally {
+      if (openingDraft.current?.token === token) openingDraft.current = null;
+    }
+  }
+  function open(message: Message) {
+    if (message.labels.includes("DRAFT")) {
+      void openDraft(message);
+      return;
+    }
+    invalidateDraftOpen();
+    moved.current = { at: 0, hurry: false };
+    choose({ id: message.id, at: rows.indexOf(message) });
+    setRichDraft(undefined);
+    setReading(true);
+  }
+  function move(delta: 1 | -1) {
+    const next = rows[index + delta];
+    if (!next) {
+      if (delta > 0 && rows.length && list.more && !list.busy && !list.error) {
+        used.current = true;
+        list.older();
+      }
+      return;
+    }
+    used.current = true;
+    if (delta > 0 && index + delta >= rows.length - 4) wantMore.current = true;
+    const now = Date.now();
+    moved.current = { at: now, hurry: now - moved.current.at < 150 };
+    direction.current = delta;
+    choose({ id: next.id, at: index + delta });
+  }
+  /** The change shows at once. If Gmail refuses, it is undone and explained. */
+  function change(message: Message, add: string[], remove: string[]) {
+    if (!write || !online) return;
+    setError("");
+    const job = api.labels(message.id, add, remove, message);
+    advanceIfLeaves(message);
     list.restamp();
     job.catch(problem).finally(list.restamp);
+    return job;
   }
-  function star() {
-    if (!current) return;
-    if (current.labels.includes("STARRED")) change(current, [], ["STARRED"]);
-    else change(current, ["STARRED"], []);
+  /** What a finger does can be taken back, as it slips more easily. */
+  function touch(message: Message, add: string[], remove: string[]) {
+    used.current = true;
+    const job = change(message, add, remove);
+    if (!job) return;
+    if (add.includes("STARRED")) return setUndoing(undefined);
+    const id = Date.now();
+    setUndoing({
+      id,
+      text: add.length
+        ? "Moved to inbox"
+        : remove.includes("INBOX")
+          ? "Archived"
+          : "Star removed",
+      undo: true,
+      run() {
+        setUndoing(undefined);
+        change(api.current(message), remove, add);
+      },
+    });
+    job.catch(() => setUndoing((now) => (now?.id === id ? undefined : now)));
   }
-  function file() {
-    if (!current) return;
-    if (current.labels.includes("INBOX")) change(current, [], ["INBOX"]);
-    else change(current, ["INBOX"], []);
+  function toggleStar(target: Message | undefined = current) {
+    if (!target || target.labels.includes("DRAFT")) return;
+    if (target.labels.includes("STARRED")) change(target, [], ["STARRED"]);
+    else change(target, ["STARRED"], []);
+  }
+  function toggleUnread(target: Message | undefined = current) {
+    if (!target || !write || !online || target.labels.includes("DRAFT")) return;
+    if (target.labels.includes("UNREAD")) {
+      change(target, [], ["UNREAD"]);
+    } else {
+      change(target, ["UNREAD"], []);
+      if (reading && target.id === current?.id) setReading(false);
+    }
+  }
+  function fileMessage(target: Message | undefined = current) {
+    if (
+      !target ||
+      target.labels.includes("DRAFT") ||
+      target.labels.includes("TRASH")
+    )
+      return;
+    const how = byTouch() ? touch : change;
+    if (target.labels.includes("INBOX")) how(target, [], ["INBOX"]);
+    else how(target, ["INBOX"], []);
+  }
+  function untrashMessage(target: Message, restoreInbox = true) {
+    if (!write || !online) return;
+    setError("");
+    const job = api.untrash(target.id, target, restoreInbox);
+    advanceIfLeaves(target);
+    list.restamp();
+    job.catch(problem).finally(list.restamp);
+    return job;
+  }
+  function trashMessage(target: Message | undefined = current) {
+    if (!target || !write || !online) return;
+    if (target.labels.includes("DRAFT")) {
+      invalidateDraftOpen();
+      setDeletingDraft(target);
+      return;
+    }
+    if (target.labels.includes("TRASH")) return;
+    setError("");
+    const hadInbox = target.labels.includes("INBOX");
+    const job = api.trash(target.id, target);
+    advanceIfLeaves(target);
+    list.restamp();
+    job.catch(problem).finally(list.restamp);
+    const id = Date.now();
+    setUndoing({
+      id,
+      text: "Moved to trash",
+      undo: true,
+      run() {
+        setUndoing(undefined);
+        untrashMessage(api.current(target), hadInbox);
+      },
+    });
+    job.catch(() => setUndoing((now) => (now?.id === id ? undefined : now)));
   }
   function keep(message: Draft) {
     writing.current = message;
-    hold(writing, written(message));
+    hold(writing, isDraftWritten(message));
   }
   function edit(message: Draft) {
+    invalidateDraftOpen();
     keep(message);
+    setSession(++draftSession.current);
     setDraft(message);
     setCommands(false);
+    setMenu(undefined);
     setError("");
     setNotice("");
+    setRichDraft(undefined);
   }
   function compose(reply?: Message, text = "") {
     if (!write) return;
+    if (reply?.labels.includes("DRAFT")) return;
+    const to = reply ? answerTo(reply) : "";
+    const subject = reply
+      ? /^re:/i.test(reply.subject)
+        ? reply.subject
+        : "Re: " + reply.subject
+      : "";
     edit({
       reply,
-      to: reply ? answerTo(reply) : "",
-      subject: reply
-        ? /^re:/i.test(reply.subject)
-          ? reply.subject
-          : "Re: " + reply.subject
-        : "",
+      kind: reply ? "reply" : "new",
+      to,
+      cc: "",
+      subject,
       text,
+      baseline: reply ? { to, cc: "", subject, text: "" } : undefined,
     });
+  }
+  function composeReplyAll(target: Message | undefined = current) {
+    if (!write || !target || target.labels.includes("DRAFT")) return;
+    const { to, cc } = replyAllTo(target, address);
+    const subject = /^re:/i.test(target.subject)
+      ? target.subject
+      : "Re: " + target.subject;
+    edit({
+      reply: target,
+      kind: "replyAll",
+      to,
+      cc,
+      subject,
+      text: "",
+      baseline: { to, cc, subject, text: "" },
+    });
+  }
+  function composeForward(target: Message | undefined = current) {
+    if (!write || !target || target.labels.includes("DRAFT")) return;
+    const subject = /^fwd:/i.test(target.subject)
+      ? target.subject
+      : "Fwd: " + target.subject;
+    const cached = api.peek(target.id);
+    const files = api.attachments(target.id);
+    if (cached !== undefined) {
+      const bodyText = formatForwarded(target, textOf(cached));
+      edit({
+        kind: "forward",
+        to: "",
+        cc: "",
+        subject,
+        text: bodyText,
+        baseline: { to: "", cc: "", subject, text: bodyText },
+        attachmentsNotForwarded: files.length > 0 || target.hasAttachments,
+      });
+    } else {
+      edit({
+        kind: "forward",
+        to: "",
+        cc: "",
+        subject,
+        text: "",
+        baseline: { to: "", cc: "", subject, text: "" },
+        forwardFrom: target,
+        attachmentsNotForwarded: target.hasAttachments,
+      });
+    }
   }
   function done() {
     writing.current = undefined;
     hold(writing, false);
     setDraft(undefined);
+  }
+  async function saveDraft(message: Draft) {
+    const saved = message.draftId
+      ? await api.updateDraft(
+          message.draftId,
+          message.to,
+          message.subject,
+          message.text,
+          message.reply,
+          message.cc,
+          message.thread,
+        )
+      : await api.createDraft(
+          message.to,
+          message.subject,
+          message.text,
+          message.reply,
+          message.cc,
+          message.thread,
+        );
+    done();
+    setNotice("Draft saved.");
+    if (folder === "Drafts" && !query) void list.refresh();
+    return saved;
+  }
+  async function deleteDraftById(draftId: string, messageId?: string) {
+    invalidateDraftOpen();
+    await api.deleteDraft(draftId, messageId);
+    setNotice("Draft deleted.");
+    if (folder === "Drafts" && !query) void list.refresh();
+  }
+  async function confirmDeleteDraftFromList() {
+    if (!deletingDraft || deletingBusy) return;
+    invalidateDraftOpen();
+    setDeletingBusy(true);
+    setError("");
+    try {
+      const draftId =
+        deletingDraft.draftId ?? (await api.findDraftId(deletingDraft.id));
+      if (!draftId) throw Error("This draft is no longer in Gmail.");
+      await api.deleteDraft(draftId, deletingDraft.id);
+      setDeletingDraft(undefined);
+      setNotice("Draft deleted.");
+      if (folder === "Drafts" && !query) void list.refresh();
+    } catch (e) {
+      setDeletingDraft(undefined);
+      problem(e);
+    } finally {
+      setDeletingBusy(false);
+    }
   }
   function send(message: Draft) {
     const taken = outbox.queue(message);
@@ -214,10 +613,22 @@ export default function GmailInbox({
       );
     return taken;
   }
+  function findFrom(fromAddr: string) {
+    setReading(false);
+    show(folder, `from:${fromAddr}`);
+  }
+  const loadForward = useStable(async (message: Message) => {
+    const body = await api.read(message.id);
+    const files = api.attachments(message.id);
+    return {
+      text: formatForwarded(message, textOf(body)),
+      hasAttachments: files.length > 0 || message.hasAttachments,
+    };
+  });
 
   const key = useStable((e: KeyboardEvent) => {
     // Escape has closed a window in front. The message behind it stays open.
-    if (!active || expired || e.defaultPrevented) return;
+    if (!active || expired || e.defaultPrevented || menu) return;
     // Another window than the one with the shortcuts has the keyboard.
     if (!commands && document.querySelector('[role="dialog"]')) return;
     if (!draft && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
@@ -236,6 +647,22 @@ export default function GmailInbox({
       (e.repeat && !["j", "k", "ArrowDown", "ArrowUp"].includes(e.key))
     )
       return;
+    if (
+      !reading &&
+      current &&
+      (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10"))
+    ) {
+      e.preventDefault();
+      const rowEl = document.getElementById(`gmail-${current.id}`);
+      const rect = rowEl?.getBoundingClientRect();
+      setMenu({
+        message: current,
+        x: rect ? rect.left + Math.min(rect.width / 2, 160) : 120,
+        y: rect ? rect.bottom : 120,
+      });
+      used.current = true;
+      return;
+    }
     switch (e.key) {
       case "j":
       case "ArrowDown":
@@ -252,19 +679,38 @@ export default function GmailInbox({
         setReading(false);
         break;
       case "s":
-        star();
+        toggleStar(current);
+        break;
+      case "u":
+        toggleUnread(current);
         break;
       case "e":
-        if (current?.labels.includes("INBOX")) file();
+        if (current?.labels.includes("INBOX")) fileMessage(current);
+        break;
+      case "#":
+        if (current) trashMessage(current);
+        break;
+      case "z":
+        if (undoing) undoing.run();
+        else return;
         break;
       case "r":
-        if (current) compose(current);
+        if (current && !current.labels.includes("DRAFT")) compose(current);
+        break;
+      case "a":
+        if (current) composeReplyAll(current);
+        break;
+      case "f":
+        if (current) composeForward(current);
         break;
       case "c":
         compose();
         break;
       case "/":
         document.getElementById("gmail-search")?.focus();
+        break;
+      case ",":
+        openSettings("appearance");
         break;
       default:
         return;
@@ -281,27 +727,107 @@ export default function GmailInbox({
     if (message.labels.includes("UNREAD")) change(message, [], ["UNREAD"]);
   });
   const openMessage = useStable(open);
+  const openContext = useStable((message: Message, x: number, y: number) => {
+    setMenu({ message, x, y });
+  });
+  const openReaderMenu = useStable((button: HTMLButtonElement) => {
+    if (menu) {
+      setMenu(undefined);
+      return;
+    }
+    if (!current) return;
+    const rect = button.getBoundingClientRect();
+    setMenu({
+      message: current,
+      x: rect.right,
+      y: rect.bottom + 4,
+      align: "right",
+      trigger: button,
+    });
+  });
+  const requestDeleteDraft = useStable((message: Message) => {
+    if (!write || !online) return;
+    invalidateDraftOpen();
+    setDeletingDraft(message);
+  });
   const moveBy = useStable(move);
   const back = useStable(() => setReading(false));
   const reply = useStable(() => compose(current));
   const answer = useStable((text: string) => compose(current, text));
-  const starIt = useStable(star);
-  const fileIt = useStable(file);
+  const starIt = useStable(() => toggleStar(current));
+  const unreadIt = useStable(() => toggleUnread(current));
+  const trashIt = useStable(() => trashMessage(current));
+  const fileIt = useStable(() => fileMessage(current));
   const newMessage = useStable(() => compose());
   const changeList = useStable(show);
+  const menuActions: MessageMenuActions = useMemo(
+    () => ({
+      write,
+      online,
+      address,
+      onReply: (m) => compose(m),
+      onReplyAll: (m) => composeReplyAll(m),
+      onForward: (m) => composeForward(m),
+      onFile: (m) => fileMessage(m),
+      onTrash: (m) => trashMessage(m),
+      onUntrash: (m) => untrashMessage(m, true),
+      onToggleUnread: (m) => toggleUnread(m),
+      onToggleStar: (m) => toggleStar(m),
+      onFindFrom: (addr) => findFrom(addr),
+      onOpenDraft: (m) => void openDraft(m),
+      onDeleteDraft: (m) => requestDeleteDraft(m),
+    }),
+    [write, online, address, folder, query, reading, rows, index, current],
+  );
+  const ways = useStable((message: Message): Ways => {
+    if (!write || !online || message.labels.includes("DRAFT")) return {};
+    const has = (label: string) => message.labels.includes(label);
+    const way = (look: Look, add: string[], remove: string[]) => ({
+      look,
+      leaves:
+        !query &&
+        !belongs(
+          folder,
+          message.labels.filter((label) => !remove.includes(label)).concat(add),
+        ),
+      run: () => touch(message, add, remove),
+    });
+    return {
+      left: has("TRASH")
+        ? undefined
+        : has("INBOX")
+          ? way("archive", [], ["INBOX"])
+          : folder === "Archived" && !query
+            ? way("inbox", ["INBOX"], [])
+            : undefined,
+      right: has("STARRED")
+        ? way("unstar", [], ["STARRED"])
+        : way("star", ["STARRED"], []),
+    };
+  });
+  const showing = active && !expired;
+  useBack("folder", showing && folder !== "Inbox", () => show("Inbox", ""));
+  useBack("search", showing && !!query, () => show(folder, ""));
+  useBack("message", showing && reading, () => setReading(false));
   const nearEnd = useStable(() => {
-    if (!used.current || list.busy || list.error) return;
-    // Three before the end this is no guess any more, and there is still time.
-    if (index >= rows.length - 4 || (canPredict() && api.room())) list.older();
+    if (!used.current || !list.more || list.busy || list.error) return;
+    if (wantMore.current || (canPredict() && api.room())) {
+      wantMore.current = false;
+      list.older();
+    }
   });
   // The list asks for itself. With a message open, going on from one to the
   // next must not end where the list was read to.
   const ending = reading && index >= rows.length - 12;
   useEffect(() => {
     if (ending) nearEnd();
-  }, [ending, index, rows.length, list.busy, list.error]);
-  const scrolled = useStable(() => {
+  }, [ending, index, rows.length, list.more, list.busy, list.error]);
+  const scrolled = useStable((atEnd: boolean) => {
     used.current = true;
+    if (atEnd) {
+      wantMore.current = true;
+      nearEnd();
+    }
   });
   const leave = useStable((how: () => Promise<void>) => {
     how().catch(problem);
@@ -345,7 +871,7 @@ export default function GmailInbox({
             readOnly
             aria-label="Unsaved draft"
             className="mb-4 h-64 w-full bg-muted p-3"
-            value={`${draft.to}\n${draft.subject}\n\n${draft.text}`}
+            value={`${draft.to}${draft.cc ? `\nCc: ${draft.cc}` : ""}\n${draft.subject}\n\n${draft.text}`}
           />
         ))}
         <button
@@ -368,11 +894,41 @@ export default function GmailInbox({
     );
   }
   const trouble = error || list.error;
+  const settingsOpen = settings !== null || !!ai?.needsSetup;
+  const settingsInitial: SettingsSection = ai?.needsSetup
+    ? "ai"
+    : (settings ?? "appearance");
   return (
     <main
       {...readingAttributes}
-      className="flex h-dvh min-h-0 flex-col px-4 md:px-8"
+      className="screen relative flex min-h-0 flex-col px-4 md:px-8"
     >
+      {settingsOpen && (
+        <SettingsWindow
+          initial={settingsInitial}
+          mode="gmail"
+          onClose={closeSettings}
+          ai={
+            ai && ai.reload
+              ? {
+                  state: ai.state,
+                  failed: !!ai.failed,
+                  reload: ai.reload,
+                }
+              : undefined
+          }
+          account={{
+            address,
+            kind: write ? "Gmail" : "Read only",
+            gmail: {
+              pending,
+              online,
+              signOut: () => leave(signOut),
+              disconnect: () => leave(disconnect),
+            },
+          }}
+        />
+      )}
       {commands && (
         <Window
           title="Gmail shortcuts"
@@ -386,12 +942,19 @@ export default function GmailInbox({
               "Enter · Open",
               "Esc · Back",
               "/ · Search",
+              ", · Settings",
+              "Menu / Shift+F10 · Message menu",
               ...(write
                 ? [
                     "C · Compose",
                     "R · Reply",
+                    "A · Reply all",
+                    "F · Forward",
                     "E · Archive",
+                    "# · Move to trash",
+                    "U · Mark read or unread",
                     "S · Star",
+                    "Z · Undo",
                     `${modifier} J · Write with AI while composing`,
                     `${modifier} ; · Insert snippet while writing`,
                     `${modifier} Enter · Send`,
@@ -403,15 +966,47 @@ export default function GmailInbox({
           </div>
         </Window>
       )}
+      {deletingDraft && (
+        <Window
+          title="Delete this draft?"
+          description="Confirm deleting a Gmail draft permanently"
+          onClose={() => {
+            if (!deletingBusy) setDeletingDraft(undefined);
+          }}
+          className="max-w-sm"
+        >
+          <div className="space-y-4 p-5 text-sm">
+            <p className="text-muted-foreground">
+              {deletingDraft.subject || "(no subject)"} will be removed from
+              your Gmail drafts.
+            </p>
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <button
+                type="button"
+                className="btn"
+                disabled={deletingBusy || !online}
+                onClick={() => void confirmDeleteDraftFromList()}
+              >
+                {deletingBusy ? "Deleting…" : "Delete draft"}
+              </button>
+              <button
+                type="button"
+                autoFocus
+                className="btn-quiet"
+                disabled={deletingBusy}
+                onClick={() => setDeletingDraft(undefined)}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </Window>
+      )}
       {!draft && (
         <Top
           address={address}
           write={write}
-          online={online}
-          pending={pending}
-          leave={leave}
-          signOut={signOut}
-          disconnect={disconnect}
+          onSettings={() => openSettings("appearance")}
         />
       )}
       {!online && (
@@ -441,15 +1036,34 @@ export default function GmailInbox({
           {notice}
         </p>
       )}
+      {richDraft && !draft && (
+        <p role="status" className="py-2 text-sm text-muted-foreground">
+          {write
+            ? "This draft has formatting, attachments, or Bcc from Gmail and opens in Gmail so nothing is lost."
+            : "Read-only access cannot edit drafts."}{" "}
+          <a
+            className="text-link font-medium text-foreground"
+            href={richDraft.url}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Open in Gmail
+          </a>
+        </p>
+      )}
       {draft ? (
         <GmailCompose
+          key={session}
           draft={writing.current ?? draft}
           quote={() =>
             draft.reply ? textOf(api.peek(draft.reply.id)).slice(0, 6000) : ""
           }
+          loadForward={loadForward}
           online={online}
           onChange={keep}
           onSend={send}
+          onSaveDraft={saveDraft}
+          onDeleteDraft={deleteDraftById}
           onDiscard={done}
         />
       ) : reading && current ? (
@@ -461,11 +1075,16 @@ export default function GmailInbox({
           hurry={moved.current.hurry}
           first={!index}
           last={index === rows.length - 1}
+          menuActions={menuActions}
+          menuOpen={!!menu}
+          onMenu={openReaderMenu}
           onSeen={seen}
           onBack={back}
           onReply={reply}
           onAnswer={answer}
           onStar={starIt}
+          onUnread={unreadIt}
+          onTrash={trashIt}
           onFile={fileIt}
           onMove={moveBy}
         />
@@ -480,7 +1099,7 @@ export default function GmailInbox({
             onRefresh={list.refresh}
             onCompose={newMessage}
           />
-          <div className="-mx-4 flex min-h-0 flex-1 md:-mx-8">
+          <div className="relative -mx-4 flex min-h-0 flex-1 md:-mx-8">
             <GmailList
               key={`${folder} ${query}`}
               rows={rows}
@@ -491,10 +1110,18 @@ export default function GmailInbox({
               failed={!!list.error}
               point={point}
               onOpen={openMessage}
+              onContextMenu={openContext}
+              onDeleteDraft={write ? requestDeleteDraft : undefined}
               onOlder={list.older}
               onNearEnd={nearEnd}
               onScroll={scrolled}
+              ways={ways}
+              onRefresh={list.refresh}
             />
+            {write && <ComposeButton onClick={newMessage} />}
+            {write && rows.length > 0 && !undoing && folder !== "Drafts" && (
+              <SwipeHint left="Archive" right="Star" />
+            )}
             {folder === "Inbox" && !query && (
               <GmailActivity
                 api={api}
@@ -506,7 +1133,26 @@ export default function GmailInbox({
           </div>
         </>
       )}
+      {!draft && menu && (
+        <MessageContextMenu
+          message={api.current(menu.message)}
+          x={menu.x}
+          y={menu.y}
+          align={menu.align}
+          trigger={menu.trigger}
+          actions={menuActions}
+          onClose={() => setMenu(undefined)}
+        />
+      )}
       <SendBar outbox={outbox} editing={!!draft} label={label} />
+      {undoing && !draft && (
+        <Notice
+          notice={undoing}
+          onUndo={undoing.run}
+          aboveOutbox={pending}
+          aboveBar={reading}
+        />
+      )}
     </main>
   );
 }
@@ -514,31 +1160,20 @@ export default function GmailInbox({
 const Top = memo(function Top({
   address,
   write,
-  online,
-  pending,
-  leave,
-  signOut,
-  disconnect,
+  onSettings,
 }: {
   address: string;
   write: boolean;
-  online: boolean;
-  /** A message is waiting to be sent, so the way out is closed. */
-  pending: boolean;
-  leave: (how: () => Promise<void>) => void;
-  signOut: () => Promise<void>;
-  disconnect: () => Promise<void>;
+  onSettings: () => void;
 }) {
-  const [theme, setTheme] = useTheme();
   const kind = write ? "Gmail" : "Read only";
-  const button = `${control} shrink-0 max-md:px-2`;
   return (
     <header className="ink -mx-4 flex items-center gap-1 px-4 py-2 dark:border-b md:-mx-8 md:gap-2 md:px-8">
       <Link
         href="/inbox"
         title="Trial inbox"
         aria-label="Trial inbox"
-        className="mr-1 shrink-0"
+        className="mr-1 inline-flex shrink-0 items-center justify-center pointer-coarse:size-11"
       >
         <Mark className="size-8" />
       </Link>
@@ -546,22 +1181,14 @@ const Top = memo(function Top({
         {address || kind}
         {address && <span className="max-md:hidden"> · {kind}</span>}
       </span>
-      <GmailReadingMenu theme={theme} setTheme={setTheme} />
       <button
-        disabled={pending}
-        className={button}
-        onClick={() => leave(signOut)}
+        type="button"
+        className="icon-button"
+        aria-label="Settings"
+        title="Settings (,)"
+        onClick={onSettings}
       >
-        Sign out
-      </button>
-      <button
-        disabled={pending || !online}
-        className={button}
-        onClick={() => {
-          if (confirm("Revoke Google access for ShreeMail?")) leave(disconnect);
-        }}
-      >
-        Disconnect
+        <Settings size={18} strokeWidth={1.6} />
       </button>
     </header>
   );
@@ -581,18 +1208,22 @@ const Bar = memo(function Bar({
   write: boolean;
   blocked: boolean;
   show: (folder: Folder, query: string) => void;
-  onRefresh: () => void;
+  onRefresh: () => Promise<void>;
   onCompose: () => void;
 }) {
   const [input, setInput] = useState(query);
+  // Keep search box in sync with programmatic searches and Back.
+  useEffect(() => {
+    setInput(query);
+  }, [query]);
   return (
     <div
-      className="flex h-14 shrink-0 items-center gap-3 border-b"
+      className="flex h-14 shrink-0 items-center gap-2 border-b sm:gap-3"
       onClick={letGo}
     >
       <select
         aria-label="Folder"
-        className="display h-10 bg-background text-[22px]"
+        className="display h-10 shrink-0 bg-background text-[17px] pointer-coarse:h-11 sm:text-[22px]"
         value={folder}
         onChange={(e) => {
           setInput("");
@@ -629,20 +1260,20 @@ const Bar = memo(function Bar({
             e.currentTarget.blur();
           }}
           placeholder="Search all Gmail"
-          className="min-w-0 flex-1 rounded-[2px] bg-muted px-3 py-2"
+          className="min-w-0 flex-1 rounded-[2px] bg-muted px-3 py-2 pointer-coarse:min-h-11"
         />
       </form>
       <button
         className="icon-button"
         disabled={blocked}
         aria-label="Refresh"
-        onClick={onRefresh}
+        onClick={() => void onRefresh()}
       >
         <RefreshCw size={17} />
       </button>
       {write && (
         <button
-          className="icon-button"
+          className="icon-button max-md:hidden"
           aria-label="Compose"
           onClick={onCompose}
         >

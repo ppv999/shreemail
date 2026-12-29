@@ -414,6 +414,8 @@
   ::selection { background: hsl(var(--foreground)); color: hsl(var(--background)); }
   button { cursor: default; }
   :focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+  /* An iPhone zooms into smaller fields and stays there. */
+  @media (pointer: coarse) { input, textarea, select { font-size: 16px; } }
 }
 
 @layer components {
@@ -445,6 +447,10 @@
   .btn-quiet:disabled { opacity: 0.45; }
   .text-link { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: hsl(var(--input)); }
   .text-link:hover { text-decoration-thickness: 2px; text-decoration-color: currentColor; }
+  .mail-link { color: var(--mail-link); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; text-decoration-color: currentColor; }
+  .mail-link:hover { text-decoration-thickness: 2px; }
+  /* Tall enough for a finger, without moving the lines apart. */
+  @media (pointer: coarse) { button.text-link { position: relative; } button.text-link::after { content: ''; position: absolute; inset: -9px -4px; } }
 
   .window { box-shadow: 0 0 0 1px hsl(var(--foreground) / 0.9), 0 24px 70px -12px hsl(0 0% 0% / 0.35); }
   .dark .window { box-shadow: 0 0 0 1px hsl(60 2% 34%), 0 24px 70px -12px hsl(0 0% 0% / 0.8); }
@@ -454,6 +460,12 @@
 
   .rise-in { animation: rise-in 120ms cubic-bezier(0.2, 0.9, 0.3, 1); }
   .slide-in { animation: slide-in 120ms cubic-bezier(0.2, 0.9, 0.3, 1); }
+  @media (max-width: 767px) { .sheet { animation: sheet-in 200ms cubic-bezier(0.2, 0.9, 0.3, 1); } }
+
+  /* lib/touch.ts says how much a phone's keyboard leaves of the screen. */
+  .screen { height: var(--seen, 100dvh); padding-bottom: var(--foot, env(safe-area-inset-bottom)); }
+  .sheet { padding-bottom: var(--foot, env(safe-area-inset-bottom)); }
+  .afloat { bottom: calc(20px + var(--foot, env(safe-area-inset-bottom))); }
 
   /* Painted with a picture that lies exactly over the photograph: the letters
      are light on the night and dark where they cross the dog. */
@@ -481,6 +493,8 @@
 @keyframes late { from { opacity: 0; } }
 @keyframes rise-in { from { opacity: 0; transform: translateY(8px); } }
 @keyframes slide-in { from { opacity: 0; transform: translateX(-16px); } }
+@keyframes sheet-in { from { transform: translateY(100%); } }
+@keyframes nod { to { transform: translateY(2px) rotate(12deg); } }
 @keyframes unroll { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0); } }
 @keyframes lag { to { translate: 0 var(--lag); opacity: var(--dim, 1); } }
 /* Keeps the letters' picture over the photograph while both move. */
@@ -500,6 +514,7 @@
   --unread: 17 75% 36%;
   --ring: 17 75% 36%;
   --cursor: #fbe9de;
+  --mail-link: #1557b0;
 }
 .dark {
   --background: 205 8% 12%;
@@ -511,6 +526,7 @@
   --unread: 21 98% 73%;
   --ring: 21 98% 73%;
   --cursor: #42332c;
+  --mail-link: #7ebaff;
 }
 .night, .dark .night { --background: 0 0% 9.02%; --foreground: 44 18% 94%; --muted-foreground: 40 4% 70%; --border: 0 0% 22%; }
 [data-spacing] .ink { --background: 202 9% 16%; --muted-foreground: 190 6% 78%; --secondary: 200 7% 24%; }
@@ -570,3 +586,55 @@
   font:500 17.5px/25px 'Google Sans', Archivo, sans-serif;
 }
 .google:hover { background:#eee; }
+
+/* A finger instead of a mouse. Rows move with it, see hooks/use-swipe.ts, and
+   keys are not mentioned until one is pressed, see lib/touch.ts. */
+body { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
+.swipes { display: none; }
+:root[data-keys] .by-touch { display: none; }
+@media not all and (pointer: coarse) { .by-touch { display: none; } }
+@media (any-pointer: coarse) {
+  .swipes { display: block; position: absolute; inset: 0 0 auto; height: 0; }
+  [data-swipe] { touch-action: pan-y pinch-zoom; }
+}
+.swipe {
+  position: absolute; inset-inline: 0; display: flex; align-items: center; gap: 10px;
+  padding-inline: 22px; overflow: hidden; font-size: 15px; font-weight: 650;
+  background: hsl(var(--muted)); color: hsl(var(--muted-foreground));
+  transition: background-color 90ms linear, color 90ms linear;
+}
+.swipe[hidden] { display: none; }
+.swipe[data-side=left] { flex-direction: row-reverse; }
+.swipe[data-armed] { background: hsl(158 40% 29%); color: hsl(50 18% 97%); }
+.swipe:is([data-look=later], [data-look=star], [data-look=unstar])[data-armed] { background: #ffab7a; color: #242322; }
+.swipe svg { transition: transform 140ms cubic-bezier(0.2, 0.9, 0.3, 1); }
+.swipe[data-armed] svg { transform: scale(1.2); }
+.ghost { position: absolute; inset-inline: 0; z-index: 2; pointer-events: none; }
+.pull {
+  position: absolute; z-index: 3; top: -52px; left: calc(50% - 22px); width: 44px; height: 44px;
+  display: grid; place-items: center; border-radius: 50%; opacity: 0;
+  background: hsl(var(--popover)); color: hsl(var(--muted-foreground));
+  box-shadow: 0 0 0 1px hsl(var(--border)), 0 6px 18px hsl(0 0% 0% / 0.16);
+}
+.pull:is([data-armed], [data-busy]) { color: hsl(var(--unread)); }
+.pull[data-busy] svg { animation: nod 420ms ease-in-out infinite alternate; }
+@media (pointer: coarse) {
+  body { -webkit-tap-highlight-color: transparent; }
+  [data-swipe] { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  .mail-row:active { background-color: hsl(var(--muted)); }
+  .icon-button { width: 44px; height: 44px; }
+  .btn, .btn-line, .btn-quiet { min-height: 44px; }
+  [data-reader-ai] { min-height: 44px; }
+  [cmdk-item] { height: 50px; font-size: 16px; }
+  .tip { display: none; }
+  /* The ring says where the keyboard is. Fields keep theirs. */
+  :root:not([data-keys]) :focus-visible:not(input, textarea, select) { outline: none; }
+  :root:not([data-keys]) :is(.keycap, .by-key) { display: none; }
+  :root:not([data-keys]) .mail-row.mail-current { background-color: transparent; box-shadow: none; }
+  :root:not([data-keys]) .mail-row.mail-current[aria-selected='true'] { background-color: hsl(var(--accent)); }
+  :root:not([data-keys]) .mail-row.mail-current:active { background-color: hsl(var(--muted)); }
+  :root:not([data-keys]) [cmdk-item][data-selected='true'] { --muted-foreground: inherit; background: none; color: inherit; }
+  :root [cmdk-item][cmdk-item]:active { background: hsl(var(--secondary)); }
+}
+:is([data-swiping], .ghost), :is([data-swiping], .ghost).mail-row.mail-row.mail-row { background-color: hsl(var(--background)); }
+[data-swiping] { position: relative; z-index: 1; }

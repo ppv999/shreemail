@@ -10,10 +10,9 @@ import {
   type PersonalSnippet,
   type AssistantState,
 } from "@workspace/api-client-react";
-import { Window } from "./overlays";
 import { useReading, setReading } from "@/hooks/use-reading";
 import type { Theme } from "@/hooks/use-theme";
-import { X, Copy } from "lucide-react";
+import { Copy } from "lucide-react";
 
 export const ExtraSnippets = createContext<PersonalSnippet[]>([]);
 export const permissions: Record<string, string> = {
@@ -132,7 +131,8 @@ export function useAssistants(
   }
   return { state, error, busy, change, query };
 }
-type Controls = ReturnType<typeof useAssistants>;
+export type AssistantsControls = ReturnType<typeof useAssistants>;
+type Controls = AssistantsControls;
 function Countdown({ item }: { item: AssistantRequest }) {
   const [now, set] = useState(Date.now);
   useEffect(() => {
@@ -246,18 +246,23 @@ function Setup({ state }: { state: AssistantState }) {
           Copy MCP URL
         </button>
       </div>
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center gap-4">
         {["Claude", "ChatGPT"].map((c) => (
           <button
+            type="button"
             key={c}
             aria-pressed={client === c}
-            className="border-b-2 border-transparent py-2 aria-pressed:border-foreground aria-pressed:font-semibold"
+            className="border-b-2 border-transparent py-2 aria-pressed:border-foreground aria-pressed:font-semibold pointer-coarse:min-h-11"
             onClick={() => select(c)}
           >
             {c}
           </button>
         ))}
-        <button className="ml-auto text-link" onClick={test}>
+        <button
+          type="button"
+          className="ml-auto text-link inline-flex items-center pointer-coarse:min-h-11"
+          onClick={test}
+        >
           Test locally
         </button>
       </div>
@@ -302,123 +307,111 @@ function Setup({ state }: { state: AssistantState }) {
     </>
   );
 }
-export function Connections({
-  controls,
-  close,
-}: {
-  controls: Controls;
-  close: () => void;
-}) {
+export function ConnectionsContent({ controls }: { controls: Controls }) {
   const { state, query, error, busy, change } = controls;
   return (
-    <Window
-      title="Connected assistants"
-      description="Access, requests and recent activity for this trial inbox"
-      onClose={close}
-      className="relative max-w-[610px]"
-    >
-      <button
-        aria-label="Close"
-        onClick={close}
-        className="icon-button absolute right-3 top-2"
-      >
-        <X size={17} />
-      </button>
-      <div className="pane-scroll space-y-4 p-5 text-sm leading-relaxed">
-        {error && <p role="alert">{error}</p>}
-        {query.isError ? (
-          <button className="text-link" onClick={() => query.refetch()}>
-            Couldn’t load connections · Retry
-          </button>
-        ) : !state ? (
-          "Loading…"
-        ) : (
-          <>
-            {state.requests.map((item) => (
-              <section key={item.id} className="space-y-2 border p-3">
-                <strong>
-                  {item.name} ·{" "}
-                  {item.action === "send"
-                    ? "Save to Sent (no delivery)"
-                    : item.action === "discard"
-                      ? "Permanently discard draft"
-                      : "Move to Trash"}
-                </strong>
-                <p className="break-all" dir="ltr">
-                  {item.address} · {item.subject || "(No subject)"}
-                </p>
-                <pre className="max-h-52 overflow-auto whitespace-pre-wrap break-words bg-secondary p-3 font-sans">
-                  {item.body}
-                </pre>
-                <div className="flex gap-3">
-                  {item.status === "waiting" ? (
-                    <span>
-                      Saving in <Countdown item={item} />
-                    </span>
-                  ) : (
-                    <button
-                      disabled={busy}
-                      className="btn"
-                      onClick={() => change("approve", item.id)}
-                    >
-                      {item.action === "send"
-                        ? "Approve · 10s to undo"
-                        : item.action === "discard"
-                          ? "Discard draft"
-                          : "Move to Trash"}
-                    </button>
-                  )}
+    <div className="mt-6 space-y-4 border-t pt-6 text-sm leading-relaxed">
+      <h2 className="text-xl font-semibold">Connected assistants</h2>
+      {error && <p role="alert">{error}</p>}
+      {query.isError ? (
+        <button
+          type="button"
+          className="text-link inline-flex items-center pointer-coarse:min-h-11"
+          onClick={() => query.refetch()}
+        >
+          Couldn’t load connections · Retry
+        </button>
+      ) : !state ? (
+        <p className="text-muted-foreground">Loading…</p>
+      ) : (
+        <>
+          {state.requests.map((item) => (
+            <section key={item.id} className="space-y-2 border p-3">
+              <strong>
+                {item.name} ·{" "}
+                {item.action === "send"
+                  ? "Save to Sent (no delivery)"
+                  : item.action === "discard"
+                    ? "Permanently discard draft"
+                    : "Move to Trash"}
+              </strong>
+              <p className="break-all" dir="ltr">
+                {item.address} · {item.subject || "(No subject)"}
+              </p>
+              <pre className="max-h-52 overflow-auto whitespace-pre-wrap break-words bg-secondary p-3 font-sans">
+                {item.body}
+              </pre>
+              <div className="flex flex-wrap gap-3">
+                {item.status === "waiting" ? (
+                  <span>
+                    Saving in <Countdown item={item} />
+                  </span>
+                ) : (
                   <button
-                    className="btn-line"
+                    type="button"
                     disabled={busy}
-                    onClick={() => change("cancel", item.id)}
+                    className="btn"
+                    onClick={() => change("approve", item.id)}
                   >
-                    {item.status === "waiting" ? "Undo" : "Decline"}
+                    {item.action === "send"
+                      ? "Approve · 10s to undo"
+                      : item.action === "discard"
+                        ? "Discard draft"
+                        : "Move to Trash"}
                   </button>
-                </div>
-              </section>
-            ))}
-            <Setup state={state} />
-            <h3 className="label border-t pt-4">
-              Connections · {state.grants.length}
-            </h3>
-            {!state.grants.length && <p>No active connections.</p>}
-            {state.grants.map((g) => (
-              <section key={g.id}>
+                )}
                 <button
-                  className="text-link float-right"
+                  type="button"
+                  className="btn-line"
                   disabled={busy}
-                  onClick={() => change("revoke", g.id)}
+                  onClick={() => change("cancel", item.id)}
                 >
-                  Revoke
+                  {item.status === "waiting" ? "Undo" : "Decline"}
                 </button>
-                <strong>{g.name}</strong> · expires{" "}
-                {new Date(g.expires).toLocaleString()}
-                <p className="text-muted-foreground">
-                  {g.scopes.map((s) => permissions[s]).join(" · ")}
-                </p>
-              </section>
-            ))}
-            <p>
-              Revoking cancels pending requests and stops future access. It
-              cannot erase information already shared. Disconnect in the
-              assistant too. Assistants cannot reach your Gmail.
-            </p>
-            <h3 className="label border-t pt-4">Recent actions</h3>
-            {!state.events.length && <p>No activity yet.</p>}
-            {state.events.map((e, i) => (
-              <div key={i} className="flex flex-wrap justify-between gap-1">
-                <span>
-                  {e.name} · {e.action.replaceAll("_", " ")} · {e.result}
-                </span>
-                <time className="text-xs text-muted-foreground">
-                  {new Date(e.at).toLocaleString()}
-                </time>
               </div>
-            ))}
-          </>
-        )}
-      </div>
-    </Window>
+            </section>
+          ))}
+          <Setup state={state} />
+          <h3 className="label border-t pt-4">
+            Connections · {state.grants.length}
+          </h3>
+          {!state.grants.length && <p>No active connections.</p>}
+          {state.grants.map((g) => (
+            <section key={g.id}>
+              <button
+                type="button"
+                className="text-link float-right inline-flex items-center pointer-coarse:min-h-11"
+                disabled={busy}
+                onClick={() => change("revoke", g.id)}
+              >
+                Revoke
+              </button>
+              <strong>{g.name}</strong> · expires{" "}
+              {new Date(g.expires).toLocaleString()}
+              <p className="text-muted-foreground">
+                {g.scopes.map((s) => permissions[s]).join(" · ")}
+              </p>
+            </section>
+          ))}
+          <p>
+            Revoking cancels pending requests and stops future access. It cannot
+            erase information already shared. Disconnect in the assistant too.
+            Assistants cannot reach your Gmail.
+          </p>
+          <h3 className="label border-t pt-4">Recent actions</h3>
+          {!state.events.length && <p>No activity yet.</p>}
+          {state.events.map((e, i) => (
+            <div key={i} className="flex flex-wrap justify-between gap-1">
+              <span>
+                {e.name} · {e.action.replaceAll("_", " ")} · {e.result}
+              </span>
+              <time className="text-xs text-muted-foreground">
+                {new Date(e.at).toLocaleString()}
+              </time>
+            </div>
+          ))}
+        </>
+      )}
+    </div>
   );
 }

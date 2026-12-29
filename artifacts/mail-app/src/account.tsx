@@ -29,13 +29,22 @@ export function AccountControls({ owner }: { owner: string }) {
     window.location.replace(import.meta.env.BASE_URL + "inbox");
   }
   return (
-    <section className="mx-5 mt-4 border-t py-4 text-sm">
-      <h3 className="label">Your account</h3>
-      <p className="my-2 h-5 truncate text-muted-foreground">{data?.email}</p>
-      <Link className="text-link inline-flex py-2" href="/account">
-        Manage account
-      </Link>
-      <div className="flex items-center justify-between">
+    <section className="space-y-4 text-sm">
+      <div>
+        <h3 className="label">Your account</h3>
+        <p className="mt-1.5 min-h-5 truncate text-muted-foreground">
+          {data?.email}
+        </p>
+        <div className="mt-1 flex flex-wrap gap-x-5 gap-y-1">
+          <Link
+            className="text-link inline-flex items-center py-2 pointer-coarse:min-h-11"
+            href="/account"
+          >
+            Manage account
+          </Link>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
         <button
           type="button"
           disabled={busy || held}

@@ -31,7 +31,10 @@ export default function AccountPage() {
   return (
     <main className="pane-scroll h-dvh px-5 py-5 md:px-10 md:py-9">
       <div className="mx-auto max-w-[640px]">
-        <Link href="/" className="text-link inline-flex py-1 text-sm">
+        <Link
+          href="/"
+          className="text-link inline-flex min-h-11 items-center text-sm"
+        >
           ← Back to inbox
         </Link>
         <h1 className="display mt-8 text-[32px] md:text-[44px]">
