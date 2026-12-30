@@ -14,6 +14,7 @@ import {
   InvalidRequestError,
   InvalidTokenError,
 } from "@modelcontextprotocol/sdk/server/auth/errors.js";
+import { agentsOn } from "../lib/gmail-agent";
 import { MailError } from "../lib/mail-error";
 import { origin } from "../lib/origin";
 
@@ -25,8 +26,14 @@ const scopes = [
   "mail.preferences",
   "mail.ai",
   "trays",
+  "gmail.read",
+  "gmail.drafts",
+  "gmail.send",
   "offline_access",
 ];
+/** Those of real Gmail only where Google's client for assistants is set up. */
+const offered = () =>
+  agentsOn() ? scopes : scopes.filter((s) => !s.startsWith("gmail."));
 export const resource = origin ? origin + "/api/mcp" : "";
 export const metadata =
   origin + "/.well-known/oauth-protected-resource/api/mcp";
@@ -123,7 +130,8 @@ export async function consent(owner: string, raw: unknown, req: Request) {
     if (
       !selected.includes("mail.read") ||
       selected.some((s) => !r.scopes.includes(s)) ||
-      (selected.includes("mail.send") && !selected.includes("mail.drafts"))
+      (selected.includes("mail.send") && !selected.includes("mail.drafts")) ||
+      (selected.includes("gmail.send") && !selected.includes("gmail.drafts"))
     )
       throw new MailError(400, "Invalid permissions.");
     const code = opaque();
@@ -198,9 +206,9 @@ const provider: OAuthServerProvider = {
     const requested = p.scopes?.filter(Boolean) ?? [];
     if (requested.some((s) => !scopes.includes(s)))
       throw new InvalidScopeError("Unknown mailbox scope");
-    const allowed = requested.length
-      ? [...new Set(["mail.read", ...requested])]
-      : scopes;
+    const allowed = offered().filter(
+      (s) => !requested.length || s === "mail.read" || requested.includes(s),
+    );
     const id = randomUUID();
     await pool.query(
       `insert into mcp_codes(id,client,callback,state,challenge,resource,scopes,expires) values($1,$2,$3,$4,$5,$6,$7,now()+interval '10 minutes')`,
@@ -264,15 +272,21 @@ const provider: OAuthServerProvider = {
     const allowed = requested?.length ? requested : row.scopes;
     if (
       !allowed.includes("mail.read") ||
-      (allowed.includes("mail.send") && !allowed.includes("mail.drafts"))
+      (allowed.includes("mail.send") && !allowed.includes("mail.drafts")) ||
+      (allowed.includes("gmail.send") && !allowed.includes("gmail.drafts"))
     )
       throw new InvalidScopeError("Read scope required");
     const { response, digests } = issue(allowed);
     const saved = await pool.query(
-      `update mcp_grants set access=$2,refresh=$3,until=least(expires,now()+interval '15 minutes'),expires=case when $3::text is null then least(expires,now()+interval '15 minutes') else expires end,scopes=$4 where refresh=$1 and expires>now()`,
+      `update mcp_grants set access=$2,refresh=$3,until=least(expires,now()+interval '15 minutes'),expires=case when $3::text is null then least(expires,now()+interval '15 minutes') else expires end,scopes=$4 where refresh=$1 and expires>now() returning id`,
       [hash(token), ...digests, allowed],
     );
     if (!saved.rowCount) throw new InvalidGrantError("Already refreshed");
+    if (!allowed.includes("gmail.send"))
+      await pool.query(
+        `update gmail_requests set status='cancelled',sealed='' where grant_id=$1 and status in ('review','asking')`,
+        [saved.rows[0].id],
+      );
     return response;
   },
   async verifyAccessToken(token) {
@@ -317,7 +331,7 @@ oauth.get([discovery, discovery + "/api/mcp"], (_, res) =>
     resource,
     resource_name: "ShreeMail",
     authorization_servers: [origin],
-    scopes_supported: scopes,
+    scopes_supported: offered(),
     bearer_methods_supported: ["header"],
   }),
 );
@@ -331,7 +345,7 @@ oauth.get("/.well-known/oauth-authorization-server", (_, res) =>
     authorization_response_iss_parameter_supported: true,
     token_endpoint_auth_methods_supported: methods,
     revocation_endpoint_auth_methods_supported: methods,
-    scopes_supported: scopes,
+    scopes_supported: offered(),
     grant_types_supported: ["authorization_code", "refresh_token"],
     response_types_supported: ["code"],
     code_challenge_methods_supported: ["S256"],

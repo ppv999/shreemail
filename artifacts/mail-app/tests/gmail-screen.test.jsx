@@ -3,10 +3,12 @@ import { createRoot } from "react-dom/client";
 import { Provider as TooltipProvider } from "@radix-ui/react-tooltip";
 import {
   assistMail,
+  changeConnection,
   changeGmail,
   configureAI,
   getAISettings,
   getGmail,
+  useGetConnections,
 } from "@workspace/api-client-react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { setReading } from "@/hooks/use-reading";
@@ -17,6 +19,7 @@ import GmailPage from "@/pages/gmail";
 // Loads with the first draft opened. Here beforehand, so no test waits for it.
 import "@/gmail/saved-draft";
 import "@/gmail/command-menu";
+import "@/gmail/assistants";
 import { fakeGmail } from "./fake-gmail.mjs";
 
 // The real page, inbox and Gmail client together. Only the two servers they
@@ -24,11 +27,15 @@ import { fakeGmail } from "./fake-gmail.mjs";
 vi.mock("@/lib/session", () => ({
   leave: vi.fn(async () => {}),
   isHere: vi.fn(() => true),
+  usePerson: () => "user_1",
 }));
 vi.mock("@workspace/api-client-react", async (original) => ({
   ...(await original()),
   getGmail: vi.fn(),
+  // Nobody has connected an assistant, unless a test says so.
+  useGetConnections: vi.fn(() => ({ refetch: async () => {} })),
   changeGmail: vi.fn(),
+  changeConnection: vi.fn(),
   getAISettings: vi.fn(),
   configureAI: vi.fn(),
   assistMail: vi.fn(),
@@ -2121,6 +2128,7 @@ test("unified Settings: single gear button, comma shortcut, tablist navigation, 
     "settings-tab-appearance",
     "settings-tab-trays",
     "settings-tab-ai",
+    "settings-tab-assistants",
     "settings-tab-writing",
     "settings-tab-account",
   ]);
@@ -2162,6 +2170,8 @@ test("unified Settings: single gear button, comma shortcut, tablist navigation, 
   // Navigate to Writing and Account with arrows.
   $("#settings-tab-ai").focus();
   key("ArrowDown", { on: $("#settings-tab-ai") });
+  expect(document.activeElement).toBe($("#settings-tab-assistants"));
+  key("ArrowDown", { on: $("#settings-tab-assistants") });
   expect(document.activeElement).toBe($("#settings-tab-writing"));
   expect($('[role="tabpanel"]').textContent).toContain(
     "Leaving a message you are writing",
@@ -4112,4 +4122,90 @@ test("names are asked for a few times per list, and not after it is left", async
   const asked = () =>
     lists().filter((r) => r.url.searchParams.get("q")?.startsWith("from:"));
   expect(asked()).toHaveLength(24);
+});
+
+test("mail an assistant asks to send is shown whole, and goes only after the person's yes", async () => {
+  const mail = {
+    id: "r1",
+    name: "Claude",
+    from: "me@example.invalid",
+    status: "review",
+    to: ["dana@example.invalid"],
+    cc: ["sam@example.invalid"],
+    bcc: [],
+    subject: "Lunch",
+    body: "At one?",
+    files: ["plan.pdf"],
+  };
+  const state = {
+    url: "",
+    grants: [],
+    events: [],
+    requests: [],
+    gmail: {
+      available: true,
+      inboxes: [{ id: "box", address: "me@example.invalid", open: true }],
+      requests: [mail],
+    },
+  };
+  useGetConnections.mockImplementation(() => ({
+    data: state,
+    refetch: async () => {},
+  }));
+  changeConnection.mockImplementation(async ({ choice }) => {
+    if (choice === "send")
+      state.gmail.requests = [
+        {
+          ...mail,
+          status: "asking",
+          question: {
+            message: "**ShreeMail** wants to send  \n<b>Lunch</b>",
+            title: "Send this email?",
+            choices: [
+              { id: "ALLOW_ONCE", label: "Allow once" },
+              { id: "DENY_ONCE", label: "Deny" },
+            ],
+          },
+        },
+      ];
+    else state.gmail.requests = [];
+    return state;
+  });
+  await open({ count: 2 });
+  await tick();
+  const room = () =>
+    document.documentElement.style.getPropertyValue("--asks");
+  expect(room()).toBe("44px");
+  // The keys still belong to the mail.
+  key("j");
+  await tick();
+  expect(chosen()).toBe("m1");
+  await click(button("Claude asks to send a mail · Review"));
+  await tick();
+  expect(room()).toBe("");
+  const window = () => $('[role="dialog"]');
+  for (const words of ["dana@", "sam@", "Lunch", "At one?", "plan.pdf"])
+    expect(window().textContent).toContain(words);
+  await click(button("Send"));
+  await tick();
+  expect(changeConnection).toHaveBeenLastCalledWith({
+    action: "send",
+    id: "r1",
+    choice: "send",
+  });
+  expect(window().textContent).toContain("Google asks");
+  expect(window().querySelector("strong").textContent).toBe("ShreeMail");
+  expect(window().textContent).toContain("<b>Lunch</b>");
+  await click(button("Allow once"));
+  await tick();
+  expect(changeConnection).toHaveBeenLastCalledWith({
+    action: "send",
+    id: "r1",
+    choice: "ALLOW_ONCE",
+  });
+  expect(window().textContent).not.toContain("dana@");
+  expect(button("Close inbox").getAttribute("aria-label")).toBe(
+    "Close me@example.invalid for assistants",
+  );
+  useGetConnections.mockImplementation(() => ({ refetch: async () => {} }));
 });

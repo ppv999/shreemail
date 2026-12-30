@@ -13,9 +13,17 @@ import {
   logEvent,
 } from "./oauth";
 import { pending, decide } from "./actions";
+import { decideGmail, gmailPending } from "./gmail";
 import { profile, patch } from "./profile";
 import { tools } from "./tools";
 import { reserve } from "../lib/quota";
+import {
+  agentBoxes,
+  agentsOn,
+  closeAgent,
+  startAgent,
+} from "../lib/gmail-agent";
+import { hold } from "../routes/sign-in";
 import { MailError } from "../lib/mail-error";
 import { origin } from "../lib/origin";
 
@@ -78,7 +86,7 @@ remote.all("/api/mcp", async (req, res) => {
   await transport.handleRequest(req, res, req.body);
 });
 async function state(owner: string) {
-  const [grants, events, requests, settings] = await Promise.all([
+  const [grants, events, requests, settings, inboxes, mail] = await Promise.all([
     pool.query(
       `select id,name,scopes,expires from mcp_grants where owner=$1 and resource=$2 and expires>now() order by expires desc`,
       [owner, resource],
@@ -89,6 +97,8 @@ async function state(owner: string) {
     ),
     pending(owner),
     profile(owner),
+    agentBoxes(owner),
+    gmailPending(owner),
   ]);
   return {
     url: resource,
@@ -97,6 +107,7 @@ async function state(owner: string) {
     events: events.rows,
     requests,
     profile: settings,
+    gmail: { available: agentsOn(), inboxes, requests: mail },
   };
 }
 export const assistants: IRouter = Router();
@@ -145,14 +156,40 @@ assistants.post(
         return;
       }
       const action = z
-        .enum(["revoke", "approve", "cancel", "profile"])
+        .enum([
+          "revoke",
+          "approve",
+          "cancel",
+          "profile",
+          "open",
+          "close",
+          "send",
+        ])
         .parse(req.body.action);
-      if (action === "approve" && (!origin || req.get("origin") !== origin))
+      if (
+        ["approve", "send"].includes(action) &&
+        (!origin || req.get("origin") !== origin)
+      )
         throw new MailError(
           403,
           "Open the canonical HTTPS address before approving.",
         );
-      if (action === "profile")
+      if (action === "open" || action === "close") {
+        const mailbox = z.string().max(20).parse(req.body.mailbox);
+        if (action === "open") {
+          const { url, held } = await startAgent(owner, mailbox);
+          hold(res, held);
+          res.json({ ...(await state(owner)), link: url });
+          return;
+        }
+        await closeAgent(owner, mailbox);
+      } else if (action === "send")
+        await decideGmail(
+          owner,
+          z.uuid().parse(req.body.id),
+          z.string().max(100).parse(req.body.choice),
+        );
+      else if (action === "profile")
         await patch(owner, {
           version: req.body.version,
           vip: req.body.vip,

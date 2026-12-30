@@ -64,7 +64,8 @@ export default function Connect({ id }: { id: string }) {
                   checked={chosen.includes(s)}
                   disabled={
                     s === "mail.read" ||
-                    (s === "mail.send" && !chosen.includes("mail.drafts"))
+                    (s === "mail.send" && !chosen.includes("mail.drafts")) ||
+                    (s === "gmail.send" && !chosen.includes("gmail.drafts"))
                   }
                   onChange={(e) =>
                     choose(
@@ -73,7 +74,8 @@ export default function Connect({ id }: { id: string }) {
                         : chosen.filter(
                             (k) =>
                               k !== s &&
-                              !(s === "mail.drafts" && k === "mail.send"),
+                              !(s === "mail.drafts" && k === "mail.send") &&
+                              !(s === "gmail.drafts" && k === "gmail.send"),
                           ),
                     )
                   }
@@ -83,9 +85,10 @@ export default function Connect({ id }: { id: string }) {
             ))}
             <p>
               Sending, trashing and discarding require a second approval here.
-              The mail here is your trial inbox: its sends only save to Sent.
-              Your Gmail messages and account controls stay private. Revoke in
-              Settings → AI.
+              “Trial” is your trial inbox: its sends only save to Sent. An
+              assistant reaches your Gmail only if you tick it here and open the
+              inbox in Gmail’s Settings → Assistants. Account controls stay
+              private. Revoke there or in Settings → AI.
             </p>
             <div className="flex flex-wrap gap-3">
               <button

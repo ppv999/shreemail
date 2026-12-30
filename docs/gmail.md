@@ -1,6 +1,6 @@
 # Signing in and Gmail
 
-People sign in with Google, and the same trip links their Gmail. There is no password and no other sign-up. This page explains how that works and how to set it up. The trial inbox and assistants never use linked mail. AI does when the person asks for it: see [AI](ai.md).
+People sign in with Google, and the same trip links their Gmail. There is no password and no other sign-up. This page explains how that works and how to set it up. The trial inbox never uses linked mail. AI does when the person asks for it: see [AI](ai.md). Assistants do in inboxes opened for them: see [Assistants](assistants.md#real-gmail).
 
 ## What is kept where
 
@@ -11,6 +11,8 @@ People sign in with Google, and the same trip links their Gmail. There is no pas
 | Database, `visits` | When each visit began, when it was last active, and the seconds spent |
 | Database, `gmail_accounts` and `gmail_more` | One row for each linked mailbox, the first one and the others: address, access level, and Google's long-lived key sealed with `MAIL_VAULT_KEY` |
 | Database, `mail_trays` | The Custom Trays of each linked mailbox: names, rules, order. No mail |
+| Database, `gmail_agents` | One row for each mailbox opened for assistants: Google's long-lived key for that, sealed |
+| Database, `gmail_requests` | Mail an assistant asks to send, sealed, until the person decides or a day has passed |
 | Server memory | The current hour-long key, so several tabs share it |
 | Browser memory | The hour-long key, the messages already read and AI's answers. Gone when the tab closes |
 | Browser storage, `shreemail.gmail` | The person's ID and `readonly`, `modify` or `none`, so the app opens on the right screen |
@@ -20,7 +22,7 @@ People sign in with Google, and the same trip links their Gmail. There is no pas
 | Browser storage, `shreemail.trays-synced:<address>` | The trays as this browser and the server last agreed on them |
 | Cookies | `__Host-session` (HttpOnly) proves who is signed in. `__Host-person` only tells the page whose screen to draw. `__Host-google` (HttpOnly) holds the trip to Google, sealed, for ten minutes. Browsers let no other site set a cookie with this prefix. It is left out only where `MCP_PUBLIC_ORIGIN` is an `http://localhost` address, as on your own computer |
 
-Mail travels between the browser and Google only. The one exception is what somebody uses AI for: the message, or the draft and the message it answers. That passes through this server without being stored or logged.
+Mail travels between the browser and Google only. There are two exceptions. What somebody uses AI for: the message, or the draft and the message it answers. And what assistants read and write in an inbox opened for them. Both pass through this server without being logged, and only mail waiting to be sent is stored, sealed.
 
 ## Signing in
 
@@ -59,6 +61,7 @@ The page counts time only while somebody uses it, and stops after two minutes wi
 3. Create a client of type **Web application** with `https://<address>/api/gmail/oauth/callback` as redirect URI. Add one for each address the app answers on, and `http://localhost:<port>/api/gmail/oauth/callback` for your own computer.
 4. Set `GMAIL_OAUTH_CLIENT_ID`, `GMAIL_OAUTH_CLIENT_SECRET`, `MAIL_VAULT_KEY` and `MCP_PUBLIC_ORIGIN` (`https://<address>`) on the server. Nobody can sign in while one is missing.
 5. Set `ADMIN_EMAILS` to the addresses that may open `/admin`, separated by commas.
+6. Only for assistants in Gmail: enable the **Gmail MCP API** too, and create a second client of the same type and redirect URI with **Use this client for an AI-powered agent** ticked. Its details are `GMAIL_MCP_OAUTH_CLIENT_ID` and `GMAIL_MCP_OAUTH_CLIENT_SECRET`. Without them assistants reach Custom Trays and the trial inbox only.
 
 Until Google has verified the app, people see "Google hasn't verified this app" and at most 100 people can ever link. That number cannot be reset.
 
@@ -114,4 +117,4 @@ Anybody can send any HTML. A browser's own parser needs minutes for 20 KB of the
 
 ## Checks
 
-`pnpm --filter @workspace/mail-app run test:navigation` runs the screens and the whole app, and `pnpm --filter @workspace/mail-app run test:unit` checks the client, the tray rule parser, the request sent before the code and the app kept in the browser. The first two talk to `tests/fake-gmail.mjs`, a small mailbox that answers like Gmail. In `artifacts/api-server`, with a development database, `node tests/sign-in.mjs` checks signing in, sessions, the admin page and removal, and `node tests/gmail.mjs` checks linking. Google is played by `tests/google.mjs`.
+`pnpm --filter @workspace/mail-app run test:navigation` runs the screens and the whole app, and `pnpm --filter @workspace/mail-app run test:unit` checks the client, the tray rule parser, the request sent before the code and the app kept in the browser. The first two talk to `tests/fake-gmail.mjs`, a small mailbox that answers like Gmail. In `artifacts/api-server`, with a development database, `node tests/sign-in.mjs` checks signing in, sessions, the admin page and removal, `node tests/gmail.mjs` checks linking and `node tests/gmail-mcp.mjs` checks assistants in Gmail. Google is played by `tests/google.mjs`.

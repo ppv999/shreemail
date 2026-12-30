@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { AssistantEvent } from './assistantEvent';
+import type { AssistantGmail } from './assistantGmail';
 import type { AssistantGrant } from './assistantGrant';
 import type { AssistantRequest } from './assistantRequest';
 import type { MailProfile } from './mailProfile';
@@ -17,4 +18,7 @@ export interface AssistantState {
   events: AssistantEvent[];
   requests: AssistantRequest[];
   profile: MailProfile;
+  gmail: AssistantGmail;
+  /** Google's page to go on to */
+  link?: string;
 }

@@ -10,6 +10,8 @@ import type { ReaderOptions } from './readerOptions';
 export interface AssistantChange {
   action: string;
   id?: string;
+  mailbox?: string;
+  choice?: string;
   version?: number;
   vip?: string[];
   reading?: ReaderOptions;

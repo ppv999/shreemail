@@ -491,7 +491,7 @@ components:
         access: { type: string, enum: [readonly, modify] }
     AssistantState:
       type: object
-      required: [url, preview, grants, events, requests, profile]
+      required: [url, preview, grants, events, requests, profile, gmail]
       properties:
         url: { type: string }
         preview: { type: boolean }
@@ -499,6 +499,50 @@ components:
         events: { type: array, items: { $ref: "#/components/schemas/AssistantEvent" } }
         requests: { type: array, items: { $ref: "#/components/schemas/AssistantRequest" } }
         profile: { $ref: "#/components/schemas/MailProfile" }
+        gmail: { $ref: "#/components/schemas/AssistantGmail" }
+        link: { type: string, description: Google's page to go on to }
+    AssistantGmail:
+      type: object
+      required: [available, inboxes, requests]
+      properties:
+        available: { type: boolean }
+        inboxes: { type: array, items: { $ref: "#/components/schemas/AssistantInbox" } }
+        requests: { type: array, items: { $ref: "#/components/schemas/GmailRequest" } }
+    AssistantInbox:
+      type: object
+      required: [id, address, open]
+      properties:
+        id: { type: string }
+        address: { type: string }
+        open: { type: boolean, description: Whether assistants may use it }
+    GmailRequest:
+      type: object
+      required: [id, name, from, status, to, cc, bcc, subject, body, files]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        from: { type: string }
+        status: { type: string }
+        to: { type: array, items: { type: string } }
+        cc: { type: array, items: { type: string } }
+        bcc: { type: array, items: { type: string } }
+        subject: { type: string }
+        body: { type: string }
+        files: { type: array, items: { type: string } }
+        question: { $ref: "#/components/schemas/GmailQuestion" }
+    GmailQuestion:
+      type: object
+      required: [message, title, choices]
+      properties:
+        message: { type: string }
+        title: { type: string }
+        choices: { type: array, items: { $ref: "#/components/schemas/GmailChoice" } }
+    GmailChoice:
+      type: object
+      required: [id, label]
+      properties:
+        id: { type: string }
+        label: { type: string }
     AssistantGrant:
       type: object
       required: [id, name, scopes, expires]
@@ -557,6 +601,8 @@ components:
       properties:
         action: { type: string }
         id: { type: string }
+        mailbox: { type: string }
+        choice: { type: string }
         version: { type: integer }
         vip: { type: array, items: { type: string } }
         reading: { $ref: "#/components/schemas/ReaderOptions" }

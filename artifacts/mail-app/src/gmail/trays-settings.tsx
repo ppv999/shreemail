@@ -151,9 +151,10 @@ export function TraysSettings({
   return (
     <div className="space-y-5 text-sm">
       <p className="text-muted-foreground">
-        Trays stay in this browser for this Gmail account and are never sent to
-        ShreeMail’s server. Each email shows in one place: the first tray it
-        fits, or Inbox when it fits none.
+        Trays belong to this Gmail account and are the same in all your
+        browsers. ShreeMail’s server keeps their names and rules, no mail. Each
+        email shows in one place: the first tray it fits, or Inbox when it fits
+        none.
       </p>
 
       <div className="flex items-center justify-between gap-4 border-y py-3">
@@ -262,7 +263,9 @@ export function TraysSettings({
                         role="switch"
                         aria-checked={tray.displayed}
                         aria-label={`Display ${tray.name}`}
-                        aria-describedby={switchDisabled ? limitNoteId : undefined}
+                        aria-describedby={
+                          switchDisabled ? limitNoteId : undefined
+                        }
                         disabled={switchDisabled}
                         title={
                           switchDisabled
@@ -483,10 +486,7 @@ export function TraysSettings({
               </p>
             )}
             <div className="flex items-center gap-2">
-              <button
-                type="submit"
-                className="btn !min-h-9 px-3 text-xs"
-              >
+              <button type="submit" className="btn !min-h-9 px-3 text-xs">
                 Add VIP tray
               </button>
               <button
@@ -541,10 +541,7 @@ export function TraysSettings({
               </p>
             )}
             <div className="flex items-center gap-2">
-              <button
-                type="submit"
-                className="btn !min-h-9 px-3 text-xs"
-              >
+              <button type="submit" className="btn !min-h-9 px-3 text-xs">
                 Add Team tray
               </button>
               <button

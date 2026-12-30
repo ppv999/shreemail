@@ -2,6 +2,7 @@ import { Router, type IRouter, type Request, type Response } from "express";
 import { rateLimit } from "express-rate-limit";
 import { clearCookie, readCookie, setCookie } from "../lib/cookies";
 import { allows, link, linksOf, nameOf, most } from "../lib/gmail";
+import { linkAgent } from "../lib/gmail-agent";
 import {
   callback,
   depart,
@@ -81,11 +82,16 @@ arrival.get(callback, async (req, res) => {
   const trip = returned(readCookie(req, "google"), state);
   const linking = trip ? trip.owner : readCookie(req, "person");
   let page = linking ? "/gmail" : "/sign-in";
+  // Those who open an inbox for assistants come back to that window.
+  const problem = (reason: string) =>
+    trip?.agent && page === "/gmail"
+      ? res.redirect(303, `/gmail?settings=assistants&trouble=${reason}`)
+      : stop(res, page, reason, trip?.to);
   // Anybody can open this address. Only a real return ends the trip.
   if (!trip) return stop(res, page, "expired");
   clearCookie(res, "google");
   if (typeof code !== "string" || code.length > 1024)
-    return stop(res, page, "cancelled", trip.to);
+    return problem("cancelled");
   const { ask, owner, mailbox, to = "/gmail" } = trip;
   try {
     const { grant, person } = await exchange(trip, code);
@@ -94,6 +100,10 @@ arrival.get(callback, async (req, res) => {
       // Signed out meanwhile: only the sign-in page can say so.
       if (!now) page = "/sign-in";
       if (now !== owner) throw new Halt("expired");
+      if (trip.agent) {
+        const shown = await linkAgent(owner, grant, mailbox);
+        return res.redirect(303, `/gmail?mailbox=${shown}&settings=assistants`);
+      }
       const shown = await link(owner, ask, grant, mailbox);
       return res.redirect(
         303,
@@ -132,6 +142,6 @@ arrival.get(callback, async (req, res) => {
       const { name, cause } = error as Error & { cause?: { code?: string } };
       logger.error({ kind: name, code: cause?.code }, "Sign-in failed");
     }
-    stop(res, page, error instanceof Halt ? error.reason : "silent", trip.to);
+    problem(error instanceof Halt ? error.reason : "silent");
   }
 });

@@ -9,6 +9,9 @@ const real = global.fetch;
 const api = "https://www.googleapis.com/auth/";
 export const gmailScope = (access) => api + "gmail." + access;
 
+/** The app's two clients: its own, and the one for AI agents. */
+const clients = { id: "secret", "agent-id": "agent-secret" };
+
 /** Google's answers, as its documentation describes them. */
 export function fakeGoogle() {
   // Codes waiting to be used, long-lived keys that work, the hour-long keys
@@ -25,6 +28,8 @@ export function fakeGoogle() {
     renewals: 0,
     /** Google cannot be reached. */
     down: false,
+    /** Google's Gmail MCP server: gets the account, the client and the call. */
+    mcp: () => new Response(null, { status: 404 }),
     /** Changes what a sign-in says about the person. */
     claims: (claims) => claims,
     /** Gmail's answer when asked whose mailbox it is. */
@@ -42,6 +47,7 @@ export function fakeGoogle() {
       const code = randomUUID();
       codes.set(code, {
         account,
+        client: asked.client_id,
         scope: scopes.join(" "),
         nonce: asked.nonce,
         challenge: asked.code_challenge,
@@ -56,7 +62,7 @@ export function fakeGoogle() {
   };
   function hour(entry) {
     const access_token = "hour-" + randomUUID();
-    hours.set(access_token, entry.account);
+    hours.set(access_token, entry);
     return { access_token, expires_in: 3599, scope: entry.scope };
   }
   const refuse = (error, status = 400) => Response.json({ error }, { status });
@@ -68,8 +74,17 @@ export function fakeGoogle() {
     if (url.hostname === "gmail.googleapis.com") {
       assert.equal(url.pathname, "/gmail/v1/users/me/profile");
       return google.profile(
-        hours.get(init.headers.Authorization.replace("Bearer ", "")),
+        hours.get(init.headers.Authorization.replace("Bearer ", "")).account,
       );
+    }
+    if (url.hostname === "gmailmcp.googleapis.com") {
+      const entry = hours.get(
+        init.headers.Authorization.replace("Bearer ", ""),
+      );
+      // Google turns away keys of a client that is not one for AI agents.
+      if (entry?.client !== "agent-id")
+        return new Response(null, { status: 403 });
+      return google.mcp(entry.account, JSON.parse(init.body), init.headers);
     }
     assert.equal(url.hostname, "oauth2.googleapis.com");
     const form = Object.fromEntries(new URLSearchParams(init.body));
@@ -84,13 +99,15 @@ export function fakeGoogle() {
       return Response.json({});
     }
     assert.equal(url.pathname, "/token");
-    if (form.client_id !== "id" || form.client_secret !== "secret")
+    if (clients[form.client_id] !== form.client_secret)
       return refuse("invalid_client", 401);
     if (form.grant_type === "refresh_token") {
       google.renewals++;
       await new Promise((done) => setTimeout(done, 200));
       const entry = keys.get(form.refresh_token);
-      return entry ? Response.json(hour(entry)) : refuse("invalid_grant");
+      return entry?.client === form.client_id
+        ? Response.json(hour(entry))
+        : refuse("invalid_grant");
     }
     google.exchanges++;
     assert.equal(form.redirect_uri, site + back);
@@ -99,11 +116,12 @@ export function fakeGoogle() {
     const proof = createHash("sha256")
       .update(form.code_verifier)
       .digest("base64url");
-    if (!entry || entry.challenge !== proof) return refuse("invalid_grant");
+    if (!entry || entry.challenge !== proof || entry.client !== form.client_id)
+      return refuse("invalid_grant");
     const { account, nonce } = entry;
     const claims = google.claims({
       iss: "https://accounts.google.com",
-      aud: "id",
+      aud: form.client_id,
       exp: Math.floor(Date.now() / 1000) + 3600,
       nonce,
       email_verified: true,

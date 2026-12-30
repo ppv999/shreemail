@@ -26,6 +26,7 @@ import { Shell } from "@/components/shell";
 import { dropInbox, keepInbox, keptInbox } from "@/lib/kept";
 import { forget, remember, remembered } from "@/lib/linked";
 import { knowMailboxes, knownMailboxes, takeMailbox } from "@/lib/mailboxes";
+import { useLoaded } from "@/hooks/use-loaded";
 import { useTheme } from "@/hooks/use-theme";
 import { part } from "@/lib/part";
 import { takeProblem } from "@/lib/problem";
@@ -37,6 +38,7 @@ import { useHeld } from "@/lib/unsent";
 
 const loadLinking = () => import("@/gmail/linking");
 const Setup = part(() => loadLinking().then((all) => ({ default: all.Setup })));
+const loadAssistants = () => import("@/gmail/assistants");
 const opening = <Shell label="Opening Gmail…" />;
 
 const signOut = () => leave();
@@ -104,6 +106,7 @@ export default function GmailPage({
     [list, slots],
   );
   const several = shown.length > 1;
+  const assistants = useLoaded(loadAssistants, settled);
 
   /**
    * The server has an order of its own. The person's is kept here, and another
@@ -322,6 +325,7 @@ export default function GmailPage({
           onLink={link}
         />
       ))}
+      {assistants && <assistants.AssistantAsks active={active} />}
       {active && adding && Add && (
         <Add
           notice={notice}

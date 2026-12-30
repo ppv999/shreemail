@@ -23,9 +23,12 @@ export const permissions: Record<string, string> = {
   "mail.preferences": "Change VIPs, reading settings and add snippets",
   "mail.ai": "Use your paid AI provider for mail tasks",
   trays: "See and change your Gmail Custom Trays, no mail",
+  "gmail.read": "Search and read the mail in your Gmail",
+  "gmail.drafts": "Write and change drafts in your Gmail",
+  "gmail.send": "Ask you to send a draft from your Gmail",
   offline_access: "Stay connected for up to 30 days",
 };
-const showError = (e: unknown) =>
+export const showError = (e: unknown) =>
   (e as { data?: { error?: string } }).data?.error ??
   "Unable to update. Please refresh and retry.";
 export function useAssistants(
@@ -138,7 +141,10 @@ export function useAssistants(
   return { state, error, busy, change, query };
 }
 export type AssistantsControls = ReturnType<typeof useAssistants>;
-type Controls = AssistantsControls;
+type Controls = Pick<
+  AssistantsControls,
+  "state" | "error" | "busy" | "change" | "query"
+>;
 function Countdown({ item }: { item: AssistantRequest }) {
   const [now, set] = useState(Date.now);
   useEffect(() => {
@@ -305,8 +311,8 @@ function Setup({ state }: { state: AssistantState }) {
       <p>
         Sign in to ShreeMail in a separate tab and approve only the permissions
         you need. Try “Create a tray for mail from my bank.” Trays are those of
-        your Gmail. The mail tools work on the trial inbox only. No AI key is
-        needed.
+        your Gmail. Which Gmail inboxes an assistant may use is set in Gmail:
+        Settings → Assistants. No AI key is needed.
       </p>
       <p role="status" className="font-medium">
         {note}
@@ -403,8 +409,8 @@ export function ConnectionsContent({ controls }: { controls: Controls }) {
           <p>
             Revoking cancels pending requests and stops future access. It cannot
             erase information already shared. Disconnect in the assistant too.
-            Assistants cannot reach your Gmail messages, only its Custom Trays
-            if you allow that.
+            Assistants reach mail in your Gmail only if you allow it for the
+            connection and open the inbox for them.
           </p>
           <h3 className="label border-t pt-4">Recent actions</h3>
           {!state.events.length && <p>No activity yet.</p>}

@@ -40,6 +40,7 @@ Your mail travels between **your browser and Google**. The server keeps your acc
 |---|---|---|
 | Reading, searching, downloading attachments, sending | No | No |
 | What you use AI for | Yes, on its way to the provider you chose | No |
+| What an assistant you connect reads and writes, in inboxes you open for it | Yes, on its way between Google and the assistant | Only a mail waiting for your **Send**, encrypted |
 | Your Gmail links and AI key | Yes | Yes, encrypted |
 
 Pictures in mail are not loaded, because they tell the sender that you opened it. [The privacy policy](https://shreemail.onrender.com/notices) says everything in full.
@@ -71,8 +72,8 @@ On a Mac, use <kbd>⌘</kbd> instead of <kbd>Ctrl</kbd>, and <kbd>Option</kbd> o
 
 ## Two inboxes
 
-- **Your Gmail**, as shown above.
-- **A trial inbox** with sample mail. It also has reminders, an Important and Other split, and [connected assistants](docs/assistants.md) such as Claude and ChatGPT over MCP. Nothing in it touches your Gmail, and nothing sent from it is delivered.
+- **Your Gmail**, as shown above. [Assistants](docs/assistants.md#real-gmail) such as Claude and ChatGPT can search it and write drafts if you open it for them. Only you can send.
+- **A trial inbox** with sample mail. It also has reminders, an Important and Other split, and works with assistants over MCP. Nothing in it touches your Gmail, and nothing sent from it is delivered.
 
 ## Not there yet
 
@@ -130,6 +131,7 @@ Open <http://localhost:3000/demo>. No account, no database, no keys. The server 
 | `DATABASE_URL` | PostgreSQL connection |
 | `MAIL_VAULT_KEY` | 64 hexadecimal characters that seal Gmail links and AI keys. Keep it: with another one, everybody has to connect again |
 | `GMAIL_OAUTH_CLIENT_ID`, `GMAIL_OAUTH_CLIENT_SECRET` | The Google client |
+| `GMAIL_MCP_OAUTH_CLIENT_ID`, `GMAIL_MCP_OAUTH_CLIENT_SECRET` | Optional. A second Google client, for [assistants in Gmail](docs/assistants.md#real-gmail) |
 | `ADMIN_EMAILS` | Who may open `/admin`, which lists the people who use your copy |
 | `GOOGLE_SITE_VERIFICATION` | Optional. The file name Google Search Console gives you |
 

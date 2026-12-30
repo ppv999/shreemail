@@ -17,6 +17,7 @@ import { useHeld } from "@/lib/unsent";
 import { cn } from "@/lib/utils";
 import type { TrayEditorHandle } from "@/gmail/tray-editor";
 import { TraysSettings } from "@/gmail/trays-settings";
+import { useLoaded } from "@/hooks/use-loaded";
 import { ConnectionsContent, type AssistantsControls } from "./connections";
 import { Window } from "./overlays";
 import { AISettingsContent, aiStateSummary } from "./personal";
@@ -26,8 +27,23 @@ export type SettingsSection =
   | "appearance"
   | "trays"
   | "ai"
+  | "assistants"
   | "writing"
   | "account";
+
+const loadAssistants = () => import("@/gmail/assistants");
+function Assistants() {
+  const [failed, fail] = useState(false);
+  const code = useLoaded(loadAssistants, true, () => fail(true));
+  if (code) return <code.AssistantsSettings />;
+  return (
+    <p role="status">
+      {failed
+        ? "That did not open. Check your connection or reload, then try again."
+        : "Loading…"}
+    </p>
+  );
+}
 
 export interface SettingsWindowProps {
   initial?: SettingsSection;
@@ -119,6 +135,11 @@ export function SettingsWindow({
       : []),
     ...(mode === "gmail"
       ? [
+          {
+            id: "assistants" as const,
+            label: "Assistants",
+            state: "Claude, ChatGPT",
+          },
           {
             id: "writing" as const,
             label: "Writing",
@@ -282,6 +303,7 @@ export function SettingsWindow({
           {assistants && <ConnectionsContent controls={assistants} />}
         </>
       )}
+      {currentSection.id === "assistants" && <Assistants />}
       {currentSection.id === "writing" && mode === "gmail" && (
         <WritingSettings />
       )}

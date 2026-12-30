@@ -25,6 +25,17 @@ export const gmailMore = pgTable(
   { owner: person().notNull(), ...columns() },
   (t) => [primaryKey({ columns: [t.owner, t.address] })],
 );
+// A mailbox its owner has opened for connected assistants. They reach Gmail
+// through Google's MCP server, with a key of their own, sealed.
+export const gmailAgents = pgTable(
+  "gmail_agents",
+  {
+    owner: person().notNull(),
+    address: text("address").notNull(),
+    token: text("token").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.owner, t.address] })],
+);
 // Names and rules of the Custom Trays of each linked Gmail account, so that they
 // are the same in every browser and an assistant can change them. No mail.
 export const mailTrays = pgTable(

@@ -259,6 +259,12 @@ export async function settle() {
 // seconds is for requests approved before a restart.
 let counting = true;
 export function startQueue() {
+  // Nobody waits any more for what Google said before this start.
+  void pool
+    .query(
+      "update gmail_requests set status='unknown',sealed='' where status='sending'",
+    )
+    .catch(() => console.warn("Mail under way could not be settled"));
   let busy = false,
     skipped = 0;
   setInterval(async () => {
@@ -279,7 +285,7 @@ export function startQueue() {
     () =>
       void pool
         .query(
-          `delete from mcp_codes where expires<now();delete from mcp_grants where expires<now();delete from mcp_events where at<now()-interval '30 days';delete from mcp_requests where status!='waiting' and deadline<now()-interval '1 day';delete from mcp_clients where created<now()-interval '90 days' and not exists(select 1 from mcp_grants where client=mcp_clients.id);delete from sessions where expires<now();delete from trial_usage where interval_start<now()-interval '2 days'`,
+          `delete from mcp_codes where expires<now();delete from mcp_grants where expires<now();delete from mcp_events where at<now()-interval '30 days';delete from gmail_requests where deadline<now()-interval '1 day';update gmail_requests set sealed='' where deadline<now() and status!='sending' and sealed!='';delete from mcp_requests where status!='waiting' and deadline<now()-interval '1 day';delete from mcp_clients where created<now()-interval '90 days' and not exists(select 1 from mcp_grants where client=mcp_clients.id);delete from sessions where expires<now();delete from trial_usage where interval_start<now()-interval '2 days'`,
         )
         .catch(() => {}),
     3600000,

@@ -253,13 +253,44 @@ export const GetConnectionsResponse = zod.object({
   "name": zod.string(),
   "text": zod.string()
 }))
-})
+}),
+  "gmail": zod.object({
+  "available": zod.boolean(),
+  "inboxes": zod.array(zod.object({
+  "id": zod.string(),
+  "address": zod.string(),
+  "open": zod.boolean().describe('Whether assistants may use it')
+})),
+  "requests": zod.array(zod.object({
+  "id": zod.string(),
+  "name": zod.string(),
+  "from": zod.string(),
+  "status": zod.string(),
+  "to": zod.array(zod.string()),
+  "cc": zod.array(zod.string()),
+  "bcc": zod.array(zod.string()),
+  "subject": zod.string(),
+  "body": zod.string(),
+  "files": zod.array(zod.string()),
+  "question": zod.object({
+  "message": zod.string(),
+  "title": zod.string(),
+  "choices": zod.array(zod.object({
+  "id": zod.string(),
+  "label": zod.string()
+}))
+}).optional()
+}))
+}),
+  "link": zod.string().optional().describe('Google\'s page to go on to')
 })
 
 
 export const ChangeConnectionBody = zod.object({
   "action": zod.string(),
   "id": zod.string().optional(),
+  "mailbox": zod.string().optional(),
+  "choice": zod.string().optional(),
   "version": zod.int().optional(),
   "vip": zod.array(zod.string()).optional(),
   "reading": zod.object({
@@ -312,7 +343,36 @@ export const ChangeConnectionResponse = zod.object({
   "name": zod.string(),
   "text": zod.string()
 }))
-})
+}),
+  "gmail": zod.object({
+  "available": zod.boolean(),
+  "inboxes": zod.array(zod.object({
+  "id": zod.string(),
+  "address": zod.string(),
+  "open": zod.boolean().describe('Whether assistants may use it')
+})),
+  "requests": zod.array(zod.object({
+  "id": zod.string(),
+  "name": zod.string(),
+  "from": zod.string(),
+  "status": zod.string(),
+  "to": zod.array(zod.string()),
+  "cc": zod.array(zod.string()),
+  "bcc": zod.array(zod.string()),
+  "subject": zod.string(),
+  "body": zod.string(),
+  "files": zod.array(zod.string()),
+  "question": zod.object({
+  "message": zod.string(),
+  "title": zod.string(),
+  "choices": zod.array(zod.object({
+  "id": zod.string(),
+  "label": zod.string()
+}))
+}).optional()
+}))
+}),
+  "link": zod.string().optional().describe('Google\'s page to go on to')
 })
 
 

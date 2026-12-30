@@ -16,6 +16,9 @@ export type Trip = {
   owner?: string;
   /** The mailbox this trip links again, by its name here. */
   mailbox?: string;
+  /** Opens `mailbox` for connected assistants, with the client Google wants for
+   * those. */
+  agent?: boolean;
   /** A page of the app to go on to. */
   to?: string;
 };
@@ -37,7 +40,14 @@ export type Grant = {
 export class Halt extends Error {
   constructor(
     public reason:
-      "expired" | "cancelled" | "refused" | "empty" | "full" | "off" | "silent",
+      | "expired"
+      | "cancelled"
+      | "refused"
+      | "empty"
+      | "full"
+      | "other"
+      | "off"
+      | "silent",
   ) {
     super(reason);
   }
@@ -50,15 +60,28 @@ export const scope = (access: Access) =>
   `https://www.googleapis.com/auth/gmail.${access}`;
 const random = () => randomBytes(32).toString("base64url");
 
-export function setup() {
-  const client_id = process.env.GMAIL_OAUTH_CLIENT_ID?.trim();
-  const client_secret = process.env.GMAIL_OAUTH_CLIENT_SECRET?.trim();
+/**
+ * The app's client at Google. Google keeps AI agents apart: what assistants do
+ * runs over a client of its own, and is off where there is none.
+ */
+export function setup(agent = false) {
+  const [id, secret] = agent
+    ? [
+        process.env.GMAIL_MCP_OAUTH_CLIENT_ID,
+        process.env.GMAIL_MCP_OAUTH_CLIENT_SECRET,
+      ]
+    : [
+        process.env.GMAIL_OAUTH_CLIENT_ID,
+        process.env.GMAIL_OAUTH_CLIENT_SECRET,
+      ];
+  const client_id = id?.trim();
+  const client_secret = secret?.trim();
   return client_id && client_secret && origin && vault()
     ? { client_id, client_secret }
     : undefined;
 }
-export function app() {
-  const found = setup();
+export function app(agent = false) {
+  const found = setup(agent);
   if (!found) throw new MailError(503, "Google is not set up here yet.");
   return found;
 }
@@ -87,7 +110,7 @@ export async function google(
  * sealed, so only that browser can finish the trip.
  */
 export function depart(trip: Trip, extra: Record<string, string>) {
-  const { client_id } = app();
+  const { client_id } = app(trip.agent);
   const state = random(),
     verifier = random(),
     nonce = random();
@@ -133,7 +156,7 @@ export function returned(held: string, state: unknown) {
 
 /** Turns the code into keys, and says whose they are. */
 export async function exchange(trip: Sealed, code: string) {
-  const keys = app();
+  const keys = app(trip.agent);
   const grant = await google("token", {
     ...keys,
     grant_type: "authorization_code",
@@ -142,7 +165,9 @@ export async function exchange(trip: Sealed, code: string) {
     redirect_uri: origin + callback,
   });
   if (grant.error === "invalid_client") {
-    console.error("Google refused GMAIL_OAUTH_CLIENT_ID and its secret.");
+    console.error(
+      `Google refused ${trip.agent ? "GMAIL_MCP" : "GMAIL"}_OAUTH_CLIENT_ID and its secret.`,
+    );
     throw new Halt("off");
   }
   const person = identify(grant.id_token, trip.nonce, keys.client_id);
