@@ -8,25 +8,33 @@ import {
 } from "@workspace/api-client-react";
 import { ConnectionsContent, showError } from "@/components/mail/connections";
 import { Window } from "@/components/mail/overlays";
+import { ErrorBoundary } from "@/components/error-boundary";
+import { wordsFor } from "@/lib/problem";
+import { usePerson } from "@/lib/session";
 
 // Claude or ChatGPT in the real Gmail: which inboxes are open for them, and the
 // mail they ask to send. Loaded once the inbox is there.
 
 // The Gmail screen has no store for answers of the server. This one is for both
-// places that show assistants. Signing out starts the page again, and with it
-// this.
+// places that show assistants. A fault in here leaves the mail alone.
 const client = new QueryClient();
+const Fault = () => null;
 const stored = (inside: ReactNode) => (
-  <QueryClientProvider client={client}>{inside}</QueryClientProvider>
+  <ErrorBoundary FallbackComponent={Fault}>
+    <QueryClientProvider client={client}>{inside}</QueryClientProvider>
+  </ErrorBoundary>
 );
 
 /** Asks again only while an assistant could want something. */
 function useConnected() {
+  // Another person can sign in behind this page.
+  const person = usePerson();
   const query = useGetConnections({
     query: {
-      queryKey: ["connections"],
+      queryKey: ["connections", person],
       retry: false,
-      refetchOnWindowFocus: "always",
+      refetchOnWindowFocus: ({ state: { data } }) =>
+        data?.gmail?.available ? "always" : false,
       refetchInterval: ({ state: { data } }) =>
         data?.gmail?.requests.length ||
         data?.grants?.some((one) => one.scopes.includes("gmail.send"))
@@ -36,6 +44,14 @@ function useConnected() {
   });
   const [error, tell] = useState("");
   const [busy, wait] = useState(false);
+  useEffect(() => {
+    // Google's page keeps this one waiting in memory. Coming back frees it.
+    const back = (e: PageTransitionEvent) => {
+      if (e.persisted) wait(false);
+    };
+    window.addEventListener("pageshow", back);
+    return () => window.removeEventListener("pageshow", back);
+  }, []);
   async function act(body: AssistantChange) {
     if (busy) return;
     wait(true);
@@ -226,20 +242,24 @@ function Panel({ on }: { on: Connected }) {
 const Settings = () => <Panel on={useConnected()} />;
 export const AssistantsSettings = () => stored(<Settings />);
 
-/** Whether Google's page, or anybody else, sent the person to this window. */
+/** Whether Google's page sent the person to this window, and what went wrong. */
 function takeAsked() {
   const address = new URL(location.href);
-  if (address.searchParams.get("settings") !== "assistants") return false;
-  address.searchParams.delete("settings");
+  const { searchParams: asked } = address;
+  if (asked.get("settings") !== "assistants") return;
+  const trouble = asked.get("trouble");
+  asked.delete("settings");
+  asked.delete("trouble");
   history.replaceState(history.state, "", address);
-  return true;
+  return { trouble: trouble ? wordsFor(trouble) : "" };
 }
 /** Says over the inbox that an assistant wants to send something. */
 export const AssistantAsks = (props: { active: boolean }) =>
   stored(<Asks {...props} />);
 function Asks({ active }: { active: boolean }) {
   const on = useConnected();
-  const [open, setOpen] = useState(takeAsked);
+  const [came] = useState(takeAsked);
+  const [open, setOpen] = useState(!!came);
   const waiting = on.state?.gmail?.requests ?? [];
   const [first] = waiting;
   useEffect(() => {
@@ -263,6 +283,11 @@ function Asks({ active }: { active: boolean }) {
         onClose={() => setOpen(false)}
       >
         <div className="pane-scroll min-h-0 overflow-y-auto px-5 pb-6 pt-3">
+          {came?.trouble && (
+            <p role="alert" className="pb-3 text-sm text-destructive">
+              {came.trouble}
+            </p>
+          )}
           <Panel on={on} />
         </div>
       </Window>

@@ -1,5 +1,5 @@
-import { db, gmailAgents } from "@workspace/db";
-import { and, eq } from "drizzle-orm";
+import { db, gmailAgents, gmailRequests } from "@workspace/db";
+import { and, eq, inArray } from "drizzle-orm";
 import { address, allows, inTurn, linksOf, nameOf } from "./gmail";
 import { app, depart, google, Halt, setup, type Grant } from "./google";
 import { MailError } from "./mail-error";
@@ -23,6 +23,29 @@ const of = (owner: string, address: string) =>
     eq(gmailAgents.owner, owner),
     eq(gmailAgents.address, address.toLowerCase()),
   );
+type Tx = Pick<typeof db, "delete" | "update">;
+/**
+ * Takes away the key, or only `token` if it is still that one, and what waits to
+ * be sent from there. A mail already on its way settles by itself.
+ */
+async function drop(tx: Tx, owner: string, address: string, token?: string) {
+  const { rowCount } = await tx
+    .delete(gmailAgents)
+    .where(
+      and(of(owner, address), token ? eq(gmailAgents.token, token) : undefined),
+    );
+  if (!rowCount) return;
+  await tx
+    .update(gmailRequests)
+    .set({ status: "cancelled", sealed: "" })
+    .where(
+      and(
+        eq(gmailRequests.owner, owner),
+        eq(gmailRequests.address, address.toLowerCase()),
+        inArray(gmailRequests.status, ["review", "asking"]),
+      ),
+    );
+}
 async function linkOf(owner: string, mailbox: string) {
   const row = (await linksOf(owner)).find((one) => nameOf(one) === mailbox);
   if (!row) throw new MailError(404, "This inbox is not linked.");
@@ -72,7 +95,7 @@ export async function linkAgent(
       (one) => nameOf(one) === mailbox,
     );
     if (row?.address.toLowerCase() !== chosen.toLowerCase())
-      throw new Halt("expired");
+      throw new Halt("other");
     await tx
       .insert(gmailAgents)
       .values({ owner, address: chosen.toLowerCase(), token })
@@ -89,7 +112,7 @@ export async function linkAgent(
  */
 export async function closeAgent(owner: string, mailbox: string) {
   const row = await linkOf(owner, mailbox);
-  await db.delete(gmailAgents).where(of(owner, row.address));
+  await db.transaction((tx) => drop(tx, owner, row.address));
 }
 
 /** The mailbox a tool works on, the first open one unless one is named. */
@@ -105,10 +128,11 @@ export async function agentBox(owner: string, asked?: string) {
       403,
       "This inbox is not open for assistants. The person can open it in ShreeMail: Settings, Assistants.",
     );
-  return box.address;
+  return box.address.toLowerCase();
 }
 
-// Hour-long keys, in memory only, by the sealed key they came from.
+// Hour-long keys, in memory only, by their owner and the sealed key they came
+// from.
 const live = new Map<string, { token: string; until: number }>();
 async function keyOf(owner: string, address: string) {
   const [row] = await db.select().from(gmailAgents).where(of(owner, address));
@@ -117,7 +141,8 @@ async function keyOf(owner: string, address: string) {
     "Google ended this access. Open the inbox for assistants again in ShreeMail: Settings, Assistants.",
   );
   if (!row) throw closed;
-  const held = live.get(row.token);
+  const place = owner + " " + row.token;
+  const held = live.get(place);
   if (held && held.until > Date.now() + 60_000) return held.token;
   let refresh_token;
   try {
@@ -130,17 +155,15 @@ async function keyOf(owner: string, address: string) {
     grant_type: "refresh_token",
     refresh_token,
   });
-  live.delete(row.token);
+  live.delete(place);
   if (grant.error === "invalid_grant") {
-    await db
-      .delete(gmailAgents)
-      .where(and(of(owner, address), eq(gmailAgents.token, row.token)));
+    await db.transaction((tx) => drop(tx, owner, address, row.token));
     throw closed;
   }
   if (!grant.access_token)
     throw new MailError(502, "Google did not renew access. Try again.");
   if (live.size >= 1000) live.delete(live.keys().next().value!);
-  live.set(row.token, {
+  live.set(place, {
     token: grant.access_token,
     until: Date.now() + (grant.expires_in ?? 3600) * 1000,
   });
@@ -163,6 +186,9 @@ export class Unsure extends MailError {
     super(502, "Google did not answer.");
   }
 }
+
+/** Not a call, unknown, wrong fields, or it needs a way to ask the person. */
+const refusals = [-32600, -32601, -32602, -32021];
 
 /** Calls one tool of Google's server. `reply` answers its question. */
 export async function callGmail(
@@ -236,10 +262,14 @@ export async function callGmail(
   }
   if (status === 429)
     throw new MailError(429, "Google's limit is reached. Try again later.");
-  if (body?.error)
+  // Only these say for certain that nothing was done.
+  if (
+    (status >= 400 && status < 500) ||
+    (status < 400 && refusals.includes(body?.error?.code))
+  )
     throw new MailError(400, "Google did not accept this request.");
   const result = body?.result;
-  if (!result || status >= 500) throw new Unsure();
+  if (!result || status >= 400) throw new Unsure();
   if (result.resultType === "input_required") {
     const form = result.inputRequests?.approval_choice?.params;
     const field = form?.requestedSchema?.properties?.approval_choice;
@@ -275,9 +305,18 @@ export async function callGmail(
 /** JSON, or the same as an event stream. The last message has the result. */
 function parse(text: string) {
   if (/^\s*\{/.test(text)) return JSON.parse(text);
-  const lines = text.split(/\r?\n/).filter((line) => line.startsWith("data:"));
-  return lines
-    .map((line) => JSON.parse(line.slice(5)))
-    .reverse()
-    .find((one) => one.result || one.error);
+  const found = text.split(/\r?\n\r?\n/).flatMap((event) => {
+    const data = event
+      .split(/\r?\n/)
+      .filter((line) => line.startsWith("data:"))
+      .map((line) => line.slice(5).trimStart())
+      .join("\n");
+    try {
+      return [JSON.parse(data)];
+    } catch {
+      // Google may keep the line open with empty events.
+      return [];
+    }
+  });
+  return found.reverse().find((one) => one.result || one.error);
 }

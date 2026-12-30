@@ -40,7 +40,14 @@ export type Grant = {
 export class Halt extends Error {
   constructor(
     public reason:
-      "expired" | "cancelled" | "refused" | "empty" | "full" | "off" | "silent",
+      | "expired"
+      | "cancelled"
+      | "refused"
+      | "empty"
+      | "full"
+      | "other"
+      | "off"
+      | "silent",
   ) {
     super(reason);
   }

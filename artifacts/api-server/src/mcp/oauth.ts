@@ -278,10 +278,15 @@ const provider: OAuthServerProvider = {
       throw new InvalidScopeError("Read scope required");
     const { response, digests } = issue(allowed);
     const saved = await pool.query(
-      `update mcp_grants set access=$2,refresh=$3,until=least(expires,now()+interval '15 minutes'),expires=case when $3::text is null then least(expires,now()+interval '15 minutes') else expires end,scopes=$4 where refresh=$1 and expires>now()`,
+      `update mcp_grants set access=$2,refresh=$3,until=least(expires,now()+interval '15 minutes'),expires=case when $3::text is null then least(expires,now()+interval '15 minutes') else expires end,scopes=$4 where refresh=$1 and expires>now() returning id`,
       [hash(token), ...digests, allowed],
     );
     if (!saved.rowCount) throw new InvalidGrantError("Already refreshed");
+    if (!allowed.includes("gmail.send"))
+      await pool.query(
+        `update gmail_requests set status='cancelled',sealed='' where grant_id=$1 and status in ('review','asking')`,
+        [saved.rows[0].id],
+      );
     return response;
   },
   async verifyAccessToken(token) {

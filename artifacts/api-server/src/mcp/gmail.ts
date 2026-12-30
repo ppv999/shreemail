@@ -3,7 +3,16 @@ import {
   gmailRequests as requests,
   mcpGrants as grants,
 } from "@workspace/db";
-import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
+import {
+  and,
+  arrayContains,
+  desc,
+  eq,
+  gt,
+  inArray,
+  or,
+  sql,
+} from "drizzle-orm";
 import { z } from "zod";
 import { agentBox, callGmail, Unsure, type Question } from "../lib/gmail-agent";
 import { MailError } from "../lib/mail-error";
@@ -187,13 +196,18 @@ export function addGmailTools(add: AddTool, g: Grant) {
         const open = await tx
           .select()
           .from(requests)
-          .where(and(eq(requests.owner, owner), waiting));
+          .where(
+            and(
+              eq(requests.owner, owner),
+              or(waiting, eq(requests.status, "sending")),
+            ),
+          );
         const same = open.find(
           (one) => one.draft === id && one.address === box,
         );
-        if (same?.status === "sending")
+        // Asked in the same step: the person may be sending it right now.
+        if (same && !(await finish(tx, same.id, "cancelled", true)))
           throw new MailError(409, "This draft is being sent.");
-        if (same) await finish(tx, same.id, "cancelled");
         else if (open.length >= 20)
           throw new MailError(429, "Too many mails wait for the person.");
         const [row] = await tx
@@ -240,9 +254,28 @@ const waiting = and(
   inArray(requests.status, ["review", "asking", "sending"]),
   gt(requests.deadline, sql`now()`),
 );
-/** What was asked is settled, so the mail is no longer kept here. */
-const finish = (tx: Tx, id: string, status: string) =>
-  tx.update(requests).set({ status, sealed: "" }).where(eq(requests.id, id));
+/**
+ * What was asked is settled, so the mail is no longer kept here. With `still`
+ * only if it is not on its way to Google. Says whether it was done.
+ */
+async function finish(tx: Tx, id: string, status: string, still = false) {
+  const { rowCount } = await tx
+    .update(requests)
+    .set({ status, sealed: "" })
+    .where(
+      and(
+        eq(requests.id, id),
+        still ? inArray(requests.status, ["review", "asking"]) : undefined,
+      ),
+    );
+  return !!rowCount;
+}
+/** The connection still exists and may ask to send. */
+const allowed = and(
+  gt(grants.expires, sql`now()`),
+  eq(grants.resource, resource),
+  arrayContains(grants.scopes, ["gmail.send"]),
+);
 
 /** What waits for the person, with the mail as it would go out. */
 export async function gmailPending(owner: string) {
@@ -250,14 +283,7 @@ export async function gmailPending(owner: string) {
     .select({ r: requests, name: grants.name })
     .from(requests)
     .innerJoin(grants, eq(grants.id, requests.grantId))
-    .where(
-      and(
-        eq(requests.owner, owner),
-        waiting,
-        gt(grants.expires, sql`now()`),
-        eq(grants.resource, resource),
-      ),
-    )
+    .where(and(eq(requests.owner, owner), waiting, allowed))
     .orderBy(requests.created)
     .limit(20);
   return rows.flatMap(({ r, name }) => {
@@ -299,18 +325,11 @@ export async function decideGmail(owner: string, id: string, choice: string) {
     .from(requests)
     .innerJoin(grants, eq(grants.id, requests.grantId))
     .where(
-      and(
-        eq(requests.id, id),
-        eq(requests.owner, owner),
-        waiting,
-        gt(grants.expires, sql`now()`),
-        eq(grants.resource, resource),
-      ),
+      and(eq(requests.id, id), eq(requests.owner, owner), waiting, allowed),
     );
   const gone = new MailError(409, "This request is no longer open.");
   if (!found || found.r.status === "sending") throw gone;
   const { r, g } = found;
-  if (!g.scopes.includes("gmail.send")) throw gone;
   const take = async (status: string) => {
     const { rowCount } = await db
       .update(requests)
@@ -331,6 +350,19 @@ export async function decideGmail(owner: string, id: string, choice: string) {
       : choice !== "send" || r.status !== "review"
   )
     throw new MailError(400, "Choose one of the answers.");
+  if (asked && choice.startsWith("DENY")) {
+    // A no counts at once, also when Google cannot be told.
+    await take("refused");
+    await logEvent(g, "gmail_send", "refused");
+    await callGmail(
+      owner,
+      r.address,
+      "send_message",
+      { draftId: r.draft },
+      { state: asked.state, choice },
+    ).catch(() => {});
+    return;
+  }
   await take("sending");
   let answer;
   let sent = false;
@@ -383,12 +415,10 @@ export async function decideGmail(owner: string, id: string, choice: string) {
         status: "asking",
         sealed: pack(owner, { ...held, question: answer.question }),
       })
-      .where(eq(requests.id, id));
+      .where(and(eq(requests.id, id), eq(requests.status, "sending")));
     return;
   }
   await finish(db, id, answer.refused ? "refused" : "sent");
   await logEvent(g, "gmail_send", answer.refused ? "refused" : "sent");
-  // A no is the person's own choice, and needs no message.
-  if (answer.refused && !/^DENY/.test(choice))
-    throw new MailError(400, answer.refused);
+  if (answer.refused) throw new MailError(400, answer.refused);
 }

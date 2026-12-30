@@ -3,6 +3,7 @@ import {
   db,
   gmailAccounts as accounts,
   gmailAgents,
+  gmailRequests,
   gmailMore as more,
   mailTrays,
   people,
@@ -76,7 +77,7 @@ export const inTurn = <T>(owner: string, change: (tx: Tx) => Promise<T>) =>
   });
 /** What is kept of a mailbox beside its link goes with the link. */
 async function forgetRest(tx: Tx, { owner, address }: Row) {
-  for (const table of [mailTrays, gmailAgents])
+  for (const table of [mailTrays, gmailAgents, gmailRequests])
     await tx
       .delete(table)
       .where(

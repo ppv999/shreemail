@@ -42,12 +42,14 @@
         Your browser reads your Gmail messages straight from Google. ShreeMail’s
         server never stores them. Your browser keeps the top of your inbox list
         until you sign out, so that it opens at once. A message passes through
-        ShreeMail’s server only when you use AI on it or on your answer to it.
-        It then goes on to OpenAI or Anthropic, whichever you chose.
+        ShreeMail’s server only when you use AI on it or on your answer to it,
+        or when an assistant you connected reads or writes it in an inbox you
+        opened for assistants. It then goes on to OpenAI or Anthropic,
+        whichever you chose, or to that assistant.
       </li>
       <li>
         ShreeMail stores your name, your email address, an encrypted key to your
-        mailbox, the names and rules of your Custom Trays, when and how long you use ShreeMail, and your AI key, if you add one.
+        mailbox, the names and rules of your Custom Trays, when and how long you use ShreeMail, and your AI key, if you add one. If you open an inbox for assistants, it also stores a second encrypted key for that and, encrypted for up to about a day, mail that an assistant asks you to send.
       </li>
       <li>
         ShreeMail does not sell your data, use it for advertising or use it to
@@ -110,8 +112,9 @@
     <h2>How ShreeMail uses Google user data</h2>
     <p>
       Only to sign you in, to give you the mail screen you are using, to help
-      you with a message when you ask AI to, to enforce usage limits, and to see
-      who uses ShreeMail and how much:
+      you with a message when you ask AI to, to let assistants you connect work
+      in inboxes you open for them, to enforce usage limits, and to see who uses
+      ShreeMail and how much:
     </p>
     <ul>
       <li>
@@ -162,7 +165,8 @@
       answer also says how many messages the mailbox has, which ShreeMail does
       not use or keep. After that the server uses the stored key only to get
       short-lived keys for your own browser, and to end the access at Google
-      when you disconnect or delete your account.
+      when you disconnect or delete your account. The second key, for
+      assistants, it uses only to pass on what they ask of Google.
     </p>
 
     <h2>What ShreeMail stores, and what it never stores</h2>
@@ -247,7 +251,8 @@
         ShreeMail’s server and database in Singapore, holds what ShreeMail
         stores. Traffic between you and the server passes through Cloudflare,
         which Render uses to run and protect its network. That includes the
-        short-lived keys and, when you use AI, the texts and the answers.
+        short-lived keys and, when you use AI or an assistant works in your
+        Gmail, the texts and the answers.
       </li>
       <li>
         <strong>An assistant you connect yourself</strong>, such as Claude or
@@ -304,7 +309,7 @@
       <li>
         <strong>Gmail link:</strong> to end only this, choose
         <em>Disconnect Gmail</em> in Settings → Account. ShreeMail then deletes
-        the link at once: the mailbox address, the kind of access, the date, the key and the Custom Trays on its server. The copy of the trays in your browser stays, and comes back to the server if you link the same address there again. It also asks Google to end the access. The email address you
+        the link at once: the mailbox address, the kind of access, the date, the keys, the Custom Trays on its server and mail an assistant asked to send from there. The copy of the trays in your browser stays, and comes back to the server if you link the same address there again. It also asks Google to end the access. The email address you
         sign in with stays until you delete your account. An AI key, and what
         you allowed AI to do, stay too. You can remove both in Settings → AI. If
         no other inbox is linked, Google asks again at your next sign-in whether
@@ -496,8 +501,9 @@
     </p>
     <p>
       Review the recipient and full text before approving an assistant send.
-      Approved messages go to trial Sent only. The server waits 10 seconds
-      first, even if you close ShreeMail. Until then you can cancel in the inbox
+      In your Gmail it goes out at once and can’t be taken back. In the trial
+      inbox, approved messages go to trial Sent only. The server waits 10 seconds
+      there first, even if you close ShreeMail. Until then you can cancel in the inbox
       or through the assistant. Trash and draft discard also require your
       approval. Reset clears pending requests but does not revoke connections.
     </p>

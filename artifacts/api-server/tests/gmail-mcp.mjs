@@ -120,7 +120,9 @@ google.mcp = async (account, { method, params }, headers) => {
         gmail.sent.push(found);
         return done({ id: "sent" });
       };
-      if (gmail.silent) throw Error("offline");
+      if (gmail.silent === "offline") throw Error("offline");
+      // Errors that leave open whether the mail went out.
+      if (gmail.silent) return gmail.silent();
       // To oneself runs without a question.
       if (found.to.every((to) => to === account.email)) return send();
       if (!params.requestState) {
@@ -252,10 +254,13 @@ try {
   assert.equal(new URL(url).searchParams.get("client_id"), "agent-id");
   assert.equal(new URL(url).searchParams.get("prompt"), "consent");
   // Another account chosen on Google's page, or the box not ticked.
-  assert.match(await ann.follow(google.agree(url, b)), /problem=expired/);
+  assert.equal(
+    await ann.follow(google.agree(url, b)),
+    "/gmail?settings=assistants&trouble=other",
+  );
   assert.match(
     await ann.follow(google.agree(await open(ann, box.id), a, { box: false })),
-    /problem=refused/,
+    /trouble=refused/,
   );
   assert.equal((await state(ann)).gmail.inboxes[0].open, false);
   assert.equal(
@@ -313,7 +318,7 @@ try {
   assert.equal(others.length, 0);
   assert.deepEqual(
     [shown.from, shown.to, shown.subject, shown.body, shown.name],
-    [a.email, ["dana@acme.example"], "Hi", "One", "Claude"],
+    [a.email.toLowerCase(), ["dana@acme.example"], "Hi", "One", "Claude"],
   );
   const [stored] = (
     await pool.query("select * from gmail_requests where id=$1", [request.id])
@@ -361,6 +366,15 @@ try {
   await decide(request.id, "send");
   await decide(request.id, "DENY_ONCE");
   assert.equal(await status(claude, request.id), "refused");
+  // Also when the draft is gone and Google cannot be reached.
+  const lost = await write();
+  request = await ask(lost);
+  await decide(request.id, "send");
+  gmail.drafts.delete(lost);
+  google.down = true;
+  await decide(request.id, "DENY_ONCE");
+  google.down = false;
+  assert.equal(await status(claude, request.id), "refused");
   // Google no longer knows its question: it asks a new one.
   request = await ask(draft);
   await decide(request.id, "send");
@@ -398,11 +412,36 @@ try {
   // To oneself Google asks nothing, so the yes here is the only one.
   const own = await ask(await write([a.email]));
   assert.equal(gmail.sent.length, 1);
-  gmail.silent = true;
+  gmail.silent = "offline";
   await decide(own.id, "send", 502);
-  gmail.silent = false;
   assert.equal(await status(claude, own.id), "unknown");
   await decide(own.id, "send", 409);
+  const failure = (code, status) => () =>
+    Response.json({ error: { code } }, { status });
+  for (const silent of [failure(503, 503), failure(-32603, 200)]) {
+    gmail.silent = silent;
+    const { id } = await ask(await write([a.email]));
+    await decide(id, "send", 502);
+    assert.equal(await status(claude, id), "unknown");
+  }
+  // This one says nothing was done, so it can be tried again.
+  gmail.silent = failure(-32602, 200);
+  const again2 = await ask(await write([a.email]));
+  await decide(again2.id, "send", 400);
+  gmail.silent = undefined;
+  await decide(again2.id, "cancel");
+  // Asked again while it is on its way: there is never a second request.
+  const under = await write([a.email]);
+  const way = await ask(under);
+  let second;
+  gmail.before = async (name) => {
+    if (name !== "send_message") return;
+    gmail.before = undefined;
+    second = await claude.call("gmail_request_send", { id: under }, false);
+  };
+  await decide(way.id, "send");
+  assert.match(second, /being sent/);
+  gmail.sent.pop();
   const note = await ask(await write([a.email]));
   await decide(note.id, "send");
   assert.equal(gmail.sent.length, 2);
@@ -438,7 +477,11 @@ try {
     await ann.follow(google.agree(await open(ann, box.id), a));
     await next.call("gmail_search");
   };
+  // What waits goes with the key, also when its draft is gone meanwhile.
+  const pending = await next.call("gmail_request_send", { id: draft });
   await change(ann, { action: "close", mailbox: box.id });
+  assert.equal((await state(ann)).gmail.requests.length, 0);
+  assert.equal(await status(next, pending.id), "cancelled");
   assert.match(await next.call("gmail_search", {}, false), /not open/);
   await reopen();
   await change(ann, { action: "close", mailbox: box.id });

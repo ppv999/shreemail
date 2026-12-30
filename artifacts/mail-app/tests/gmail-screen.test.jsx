@@ -27,6 +27,7 @@ import { fakeGmail } from "./fake-gmail.mjs";
 vi.mock("@/lib/session", () => ({
   leave: vi.fn(async () => {}),
   isHere: vi.fn(() => true),
+  usePerson: () => "user_1",
 }));
 vi.mock("@workspace/api-client-react", async (original) => ({
   ...(await original()),
