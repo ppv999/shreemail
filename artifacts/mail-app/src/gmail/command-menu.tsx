@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Command } from "cmdk";
 import { Key } from "@/components/mail/bits";
 import { INPUT, Window } from "@/components/mail/overlays";
@@ -89,6 +89,9 @@ export default function CommandMenu({
 }: CommandMenuProps) {
   const [listing, setListing] = useState(help);
   const [text, setText] = useState("");
+  // The highlight is on the best match until the person moves it.
+  const [chosen, setChosen] = useState("");
+  const byHand = useRef(false);
   const [theme, setTheme] = useTheme();
   const asked = text.trim();
   const words = useMemo(() => searchWords(asked), [asked]);
@@ -352,6 +355,11 @@ export default function CommandMenu({
         senders.set(address.toLowerCase(), name);
     }
 
+  const best = drafts[0] ?? letters[0];
+  const first = asked
+    ? (commands[0]?.id ?? (best ? `message-${best.id}` : "search-all"))
+    : (message[0] ?? mail[0]).id;
+
   return (
     <Window
       title="Command menu"
@@ -363,12 +371,26 @@ export default function CommandMenu({
         label="Command menu"
         shouldFilter={false}
         loop
+        value={chosen || first}
+        onValueChange={(id) => {
+          if (byHand.current) setChosen(id);
+        }}
+        onKeyDownCapture={() => {
+          byHand.current = true;
+        }}
+        onPointerMoveCapture={() => {
+          byHand.current = true;
+        }}
         className="flex min-h-0 flex-1 flex-col"
       >
         <Command.Input
           autoFocus={!byTouch()}
           value={text}
-          onValueChange={setText}
+          onValueChange={(typed) => {
+            byHand.current = false;
+            setChosen("");
+            setText(typed);
+          }}
           placeholder="Type a command or find mail"
           className={INPUT}
         />

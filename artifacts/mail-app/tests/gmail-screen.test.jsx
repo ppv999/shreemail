@@ -3918,6 +3918,12 @@ test("the command menu runs commands and finds mail, drafts and senders", async 
   );
   expect(item("Asha Rao").textContent).toContain("Budget for March");
 
+  // The highlight goes to the best match, until the person moves it.
+  const lit = () => $('[cmdk-item][data-selected="true"]').textContent;
+  expect(lit()).toMatch(/^To: Asha RaoBudget plan/);
+  key("ArrowDown", { on: $(field) });
+  expect(lit()).toMatch(/^Asha RaoBudget for March/);
+
   // It opens over the inbox, which is still there behind it.
   await click(item("Asha Rao"));
   await tick(200);

@@ -19,7 +19,7 @@ ShreeMail is a web inbox for the Gmail account you already have. One key for eac
 <img src="docs/images/light-dark.png" alt="The same inbox in light and in dark, with a tab for each of three Gmail accounts" width="100%">
 
 - **Quiet on purpose.** Compact rows, a proper reading typeface, no ads and no badges.
-- **Yours to set.** Light or dark, four accent colors, text size, spacing, and optional Custom Trays (filtered views of your Gmail inbox stored in your browser only).
+- **Yours to set.** Light or dark, four accent colors, text size, spacing, and optional Custom Trays (parts of your Gmail inbox by your own rules, stored in your browser only; each email shows in one place).
 
 ## AI, with your own key
 
@@ -64,14 +64,15 @@ Pictures in mail are not loaded, because they tell the sender that you opened it
 | <kbd>Menu</kbd> / <kbd>Shift</kbd> <kbd>F10</kbd> | Message menu (or Edit tray on a tray) |
 | <kbd>Ctrl</kbd> <kbd>J</kbd> | Write with AI, while composing |
 | <kbd>Ctrl</kbd> <kbd>Enter</kbd> | Send |
-| <kbd>Ctrl</kbd> <kbd>K</kbd> | All shortcuts, or commands while composing |
+| <kbd>Ctrl</kbd> <kbd>K</kbd> | Command menu: every action, and any mail or draft by its words |
+| <kbd>?</kbd> | All shortcuts |
 
 On a Mac, use <kbd>⌘</kbd> instead of <kbd>Ctrl</kbd>, and <kbd>Option</kbd> or <kbd>Control</kbd> with a number for your accounts. Browsers on Linux keep <kbd>Alt</kbd> with a number for their own tabs, so click there. On a phone, swipe a message left to archive, swipe right to star, pull down to refresh, and use Back or the edge swipe to step back; see [On a phone](docs/phone.md).
 
 ## Two inboxes
 
 - **Your Gmail**, as shown above.
-- **A trial inbox** with sample mail. It also has reminders, an Important and Other split, a command menu, and [connected assistants](docs/assistants.md) such as Claude and ChatGPT over MCP. Nothing in it touches your Gmail, and nothing sent from it is delivered.
+- **A trial inbox** with sample mail. It also has reminders, an Important and Other split, and [connected assistants](docs/assistants.md) such as Claude and ChatGPT over MCP. Nothing in it touches your Gmail, and nothing sent from it is delivered.
 
 ## Not there yet
 
