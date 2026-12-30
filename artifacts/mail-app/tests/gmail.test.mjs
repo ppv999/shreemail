@@ -1164,7 +1164,9 @@ test("rows name people, and answers go to an address", async (t) => {
     reply: "Me <me@example.invalid>",
     to: '"Rao, Asha" <asha@example.invalid>, v@example.invalid',
   };
-  assert.equal(who(sent), "To: Rao, Asha, v@example.invalid");
+  assert.equal(who(sent), "To: Rao, Asha, V");
+  const known = (address) => ({ "v@example.invalid": "Vikram" })[address];
+  assert.equal(who(sent, known), "To: Rao, Asha, Vikram");
   assert.equal(answerTo(sent), "asha@example.invalid");
   const note = { ...sent, labels: ["SENT", "INBOX"] };
   assert.equal(who(note), "Me");

@@ -8,6 +8,14 @@ import { cn } from "@/lib/utils";
 /** How many mailboxes one person can link. The server has the same limit. */
 export const mostMailboxes = 5;
 
+/** What the command menu needs to change between them. */
+export type Inboxes = {
+  list: GmailMailbox[];
+  open: string | undefined;
+  choose: (id: string) => void;
+  add: () => void;
+};
+
 /** The mailboxes in the top bar: one tab each, and a button to add another. */
 export const Mailboxes = memo(function Mailboxes({
   list,

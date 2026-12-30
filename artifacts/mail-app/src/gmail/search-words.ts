@@ -1,7 +1,7 @@
 import type { Message } from "./message";
 
 /** Letters and digits in small print, with one space before each word. */
-const plain = (text: string) =>
+export const plain = (text: string) =>
   " " +
   text
     .toLowerCase()

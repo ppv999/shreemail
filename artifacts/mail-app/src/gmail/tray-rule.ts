@@ -1060,6 +1060,20 @@ export function toGmailQuery(tree: RuleNode): string {
   return `in:inbox (${compileNode(tree)})`;
 }
 
+/**
+ * Leaves out what these trays show, so that a message is in one place only.
+ * One too many for a search is skipped: its mail then shows twice, not never.
+ */
+export function withoutTrays(trees: RuleNode[]): string {
+  let query = "";
+  for (const tree of trees) {
+    const part =
+      tree.type === "term" ? ` -${compileTerm(tree)}` : ` -(${compileNode(tree)})`;
+    if (query.length + part.length <= MAX_RULE_LENGTH) query += part;
+  }
+  return query;
+}
+
 /** Formats a single term into editable rule-line syntax. */
 export function formatRuleTerm(node: TermNode): string {
   if (!("value" in node)) {

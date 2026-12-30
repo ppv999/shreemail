@@ -68,7 +68,7 @@ export function Window({
   );
 }
 
-const INPUT =
+export const INPUT =
   "h-[60px] shrink-0 border-b-2 border-foreground bg-transparent px-5 text-[24px] font-bold tracking-[-0.025em] outline-none placeholder:font-medium placeholder:text-muted-foreground";
 
 export function RemindMe({

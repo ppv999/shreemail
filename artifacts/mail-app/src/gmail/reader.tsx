@@ -1,5 +1,6 @@
 import {
   memo,
+  Suspense,
   useContext,
   useEffect,
   useReducer,
@@ -30,19 +31,14 @@ import { Personal } from "@/components/mail/personal";
 import { Thumb, ThumbBar } from "@/components/mail/thumb";
 import { letGo } from "@/lib/focus";
 import { fullTime, listTime } from "@/lib/mail";
-import {
-  MessageMoreSheet,
-  type MessageMenuActions,
-} from "./menu";
+import { part } from "@/lib/part";
+import type { MessageMenuActions } from "./menu";
 import { who, written } from "./people";
-import {
-  blocks,
-  textOf,
-  type Body,
-  type Piece,
-  type Styled,
-} from "./readable";
+import { blocks, textOf, type Body, type Piece, type Styled } from "./readable";
 
+const MessageMoreSheet = part(() =>
+  import("./menu").then((all) => ({ default: all.MessageMoreSheet })),
+);
 const control = "btn-quiet";
 
 export const GmailReader = memo(function GmailReader({
@@ -212,11 +208,13 @@ export const GmailReader = memo(function GmailReader({
         <Thumb icon={Ellipsis} label="More" onClick={() => setMore(true)} />
       </ThumbBar>
       {more && (
-        <MessageMoreSheet
-          message={message}
-          actions={menuActions}
-          onClose={() => setMore(false)}
-        />
+        <Suspense fallback={null}>
+          <MessageMoreSheet
+            message={message}
+            actions={menuActions}
+            onClose={() => setMore(false)}
+          />
+        </Suspense>
       )}
     </>
   );
@@ -306,8 +304,7 @@ function Article({
   const conversation = (thread ?? []).filter(
     (m) =>
       m.id === id ||
-      (!m.labels.includes("DRAFT") &&
-        (inTrash || !m.labels.includes("TRASH"))),
+      (!m.labels.includes("DRAFT") && (inTrash || !m.labels.includes("TRASH"))),
   );
   const openPos = conversation.findIndex((m) => m.id === id);
   const before = openPos > 0 ? conversation.slice(0, openPos) : [];
@@ -339,13 +336,15 @@ function Article({
           ))}
         </div>
       )}
-      <div className={before.length > 0 ? "mt-4 border-t pt-4" : "mt-6 border-t pt-3.5"}>
+      <div
+        className={
+          before.length > 0 ? "mt-4 border-t pt-4" : "mt-6 border-t pt-3.5"
+        }
+      >
         <p className="text-sm text-muted-foreground">
           {written(message) ? `To: ${message.to}` : message.from} ·{" "}
           {fullTime(new Date(message.date).toISOString())}
-          {message.cc && (
-            <span className="mt-0.5 block">Cc: {message.cc}</span>
-          )}
+          {message.cc && <span className="mt-0.5 block">Cc: {message.cc}</span>}
         </p>
         {/* Without words, as in a mail of pictures, there is nothing to say. */}
         {ai && hasWords && (
@@ -454,7 +453,7 @@ function ThreadRow({
         <span
           className={`shrink-0 max-w-[30%] truncate ${unread ? "font-bold" : "font-medium"}`}
         >
-          {who(message)}
+          {who(message, api.nameOf)}
         </span>
         <span className="min-w-0 flex-1 truncate text-muted-foreground">
           {message.snippet}
@@ -520,10 +519,7 @@ function UnfoldedThreadMessage({
   }, [shown, online]);
 
   return (
-    <section
-      data-thread-open={id}
-      className="border-b py-4"
-    >
+    <section data-thread-open={id} className="border-b py-4">
       <button
         type="button"
         aria-expanded="true"
@@ -639,7 +635,7 @@ function renderSpan(piece: Styled, key: number): ReactNode {
 
 function renderInline(pieces: Piece[]): ReactNode[] {
   const out: ReactNode[] = [];
-  for (let i = 0; i < pieces.length; ) {
+  for (let i = 0; i < pieces.length;) {
     const first = asStyled(pieces[i]);
     if (first.href) {
       const href = first.href;
@@ -684,7 +680,7 @@ function renderFlow(pieces: Piece[], depth = 0): ReactNode[] {
     | { kind: "inline"; pieces: Piece[] };
 
   const segments: Segment[] = [];
-  for (let i = 0; i < pieces.length; ) {
+  for (let i = 0; i < pieces.length;) {
     const first = asStyled(pieces[i]);
     const q = first.quote ?? 0;
     if (q > depth) {

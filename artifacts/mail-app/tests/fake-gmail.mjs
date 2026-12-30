@@ -243,7 +243,7 @@ export function fakeGmail({ address = "me@example.invalid" } = {}) {
       while (i < q.length && /\s/.test(q[i])) i++;
       if (i >= q.length) break;
       const ch = q[i];
-      if ("(){}".includes(ch)) {
+      if ("(){}".includes(ch) || (ch === "-" && "({".includes(q[i + 1] ?? " "))) {
         out.push(ch);
         i++;
         continue;
@@ -275,7 +275,10 @@ export function fakeGmail({ address = "me@example.invalid" } = {}) {
       const orBranches = [];
       let andItems = [];
       while (pos < tokens.length && tokens[pos] !== stop) {
-        const tok = tokens[pos];
+        let tok = tokens[pos];
+        // A minus before a bracket leaves out what all of it finds.
+        const not = tok === "-";
+        if (not) tok = tokens[++pos];
         if (tok === "OR") {
           pos++;
           orBranches.push(andItems);
@@ -299,6 +302,7 @@ export function fakeGmail({ address = "me@example.invalid" } = {}) {
           pos++;
           val = matchTerm(m, tok);
         }
+        if (not) val = !val;
         if (implicitOr) {
           orBranches.push([val]);
         } else {

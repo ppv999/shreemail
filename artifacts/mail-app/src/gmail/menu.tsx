@@ -4,7 +4,7 @@ import { ExternalLink } from "lucide-react";
 import { Key } from "@/components/mail/bits";
 import { Window } from "@/components/mail/overlays";
 import type { Message } from "./message";
-import { sender, senderAddress } from "./people";
+import { gmailMessageUrl, sender, senderAddress } from "./people";
 
 export type MenuEntry = {
   id: string;
@@ -31,13 +31,6 @@ export type MessageMenuActions = {
   onOpenDraft?: (message: Message) => void;
   onDeleteDraft?: (message: Message) => void;
 };
-
-export function gmailMessageUrl(address: string, message: Message) {
-  const hash = message.labels.includes("DRAFT")
-    ? `drafts/${encodeURIComponent(message.id)}`
-    : `all/${encodeURIComponent(message.thread)}`;
-  return `https://mail.google.com/mail/?authuser=${encodeURIComponent(address)}#${hash}`;
-}
 
 export function buildMenuGroups(
   message: Message,

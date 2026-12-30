@@ -6,7 +6,7 @@ import { useSwipe, type Ways } from "@/hooks/use-swipe";
 import { listTime } from "@/lib/mail";
 import { coarse } from "@/lib/touch";
 import type { Message } from "./message";
-import { who } from "./people";
+import { toWhom, who } from "./people";
 
 const received = (m: Message) => m.date;
 
@@ -20,6 +20,7 @@ export const GmailList = memo(function GmailList({
   more,
   failed,
   emptyText,
+  nameOf,
   point,
   onOpen,
   onContextMenu,
@@ -41,6 +42,7 @@ export const GmailList = memo(function GmailList({
   more: boolean;
   failed: boolean;
   emptyText?: string;
+  nameOf?: (address: string) => string | undefined;
   point: (id?: string) => void;
   onOpen: (message: Message) => void;
   onContextMenu?: (message: Message, x: number, y: number) => void;
@@ -95,6 +97,7 @@ export const GmailList = memo(function GmailList({
           message={m}
           current={range.start + i === index}
           height={range.height}
+          nameOf={nameOf}
           point={point}
           onOpen={onOpen}
           onContextMenu={onContextMenu}
@@ -152,6 +155,7 @@ const Row = memo(function Row({
   message: m,
   current,
   height,
+  nameOf,
   point,
   onOpen,
   onContextMenu,
@@ -160,6 +164,7 @@ const Row = memo(function Row({
   message: Message;
   current: boolean;
   height: number;
+  nameOf?: (address: string) => string | undefined;
   point: (id?: string) => void;
   onOpen: (message: Message) => void;
   onContextMenu?: (message: Message, x: number, y: number) => void;
@@ -192,7 +197,10 @@ const Row = memo(function Row({
       style={{ height }}
       className={`mail-row grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] content-center items-center gap-x-4 gap-y-0.5 px-4 text-left text-[14px] md:grid-cols-[min(19vw,212px)_minmax(0,1fr)_auto] md:px-8 ${isDraft && onDeleteDraft ? "pr-2 md:pr-2" : "w-full"} ${current ? "mail-current" : "hover:bg-muted"}`}
     >
-      <span className={`truncate ${unread ? "font-bold" : "font-medium"}`}>
+      <span
+        title={toWhom(m)}
+        className={`truncate ${unread ? "font-bold" : "font-medium"}`}
+      >
         {m.labels.includes("STARRED") && (
           <Star
             size={13}
@@ -200,7 +208,7 @@ const Row = memo(function Row({
             className="mr-1.5 inline fill-current align-[-1px]"
           />
         )}
-        {who(m)}
+        {who(m, nameOf)}
       </span>
       <span
         className={`order-last col-span-2 truncate md:order-none md:col-span-1 ${unread ? "font-semibold" : ""}`}

@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from "react";
+import { Suspense, useContext, useEffect, useRef, useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import { Writer } from "@/components/mail/assist";
 import { Window } from "@/components/mail/overlays";
@@ -9,7 +9,8 @@ import {
 } from "@/components/mail/writing-commands";
 import { useReading } from "@/hooks/use-reading";
 import { useBack } from "@/lib/back";
-import { DeleteDraft, Shortcuts } from "./inbox-windows";
+import { part } from "@/lib/part";
+import { DeleteDraft } from "./inbox-windows";
 import {
   readRecipients,
   singleAddress,
@@ -17,6 +18,10 @@ import {
   type Outgoing,
 } from "./message";
 import { Recipients } from "./recipients";
+
+const Shortcuts = part(() =>
+  import("./command-menu").then((all) => ({ default: all.Shortcuts })),
+);
 
 type Written = Pick<Outgoing, "to" | "cc" | "bcc" | "subject" | "text">;
 export type Draft = Outgoing & {
@@ -550,7 +555,11 @@ export function GmailCompose({
           </span>
         )}
         <WritingCommands
-          help={(close) => <Shortcuts write several={!!from} onClose={close} />}
+          help={(close) => (
+            <Suspense fallback={null}>
+              <Shortcuts write several={!!from} onClose={close} />
+            </Suspense>
+          )}
           busy={!!source || busy}
           form={form}
           mode={mode}

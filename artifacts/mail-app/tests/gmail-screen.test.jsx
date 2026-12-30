@@ -16,6 +16,7 @@ import { inboxNumber } from "@/lib/shortcut-key";
 import GmailPage from "@/pages/gmail";
 // Loads with the first draft opened. Here beforehand, so no test waits for it.
 import "@/gmail/saved-draft";
+import "@/gmail/command-menu";
 import { fakeGmail } from "./fake-gmail.mjs";
 
 // The real page, inbox and Gmail client together. Only the two servers they
@@ -1646,6 +1647,7 @@ test("row context menu acts on clicked row, supports Menu/Shift+F10, Escape, rea
     );
   });
   const menu = () => $('[role="menu"]');
+  await tick();
   expect(menu()).not.toBeNull();
   const menuItems = () =>
     [...(menu()?.querySelectorAll('[role="menuitem"]') ?? [])].map((el) =>
@@ -2090,7 +2092,8 @@ test("unified Settings: single gear button, comma shortcut, tablist navigation, 
   expect(getAISettings).not.toHaveBeenCalled();
 
   // Shortcuts window lists comma for Settings.
-  key("k", { ctrlKey: true });
+  key("?");
+  await tick();
   expect(dialog()).toContain(", · Settings");
   key("Escape", { on: document.activeElement });
   expect($('[role="dialog"]')).toBeNull();
@@ -3835,7 +3838,7 @@ test("the list of shortcuts is the same in the inbox and while writing", async (
   // The menu keeps the chosen command in view, which this stand-in cannot.
   Element.prototype.scrollIntoView ??= () => {};
   await open({ count: 1 });
-  key("k", { ctrlKey: true });
+  key("?");
   await tick();
   const list = $('[role="dialog"]').textContent;
   expect(list).toContain("A · Reply all");
@@ -3850,4 +3853,143 @@ test("the list of shortcuts is the same in the inbox and while writing", async (
   await click(all);
   await tick();
   expect($('[role="dialog"]').textContent).toBe(list);
+});
+
+test("the command menu runs commands and finds mail, drafts and senders", async () => {
+  Element.prototype.scrollIntoView ??= () => {};
+  const day = 86400_000;
+  gmail.addDraft({
+    id: "plan",
+    to: "asha@example.invalid",
+    subject: "Budget plan",
+    text: "Numbers to follow",
+    date: Date.now() - 40 * day,
+  });
+  gmail.add({
+    id: "old",
+    labels: [],
+    from: "Asha Rao <asha@example.invalid>",
+    subject: "Budget for March",
+    text: "Here it is",
+    date: Date.now() - 30 * day,
+  });
+  await open({ count: 3 });
+  const items = () =>
+    [...document.querySelectorAll("[cmdk-item]")].map((i) => i.textContent);
+  const item = (start) =>
+    [...document.querySelectorAll("[cmdk-item]")].find((i) =>
+      i.textContent.startsWith(start),
+    );
+  const field = "[cmdk-input]";
+  const menu = async () => {
+    key("k", { ctrlKey: true });
+    await tick();
+  };
+
+  await menu();
+  // What can be done with the message under the highlight, and its keys.
+  expect($('[role="dialog"]').textContent).toContain("Subject m0");
+  expect(items()).toEqual(
+    expect.arrayContaining(["ArchiveE", "ComposeC", "Drafts", "Settings,"]),
+  );
+  // The same keys close it again.
+  await menu();
+  expect($('[role="dialog"]')).toBeNull();
+
+  // Enter takes the best match, also by another word for it.
+  await menu();
+  type(field, "delete");
+  expect(items()[0]).toBe("Move to trash#");
+  type(field, "arch");
+  expect(items()[0]).toBe("ArchiveE");
+  key("Enter", { on: $(field) });
+  await tick();
+  expect($('[role="dialog"]')).toBeNull();
+  expect(gmail.box.get("m0").labels).not.toContain("INBOX");
+  expect(rows()).toEqual(["m1", "m2"]);
+
+  // Mail and drafts that are not on screen come from Gmail.
+  await menu();
+  type(field, "budget");
+  expect(item("Asha Rao")).toBeUndefined();
+  await tick(400);
+  expect(items().some((i) => i.startsWith("To: Asha RaoBudget plan"))).toBe(
+    true,
+  );
+  expect(item("Asha Rao").textContent).toContain("Budget for March");
+
+  // It opens over the inbox, which is still there behind it.
+  await click(item("Asha Rao"));
+  await tick(200);
+  expect(subject()).toBe("Budget for March");
+  key("Escape");
+  await tick();
+  expect(rows()).toEqual(["m1", "m2"]);
+  expect(chosen()).toBe("m1");
+
+  // The draft opens to be written on. Now it is known, so it shows at once.
+  await menu();
+  type(field, "bud");
+  await click(item("To: Asha Rao"));
+  await tick(200);
+  expect($('[aria-label="Subject"]').value).toBe("Budget plan");
+  key("Escape", { on: $("form textarea") });
+  await tick();
+
+  await menu();
+  type(field, "asha");
+  await click(item("Mail from Asha Rao"));
+  await tick(400);
+  expect($("#gmail-search").value).toBe("from:asha@example.invalid");
+  expect(rows()).toEqual(["old"]);
+  await menu();
+  type(field, "drafts");
+  await click(item("Drafts"));
+  await tick(400);
+  expect(rows()).toEqual(["plan"]);
+  await menu();
+  type(field, "march");
+  await click(item("Search all mail"));
+  await tick(400);
+  expect($("#gmail-search").value).toBe("march");
+});
+
+test("drafts and sent mail show names, asked for once when none is known", async () => {
+  gmail.add({
+    id: "wrote",
+    labels: [],
+    from: "Lisa Meyer <lisa@example.invalid>",
+    date: Date.now() - 9e9,
+  });
+  const to = {
+    d1: "lisa@example.invalid",
+    d2: "ravi.k@example.invalid, Sender <sender@example.invalid>",
+    d3: "support@emailit.co.in",
+    d4: "",
+  };
+  Object.entries(to).forEach(([id, to], i) =>
+    gmail.addDraft({ id, to, subject: id, date: Date.now() - i * 1000 }),
+  );
+  await open({ count: 1 });
+  folder("Drafts");
+  await tick();
+  await tick();
+  const names = () =>
+    rows().map((id) => $(`#gmail-${id} span`).textContent);
+  expect(names()).toEqual([
+    "To: Lisa Meyer",
+    "To: Ravi K, Sender",
+    "To: Emailit",
+    "Draft",
+  ]);
+  // The address is still a glance away.
+  expect($("#gmail-d1 span").title).toBe("lisa@example.invalid");
+  const asked = () =>
+    lists().filter((r) => r.url.searchParams.get("q")?.startsWith("from:"));
+  expect(asked()).toHaveLength(3);
+  folder("Inbox");
+  await tick();
+  folder("Drafts");
+  await tick();
+  expect(asked()).toHaveLength(3);
 });

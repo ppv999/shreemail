@@ -4,7 +4,7 @@ import { NotNow, type Gmail } from "./client";
 import type { Message } from "./message";
 import { matchesWords, searchWords } from "./search-words";
 import { matchesTrayMessage, staysInTray } from "./tray-rule";
-import type { ResolvedTray } from "./trays";
+import type { TrayView } from "./trays";
 
 export const folders = {
   Inbox: "in:inbox",
@@ -79,6 +79,10 @@ function withKnown(api: Gmail, words: string[], shown: Shown): Shown {
     : known;
   return { ...shown, all };
 }
+/** Whether a message already here belongs to this tab, and to none before it. */
+const fitsHere = ({ tree, before }: TrayView, m: Message) =>
+  (tree ? matchesTrayMessage(tree, m, "preview") : belongs("Inbox", m.labels)) &&
+  !before.some((other) => matchesTrayMessage(other, m, "preview"));
 const explain = (error: unknown) =>
   error instanceof Error ? error.message : "Gmail request failed.";
 
@@ -91,7 +95,8 @@ export function useGmailList(
   typing: boolean,
   open: string | undefined,
   active: boolean,
-  tray?: ResolvedTray | null,
+  /** The tab above the Inbox, when there are trays. */
+  tray?: TrayView | null,
 ) {
   const [shown, setShown] = useState(nothing);
   const [busy, setBusy] = useState<"" | "list" | "older" | "refresh">("list");
@@ -141,7 +146,7 @@ export function useGmailList(
       } else if (activeTray) {
         // Show already-known INBOX messages that match this tray immediately while Gmail answers.
         const knownRows = api.knownMatching((m) =>
-          matchesTrayMessage(activeTray.tree, m, "preview"),
+          fitsHere(activeTray, m),
         );
         provisional.current = knownRows.length > 0;
         empty = !provisional.current;
@@ -280,7 +285,7 @@ export function useGmailList(
   const stays = useMemo(
     () => (now: Message, base?: Message) =>
       !!query ||
-      (activeTray
+      (activeTray?.tree
         ? staysInTray(
             activeTray.tree,
             base ?? returned.get(now.id) ?? now,

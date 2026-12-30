@@ -150,7 +150,8 @@ export function TraysSettings({
     <div className="space-y-5 text-sm">
       <p className="text-muted-foreground">
         Trays stay in this browser for this Gmail account and are never sent to
-        ShreeMail’s server. Each tray filters your inbox only.
+        ShreeMail’s server. Each email shows in one place: the first tray it
+        fits, or Inbox when it fits none.
       </p>
 
       <div className="flex items-center justify-between gap-4 border-y py-3">
