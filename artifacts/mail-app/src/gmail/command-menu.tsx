@@ -92,6 +92,12 @@ export default function CommandMenu({
   // The highlight is on the best match until the person moves it.
   const [chosen, setChosen] = useState("");
   const byHand = useRef(false);
+  // A command is for the mail, not for the button that had the keyboard.
+  const ran = useRef(false);
+  function finish() {
+    ran.current = true;
+    on.onClose();
+  }
   const [theme, setTheme] = useTheme();
   const asked = text.trim();
   const words = useMemo(() => searchWords(asked), [asked]);
@@ -291,7 +297,7 @@ export default function CommandMenu({
       key={id}
       value={id}
       onSelect={() => {
-        if (id !== "shortcuts") on.onClose();
+        if (id !== "shortcuts") finish();
         run();
       }}
     >
@@ -310,7 +316,7 @@ export default function CommandMenu({
       key={m.id}
       value={`message-${m.id}`}
       onSelect={() => {
-        on.onClose();
+        finish();
         on.onOpen(m);
       }}
     >
@@ -350,28 +356,37 @@ export default function CommandMenu({
         !m.labels.includes("SENT") &&
         !m.labels.includes("DRAFT") &&
         address.includes("@") &&
+        !senders.has(address.toLowerCase()) &&
         words.every((word) => plain(m.from).includes(word))
       )
-        senders.set(address.toLowerCase(), name);
+        senders.set(address.toLowerCase(), nameOf(address) ?? name);
     }
 
-  const best = drafts[0] ?? letters[0];
-  const first = asked
-    ? (commands[0]?.id ?? (best ? `message-${best.id}` : "search-all"))
-    : (message[0] ?? mail[0]).id;
+  // What is on offer, best first.
+  const ids = asked
+    ? [
+        ...commands.map(({ id }) => id),
+        ...[...drafts, ...letters].map(({ id }) => `message-${id}`),
+        "search-all",
+        ...[...senders.keys()].map((address) => `from-${address}`),
+      ]
+    : [...message, ...mail, ...places, ...settings, shortcuts].map(
+        ({ id }) => id,
+      );
 
   return (
     <Window
       title="Command menu"
       description="Type a command, or words from a message or draft. Press Enter to choose."
       onClose={on.onClose}
+      onCloseAutoFocus={(e) => ran.current && e.preventDefault()}
       className="h-[min(520px,84dvh)] max-w-[640px]"
     >
       <Command
         label="Command menu"
         shouldFilter={false}
         loop
-        value={chosen || first}
+        value={ids.includes(chosen) ? chosen : ids[0]}
         onValueChange={(id) => {
           if (byHand.current) setChosen(id);
         }}

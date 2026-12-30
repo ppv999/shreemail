@@ -11,6 +11,7 @@ export default defineConfig({
       "tests/trays.test.jsx",
       "tests/app.test.jsx",
       "tests/use-apply.test.jsx",
+      "tests/use-loaded.test.jsx",
       "tests/bulk-undo.test.jsx",
       "tests/phone.test.jsx",
       "tests/back-order.test.jsx",

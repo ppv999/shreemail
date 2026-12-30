@@ -204,6 +204,7 @@ export function useGmailList(
         },
         live,
         controller.signal,
+        !query && folder === "Inbox" && !activeTray?.tree,
       );
       if (!live()) return;
       setError("");

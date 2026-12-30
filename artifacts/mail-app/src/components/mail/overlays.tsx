@@ -19,6 +19,7 @@ export function Window({
   description,
   onClose,
   onEscapeKeyDown,
+  onCloseAutoFocus,
   className,
   children,
 }: {
@@ -26,6 +27,8 @@ export function Window({
   description: string;
   onClose: () => void;
   onEscapeKeyDown?: (event: KeyboardEvent) => void;
+  /** Where the keyboard goes afterwards: back, unless this prevents it. */
+  onCloseAutoFocus?: (event: Event) => void;
   className?: string;
   children: ReactNode;
 }) {
@@ -41,6 +44,7 @@ export function Window({
               className,
             )}
             onEscapeKeyDown={onEscapeKeyDown}
+            onCloseAutoFocus={onCloseAutoFocus}
             onOpenAutoFocus={(e) => {
               if (!byTouch()) return;
               // In a field it would bring up the keyboard over the choices.

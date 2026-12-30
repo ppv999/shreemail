@@ -1720,6 +1720,7 @@ test("read-only hides write actions in context menu and phone More sheet", async
       new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
     );
   });
+  await tick();
   const items = [
     ...$('[role="menu"]').querySelectorAll('[role="menuitem"]'),
   ].map((el) => el.textContent);
@@ -3998,4 +3999,117 @@ test("drafts and sent mail show names, asked for once when none is known", async
   folder("Drafts");
   await tick();
   expect(asked()).toHaveLength(3);
+});
+
+test("a message opened from the command menu is a guest in this list, and at home in its own", async () => {
+  for (const id of ["a1", "a2", "a3"])
+    gmail.add({
+      id,
+      labels: ["UNREAD"],
+      subject: `Harvest ${id}`,
+      date: Date.now() - 9e9 - Number(id[1]) * 1000,
+    });
+  await open({ count: 2 });
+  const find = async (words) => {
+    key("k", { ctrlKey: true });
+    await tick();
+    type("[cmdk-input]", words);
+    await tick(400);
+    key("Enter", { on: $("[cmdk-input]") });
+    await tick(200);
+  };
+  const labels = (id) => gmail.box.get(id).labels;
+
+  // Reading marks it read. Trash closes it, and Undo takes that back.
+  await find("harvest a1");
+  expect(subject()).toBe("Harvest a1");
+  expect(labels("a1")).not.toContain("UNREAD");
+  key("#");
+  await tick();
+  expect(subject()).toBeUndefined();
+  expect(labels("a1")).toContain("TRASH");
+  key("z");
+  await tick();
+  expect(labels("a1")).not.toContain("TRASH");
+  expect(rows()).toEqual(["m0", "m1"]);
+
+  // The next message is one of this list, and it does not come back into it.
+  await find("harvest a1");
+  expect(subject()).toBe("Harvest a1");
+  key("k");
+  await tick(200);
+  expect(subject()).toBe("Subject m1");
+  key("Escape");
+  await tick();
+  expect(rows()).toEqual(["m0", "m1"]);
+
+  // In a list that has it, it is like any other: trash goes on to the next.
+  await find("harvest a1");
+  key("Escape");
+  await tick();
+  folder("Archived");
+  await tick();
+  const at = rows().indexOf("a1");
+  for (let i = 0; i < at; i++) key("j");
+  key("Enter");
+  await tick(200);
+  expect(subject()).toBe("Harvest a1");
+  key("#");
+  await tick(200);
+  expect(subject()).toBe("Harvest a2");
+});
+
+test("after a command the keys are for the mail, and a sent draft is not found again", async () => {
+  gmail.addDraft({
+    id: "plan",
+    to: "asha@example.invalid",
+    subject: "Harvest plan",
+    text: "Soon",
+    date: Date.now(),
+  });
+  await open({ count: 3 });
+  const menu = async (words) => {
+    key("k", { ctrlKey: true, on: document.activeElement });
+    await tick();
+    type("[cmdk-input]", words);
+    await tick(400);
+  };
+  $('button[aria-label="Refresh"]').focus();
+  await menu("next message");
+  key("Enter", { on: $("[cmdk-input]") });
+  await tick();
+  expect(chosen()).toBe("m1");
+  key("j", { on: document.activeElement });
+  await tick();
+  expect(chosen()).toBe("m2");
+
+  await menu("harvest");
+  key("Enter", { on: $("[cmdk-input]") });
+  await tick(200);
+  expect($('[aria-label="Subject"]').value).toBe("Harvest plan");
+  type('[aria-label="Subject"]', "Harvest plan, changed");
+  await act(async () => $("form").requestSubmit());
+  await tick(12_000);
+  expect(gmail.drafts.size).toBe(0);
+  await menu("harvest");
+  const titles = [...document.querySelectorAll("[cmdk-item]")].map(
+    (i) => i.textContent,
+  );
+  expect(titles.filter((t) => t.includes("Harvest plan"))).toHaveLength(1);
+  expect(titles[0]).toContain("Harvest plan, changed");
+});
+
+test("names are asked for a few times per list, and not after it is left", async () => {
+  for (let i = 0; i < 40; i++)
+    gmail.addDraft({
+      id: `d${i}`,
+      to: `person${i}@example.invalid`,
+      date: Date.now() - i * 1000,
+    });
+  await open({ count: 1 });
+  folder("Drafts");
+  for (let i = 0; i < 8; i++) await tick();
+  const asked = () =>
+    lists().filter((r) => r.url.searchParams.get("q")?.startsWith("from:"));
+  expect(asked()).toHaveLength(24);
 });

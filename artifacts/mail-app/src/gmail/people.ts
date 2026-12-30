@@ -45,7 +45,10 @@ export function guessName(address: string) {
   if (shared.test(local)) {
     const parts = address.slice(at + 1).split(".");
     // The part before .com, and also before .co.in.
-    const short = parts.length > 2 && parts.at(-2)!.length < 4;
+    const short =
+      parts.length > 2 &&
+      parts.at(-1)!.length === 2 &&
+      /^(ac|co|com|edu|gov|net|org)$/i.test(parts.at(-2)!);
     local = parts.at(short ? -3 : -2) ?? local;
   }
   return (

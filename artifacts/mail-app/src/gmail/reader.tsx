@@ -1,6 +1,5 @@
 import {
   memo,
-  Suspense,
   useContext,
   useEffect,
   useReducer,
@@ -29,16 +28,14 @@ import type { Attachment, Message } from "./message";
 import { Assist } from "@/components/mail/assist";
 import { Personal } from "@/components/mail/personal";
 import { Thumb, ThumbBar } from "@/components/mail/thumb";
+import { useLoaded } from "@/hooks/use-loaded";
 import { letGo } from "@/lib/focus";
 import { fullTime, listTime } from "@/lib/mail";
-import { part } from "@/lib/part";
 import type { MessageMenuActions } from "./menu";
 import { who, written } from "./people";
 import { blocks, textOf, type Body, type Piece, type Styled } from "./readable";
 
-const MessageMoreSheet = part(() =>
-  import("./menu").then((all) => ({ default: all.MessageMoreSheet })),
-);
+const loadMenu = () => import("./menu");
 const control = "btn-quiet";
 
 export const GmailReader = memo(function GmailReader({
@@ -52,6 +49,7 @@ export const GmailReader = memo(function GmailReader({
   menuActions,
   menuOpen = false,
   onMenu,
+  onMissing,
   onSeen,
   onBack,
   onReply,
@@ -73,6 +71,8 @@ export const GmailReader = memo(function GmailReader({
   menuActions: MessageMenuActions;
   menuOpen?: boolean;
   onMenu?: (trigger: HTMLButtonElement) => void;
+  /** A part of this screen did not load. */
+  onMissing: () => void;
   onSeen: (message: Message) => void;
   onBack: () => void;
   onReply: () => void;
@@ -86,6 +86,10 @@ export const GmailReader = memo(function GmailReader({
   onMove: (delta: 1 | -1) => void;
 }) {
   const [more, setMore] = useState(false);
+  const sheet = useLoaded(loadMenu, more, () => {
+    setMore(false);
+    onMissing();
+  });
   const has = (label: string) => message.labels.includes(label);
   return (
     <>
@@ -207,14 +211,12 @@ export const GmailReader = memo(function GmailReader({
         )}
         <Thumb icon={Ellipsis} label="More" onClick={() => setMore(true)} />
       </ThumbBar>
-      {more && (
-        <Suspense fallback={null}>
-          <MessageMoreSheet
-            message={message}
-            actions={menuActions}
-            onClose={() => setMore(false)}
-          />
-        </Suspense>
+      {more && sheet && (
+        <sheet.MessageMoreSheet
+          message={message}
+          actions={menuActions}
+          onClose={() => setMore(false)}
+        />
       )}
     </>
   );

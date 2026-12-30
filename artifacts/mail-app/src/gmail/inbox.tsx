@@ -1,5 +1,4 @@
 import {
-  Suspense,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -21,10 +20,10 @@ import { ComposeButton, SwipeHint } from "@/components/mail/thumb";
 import { useReadingAttributes } from "@/hooks/use-reading";
 import type { Ways } from "@/hooks/use-swipe";
 import { useTheme } from "@/hooks/use-theme";
+import { useLoaded } from "@/hooks/use-loaded";
 import { useBack } from "@/lib/back";
 import { fullTime } from "@/lib/mail";
 import { canPredict } from "@/lib/read-queue";
-import { part } from "@/lib/part";
 import { useStable } from "@/lib/stable";
 import { byTouch } from "@/lib/touch";
 import { hold } from "@/lib/unsent";
@@ -46,13 +45,8 @@ import { belongs, useGmailList, type Folder } from "./use-gmail-list";
 import { useNames } from "./use-names";
 
 // Beside the list on a wide screen, so the mail does not wait for it.
-const GmailActivity = part(() =>
-  import("./activity").then((all) => ({ default: all.GmailActivity })),
-);
+const loadActivity = () => import("./activity");
 const loadMenu = () => import("./menu");
-const MessageContextMenu = part(() =>
-  loadMenu().then((all) => ({ default: all.MessageContextMenu })),
-);
 const loadCommands = () => import("./command-menu");
 
 function formatForwarded(m: Message, bodyText: string) {
@@ -118,8 +112,6 @@ export default function GmailInbox({
   const [reading, setReading] = useState(false);
   const [draft, setDraft] = useState<Draft>();
   const [commands, setCommands] = useState<false | "menu" | "help">(false);
-  const [Commands, setCommandMenu] =
-    useState<Awaited<ReturnType<typeof loadCommands>>["default"]>();
   // One from outside this list, opened from the command menu.
   const [pinned, setPinned] = useState<Message>();
   const [settings, setSettings] = useState<SettingsSection | null>(null);
@@ -195,9 +187,16 @@ export default function GmailInbox({
     [outbox.entries],
   );
   const guest =
-    reading && pinned?.id === chosen.id ? api.current(pinned!) : undefined;
+    reading &&
+    pinned?.id === chosen.id &&
+    !list.rows.some((m) => m.id === chosen.id)
+      ? api.current(pinned!)
+      : undefined;
+  useEffect(() => {
+    if (!reading) setPinned(undefined);
+  }, [reading]);
   const rows = useMemo(() => {
-    if (guest && !list.rows.some((m) => m.id === guest.id)) {
+    if (guest) {
       const at = list.rows.findIndex((m) => m.date < guest.date);
       const all = [...list.rows];
       all.splice(at < 0 ? all.length : at, 0, guest);
@@ -211,8 +210,25 @@ export default function GmailInbox({
     // The menu of a message is there before anybody asks for it.
     if (list.settled && !list.busy) void loadMenu().catch(() => {});
   }, [list.settled, list.busy]);
+  const missing = () =>
+    setError(
+      "That did not open. Check your connection or reload, then try again.",
+    );
+  const notLoaded = useStable(missing);
+  const menuCode = useLoaded(loadMenu, !!menu, () => {
+    setMenu(undefined);
+    missing();
+  });
+  const commandCode = useLoaded(loadCommands, !!commands, () => {
+    setCommands(false);
+    missing();
+  });
+  const Commands = commandCode?.default;
+  const beside = folder === "Inbox" && !query && !activeTray;
+  const activity = useLoaded(loadActivity, beside);
   const nameOf = useNames(
     api,
+    `${folder} ${query}`,
     rows,
     active && online && !expired && list.settled && !list.busy,
   );
@@ -485,19 +501,6 @@ export default function GmailInbox({
       setPinned(message);
     open(message);
   }
-  function openCommands(mode: "menu" | "help") {
-    setCommands(mode);
-    if (Commands) return;
-    loadCommands().then(
-      (all) => setCommandMenu(() => all.default),
-      () => {
-        setCommands(false);
-        setError(
-          "That did not open. Check your connection or reload, then try again.",
-        );
-      },
-    );
-  }
   function move(delta: 1 | -1) {
     const next = rows[index + delta];
     if (!next) {
@@ -747,7 +750,12 @@ export default function GmailInbox({
 
   const key = useStable((e: KeyboardEvent) => {
     // Escape has closed a window in front. The message behind it stays open.
-    if (!active || expired || e.defaultPrevented || menu) return;
+    if (!active || expired || e.defaultPrevented) return;
+    if (menu) {
+      // The menu listens for itself, once it is here.
+      if (!menuCode && e.key === "Escape") setMenu(undefined);
+      return;
+    }
     // The first half of the shortcut fetches the menu for the second.
     if (e.key === "Meta" || e.key === "Control")
       return void loadCommands().catch(() => {});
@@ -756,7 +764,7 @@ export default function GmailInbox({
     if (!draft && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
       e.preventDefault();
       if (commands) setCommands(false);
-      else openCommands("menu");
+      else setCommands("menu");
       return;
     }
     // It is on its way: what is typed now is not for the list behind it.
@@ -879,7 +887,7 @@ export default function GmailInbox({
         openSettings("appearance");
         break;
       case "?":
-        openCommands("help");
+        setCommands("help");
         break;
       default:
         return;
@@ -1253,6 +1261,7 @@ export default function GmailInbox({
           menuActions={menuActions}
           menuOpen={!!menu}
           onMenu={openReaderMenu}
+          onMissing={notLoaded}
           onSeen={seen}
           onBack={back}
           onReply={reply}
@@ -1333,35 +1342,30 @@ export default function GmailInbox({
             {write && rows.length > 0 && !undoing && folder !== "Drafts" && (
               <SwipeHint left="Archive" right="Star" />
             )}
-            {folder === "Inbox" && !query && !activeTray && (
-              <Suspense
-                fallback={
-                  <aside className="hidden w-[24vw] max-w-[340px] border-l lg:block" />
-                }
-              >
-                <GmailActivity
+            {beside &&
+              (activity ? (
+                <activity.GmailActivity
                   api={api}
                   rows={rows}
                   address={address}
                   open={openMessage}
                 />
-              </Suspense>
-            )}
+              ) : (
+                <aside className="hidden w-[24vw] max-w-[340px] border-l lg:block" />
+              ))}
           </div>
         </>
       )}
-      {!draft && menu && (
-        <Suspense fallback={null}>
-          <MessageContextMenu
-            message={api.current(menu.message)}
-            x={menu.x}
-            y={menu.y}
-            align={menu.align}
-            trigger={menu.trigger}
-            actions={menuActions}
-            onClose={() => setMenu(undefined)}
-          />
-        </Suspense>
+      {!draft && menu && menuCode && (
+        <menuCode.MessageContextMenu
+          message={api.current(menu.message)}
+          x={menu.x}
+          y={menu.y}
+          align={menu.align}
+          trigger={menu.trigger}
+          actions={menuActions}
+          onClose={() => setMenu(undefined)}
+        />
       )}
       <SendBar outbox={outbox} editing={!!draft} label={label} />
       {undoing && !draft && (

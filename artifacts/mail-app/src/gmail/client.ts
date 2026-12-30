@@ -572,9 +572,15 @@ export function gmailClient(
       onBatch?: (batch: Message[]) => void,
       isCurrent = () => true,
       signal?: AbortSignal,
+      /** This is the Inbox itself, and not a tray or a search. */
+      home = false,
     ) {
       const start = version;
-      if (/^in:inbox( -|$)/.test(q)) inbox = q;
+      if (home && q !== inbox) {
+        // The list kept from last time was for other trays than these.
+        if (pages.get(inbox)?.kept) pages.delete(inbox);
+        inbox = q;
+      }
       const cached = pages.get(q);
       if (!pageToken && cached && Date.now() - cached.at < 15000) {
         const rows = cached.rows.map(current);
@@ -684,7 +690,10 @@ export function gmailClient(
      */
     async find(searches: string[], count: number, signal?: AbortSignal) {
       // Labels count only once it is known where Gmail's history stands.
-      if (!history) return searches.map((): Message[] => []);
+      if (!history) {
+        const [now] = await get<Changes>(["profile"], price.profile);
+        history ||= now?.historyId ?? "";
+      }
       const wanted = () => !signal?.aborted;
       const lists = await get<Page>(
         searches.map(
@@ -876,7 +885,11 @@ export function gmailClient(
         ["drafts?maxResults=100"],
         price.draftList,
       );
-      return page?.drafts?.find((d) => d.message.id === messageId)?.id;
+      const draftId = page?.drafts?.find((d) => d.message.id === messageId)?.id;
+      // Known from now on, so that it is forgotten with its draft.
+      const row = known.get(messageId);
+      if (row && draftId) known.set(messageId, { ...row, draftId });
+      return draftId;
     },
     async createDraft(message: Outgoing) {
       const created = await post<DraftResource>(

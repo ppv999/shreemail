@@ -90,7 +90,7 @@ Custom Trays appear as a single row above the Gmail inbox (`Inbox` first, follow
 
 ## Names
 
-Drafts and Sent show whom a message is to by name. A name comes from the message itself, or else from other mail of that address. When there is none, the browser asks Gmail once for the latest message from that address, and otherwise makes a name of the address (`lisa@` is Lisa). The full address shows when the pointer rests on it. A sender without a name keeps the address, because a guess could make a stranger look like somebody known.
+Drafts and Sent show whom a message is to by name. A name comes from the message itself, or else from other mail of that address. When there is none, the browser asks Gmail once for the latest message from that address (at most 24 addresses each time a list opens), and otherwise makes a name of the address (`lisa@` is Lisa). The full address shows when the pointer rests on it. A sender without a name keeps the address, because a guess could make a stranger look like somebody known.
 
 ## Reading formatted mail and attachments
 
