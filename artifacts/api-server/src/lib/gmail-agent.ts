@@ -52,6 +52,15 @@ async function linkOf(owner: string, mailbox: string) {
   return row;
 }
 
+/** Whether assistants may still use this mailbox. */
+export const isOpen = async (owner: string, address: string) =>
+  !!(
+    await db
+      .select({ address: gmailAgents.address })
+      .from(gmailAgents)
+      .where(of(owner, address))
+  ).length;
+
 /** This person's mailboxes, and which of them assistants may use. */
 export async function agentBoxes(owner: string) {
   if (!agentsOn()) return [];

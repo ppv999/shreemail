@@ -260,6 +260,7 @@ function Asks({ active }: { active: boolean }) {
   const on = useConnected();
   const [came] = useState(takeAsked);
   const [open, setOpen] = useState(!!came);
+  const [trouble, setTrouble] = useState(came?.trouble);
   const waiting = on.state?.gmail?.requests ?? [];
   const [first] = waiting;
   useEffect(() => {
@@ -280,12 +281,15 @@ function Asks({ active }: { active: boolean }) {
         title="Assistants"
         description="Mail that assistants ask to send, and what they may use"
         className="max-w-2xl"
-        onClose={() => setOpen(false)}
+        onClose={() => {
+          setOpen(false);
+          setTrouble("");
+        }}
       >
         <div className="pane-scroll min-h-0 overflow-y-auto px-5 pb-6 pt-3">
-          {came?.trouble && (
+          {trouble && (
             <p role="alert" className="pb-3 text-sm text-destructive">
-              {came.trouble}
+              {trouble}
             </p>
           )}
           <Panel on={on} />

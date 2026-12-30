@@ -14,7 +14,13 @@ import {
   sql,
 } from "drizzle-orm";
 import { z } from "zod";
-import { agentBox, callGmail, Unsure, type Question } from "../lib/gmail-agent";
+import {
+  agentBox,
+  callGmail,
+  isOpen,
+  Unsure,
+  type Question,
+} from "../lib/gmail-agent";
 import { MailError } from "../lib/mail-error";
 import { open, seal } from "../lib/vault";
 import { logEvent, resource, type Grant } from "./oauth";
@@ -208,7 +214,7 @@ export function addGmailTools(add: AddTool, g: Grant) {
         // Asked in the same step: the person may be sending it right now.
         if (same && !(await finish(tx, same.id, "cancelled", true)))
           throw new MailError(409, "This draft is being sent.");
-        else if (open.length >= 20)
+        if (!same && open.length >= 20)
           throw new MailError(429, "Too many mails wait for the person.");
         const [row] = await tx
           .insert(requests)
@@ -364,6 +370,16 @@ export async function decideGmail(owner: string, id: string, choice: string) {
     return;
   }
   await take("sending");
+  // Google has not sent it, so it waits for the person again. Not if the inbox
+  // was closed meanwhile: then nobody may send from there any more.
+  const wait = async (values: { status: string; sealed?: string }) => {
+    await db
+      .update(requests)
+      .set(values)
+      .where(and(eq(requests.id, id), eq(requests.status, "sending")));
+    if (!(await isOpen(owner, r.address)))
+      await finish(db, id, "cancelled", true);
+  };
   let answer;
   let sent = false;
   const send = async () => {
@@ -398,25 +414,18 @@ export async function decideGmail(owner: string, id: string, choice: string) {
     }
     // Nothing went out, so the person can try again. An answer Google did not
     // take leaves its question behind: it asks a new one next time.
-    await db
-      .update(requests)
-      .set(
-        sent && asked
-          ? { status: "review", sealed: pack(owner, { shown: held.shown }) }
-          : { status: r.status },
-      )
-      .where(and(eq(requests.id, id), eq(requests.status, "sending")));
+    await wait(
+      sent && asked
+        ? { status: "review", sealed: pack(owner, { shown: held.shown }) }
+        : { status: r.status },
+    );
     throw error;
   }
   if (answer.question) {
-    await db
-      .update(requests)
-      .set({
-        status: "asking",
-        sealed: pack(owner, { ...held, question: answer.question }),
-      })
-      .where(and(eq(requests.id, id), eq(requests.status, "sending")));
-    return;
+    return wait({
+      status: "asking",
+      sealed: pack(owner, { ...held, question: answer.question }),
+    });
   }
   await finish(db, id, answer.refused ? "refused" : "sent");
   await logEvent(g, "gmail_send", answer.refused ? "refused" : "sent");

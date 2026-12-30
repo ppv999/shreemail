@@ -484,6 +484,37 @@ try {
   assert.equal(await status(next, pending.id), "cancelled");
   assert.match(await next.call("gmail_search", {}, false), /not open/);
   await reopen();
+  // Closed while Google is being asked: its question finds nobody any more.
+  const late = await next.call("gmail_request_send", { id: draft });
+  gmail.before = async (name) => {
+    if (name !== "send_message") return;
+    gmail.before = undefined;
+    await change(ann, { action: "close", mailbox: box.id });
+  };
+  await decide(late.id, "send");
+  assert.equal(await status(next, late.id), "cancelled");
+  await reopen();
+  // Asking again for the same draft takes no further place among the 20.
+  const full = [];
+  await pool.query("delete from trial_usage where key in ($1,$2,$3)", [
+    "mcp:" + a.sub,
+    "transport:" + a.sub,
+    "gmail-mcp:" + a.sub,
+  ]);
+  for (let i = 0; i < 20; i++) {
+    const { id } = await next.call("gmail_create_draft", {
+      to: ["dana@acme.example"],
+      subject: `Mail ${i}`,
+      body: "Hello",
+    });
+    await next.call("gmail_request_send", { id });
+    full.push(id);
+  }
+  assert.match(
+    await next.call("gmail_request_send", { id: draft }, false),
+    /Too many/,
+  );
+  await next.call("gmail_request_send", { id: full[0] });
   await change(ann, { action: "close", mailbox: box.id });
   await reopen();
   await ann.ask("/gmail", { method: "POST", body: { action: "unlink" } });
