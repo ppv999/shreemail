@@ -23,10 +23,14 @@ export function useNames(
   const rounds = useRef(0);
   useEffect(() => {
     rounds.current = 0;
-    return () => looking.current?.abort();
+    return () => {
+      looking.current?.abort();
+      looking.current = undefined;
+    };
   }, [api, view]);
   useEffect(() => {
-    if (!may || rounds.current >= mostRounds || !api.room()) return;
+    if (!may || looking.current || rounds.current >= mostRounds) return;
+    if (!api.room()) return;
     const missing = [
       ...new Set(rows.slice(0, 50).flatMap((m) => unnamed(m, api.nameOf))),
     ]
@@ -47,6 +51,7 @@ export function useNames(
         () => false,
       )
       .then((answered) => {
+        if (looking.current === stop) looking.current = undefined;
         if (answered) note();
         // The name made of the address stays, until this list opens again.
         else missing.forEach((address) => asked.delete(address));
