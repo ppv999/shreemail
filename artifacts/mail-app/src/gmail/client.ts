@@ -11,6 +11,7 @@ import {
   type Message,
   type Outgoing,
 } from "./message.ts";
+import { named, people } from "./people.ts";
 import type { Body } from "./readable.ts";
 
 export type Access = "readonly" | "modify";
@@ -161,7 +162,23 @@ export function gmailClient(
   let history = kept?.history ?? "";
   // Labels kept from last time count only once Gmail said what changed since.
   let unsure = !!kept;
-  for (const row of kept?.rows ?? []) known.set(row.id, row);
+  // What people call themselves in mail that was here, by address.
+  const names = new Map<string, string>();
+  function learn(row: Message) {
+    for (const header of [row.from, row.to, row.cc])
+      for (const one of people(header)) {
+        const address = one.address.toLowerCase();
+        // Their own word counts more than what others wrote.
+        if (named(one) && (header === row.from || !names.has(address)))
+          names.set(address, one.name);
+      }
+  }
+  // The inbox as last asked for: without what the trays beside it show.
+  let inbox = "in:inbox";
+  for (const row of kept?.rows ?? []) {
+    known.set(row.id, row);
+    learn(row);
+  }
   if (kept) pages.set("in:inbox", { rows: kept.rows, at: 0, kept: true });
   let catching: Promise<boolean | "all"> | undefined;
   // Changed here since Gmail was last asked what changed. Its answer may be
@@ -372,7 +389,7 @@ export function gmailClient(
       knownAttachments && !row.hasAttachments
         ? { ...row, hasAttachments: true }
         : row;
-    known.delete(row.id);
+    if (!known.delete(row.id)) learn(row);
     if (known.size >= 5000) known.delete(known.keys().next().value!);
     known.set(row.id, stored);
     return stored;
@@ -530,7 +547,7 @@ export function gmailClient(
     },
     /** What to keep of the inbox for next time, once Gmail has answered. */
     keep(): Kept | undefined {
-      const page = pages.get("in:inbox");
+      const page = pages.get(inbox);
       if (!page || page.kept || !history) return;
       return {
         history,
@@ -555,8 +572,15 @@ export function gmailClient(
       onBatch?: (batch: Message[]) => void,
       isCurrent = () => true,
       signal?: AbortSignal,
+      /** This is the Inbox itself, and not a tray or a search. */
+      home = false,
     ) {
       const start = version;
+      if (home && q !== inbox) {
+        // The list kept from last time was for other trays than these.
+        if (pages.get(inbox)?.kept) pages.delete(inbox);
+        inbox = q;
+      }
       const cached = pages.get(q);
       if (!pageToken && cached && Date.now() - cached.at < 15000) {
         const rows = cached.rows.map(current);
@@ -653,10 +677,49 @@ export function gmailClient(
         pages.delete(q);
         // The inbox stays, however much is searched for.
         if (pages.size >= 8)
-          pages.delete([...pages.keys()].find((key) => key !== "in:inbox")!);
+          pages.delete([...pages.keys()].find((key) => key !== inbox)!);
         pages.set(q, { rows, next, at: start === version ? Date.now() : 0 });
       }
       return { rows, next };
+    },
+    /** What somebody with this address is called, if any mail here says so. */
+    nameOf: (address: string) => names.get(address.toLowerCase()),
+    /**
+     * The newest few messages for each of these searches. Lists on screen and
+     * what is remembered of them stay as they are.
+     */
+    async find(searches: string[], count: number, signal?: AbortSignal) {
+      // Labels count only once it is known where Gmail's history stands.
+      if (!history) {
+        const [now] = await get<Changes>(["profile"], price.profile);
+        history ||= now?.historyId ?? "";
+      }
+      const wanted = () => !signal?.aborted;
+      const lists = await get<Page>(
+        searches.map(
+          (q) =>
+            "messages?" +
+            new URLSearchParams({ maxResults: String(count), q }),
+        ),
+        price.list,
+        wanted,
+        undefined,
+        signal,
+      );
+      const ids = lists.map((list) => (list?.messages ?? []).map((m) => m.id));
+      const missing = [...new Set(ids.flat())].filter((id) => !known.has(id));
+      if (missing.length)
+        for (const item of await get<Item>(
+          missing.map((id) => message(id) + headers),
+          price.headers,
+          wanted,
+          undefined,
+          signal,
+        ))
+          // One that came another way meanwhile is newer than this.
+          if (item && !known.has(item.id)) keep(preview(item));
+      open();
+      return ids.map((some) => some.flatMap((id) => known.get(id) ?? []));
     },
     async openReport(id: string) {
       const [report] = await get<Item>(
@@ -822,7 +885,11 @@ export function gmailClient(
         ["drafts?maxResults=100"],
         price.draftList,
       );
-      return page?.drafts?.find((d) => d.message.id === messageId)?.id;
+      const draftId = page?.drafts?.find((d) => d.message.id === messageId)?.id;
+      // Known from now on, so that it is forgotten with its draft.
+      const row = known.get(messageId);
+      if (row && draftId) known.set(messageId, { ...row, draftId });
+      return draftId;
     },
     async createDraft(message: Outgoing) {
       const created = await post<DraftResource>(

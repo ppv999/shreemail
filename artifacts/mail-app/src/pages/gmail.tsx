@@ -21,7 +21,7 @@ import {
 import GmailInbox from "@/gmail/inbox";
 import { Top } from "@/gmail/inbox-bar";
 import { askGmail, explain, linkKeys } from "@/gmail/link";
-import { Mailboxes } from "@/gmail/mailboxes";
+import { Mailboxes, type Inboxes } from "@/gmail/mailboxes";
 import { Shell } from "@/components/shell";
 import { dropInbox, keepInbox, keptInbox } from "@/lib/kept";
 import { forget, remember, remembered } from "@/lib/linked";
@@ -293,6 +293,10 @@ export default function GmailPage({
     ),
     [shown, open, choose, move, add],
   );
+  const inboxes = useMemo(
+    () => ({ list: shown, open, choose, add }),
+    [shown, open, choose, add],
+  );
   return (
     <>
       {slots.map(({ key, id, box, unsent }) => (
@@ -307,6 +311,7 @@ export default function GmailPage({
           several={several}
           unsent={unsent}
           tabs={tabs}
+          inboxes={inboxes}
           told={key === front ? told : ""}
           problem={key ? "" : came.problem}
           notice={notice}
@@ -343,6 +348,7 @@ function Mailbox({
   several,
   unsent,
   tabs,
+  inboxes,
   told,
   problem,
   notice: linking,
@@ -364,6 +370,7 @@ function Mailbox({
   several: boolean;
   unsent: Slot["unsent"];
   tabs: ReactNode;
+  inboxes: Inboxes;
   told: string;
   /** Why the trip to Google that led here did not work out. */
   problem: string;
@@ -547,6 +554,7 @@ function Mailbox({
           expired={ended}
           address={address}
           tabs={tabs}
+          inboxes={inboxes}
           from={several ? address : undefined}
           told={told}
           onFront={onFront}

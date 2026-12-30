@@ -4,6 +4,7 @@ import {
   MAX_RULE_TERMS,
   parseTrayRule,
   toGmailQuery,
+  withoutTrays,
   type RuleNode,
 } from "./tray-rule";
 
@@ -23,6 +24,15 @@ export type ResolvedTray = CustomTray & {
   tree: RuleNode;
   /** Compiled Gmail search query, always scoped to `in:inbox`. */
   query: string;
+};
+
+/** One tab above the list. A message is in the first one that it fits. */
+export type TrayView = {
+  /** What it shows. The Inbox has no rule: it shows all the rest. */
+  tree?: RuleNode;
+  query: string;
+  /** The rules of the trays that come before it. */
+  before: RuleNode[];
 };
 
 export type TrayState = {
@@ -445,14 +455,30 @@ export function useTrays(address: string) {
     return () => window.removeEventListener("storage", onStorage);
   }, [norm]);
 
-  const displayedTrays = useMemo(
-    () => state.trays.filter((t) => t.displayed),
-    [state.trays],
-  );
+  const { displayedTrays, rest } = useMemo(() => {
+    const before: RuleNode[] = [];
+    const displayedTrays = state.trays
+      .filter((t) => t.displayed)
+      .map((t) => {
+        const view = {
+          ...t,
+          query: t.query + withoutTrays(before),
+          before: [...before],
+        };
+        before.push(t.tree);
+        return view;
+      });
+    const rest: TrayView | null = before.length
+      ? { query: "in:inbox" + withoutTrays(before), before }
+      : null;
+    return { displayedTrays, rest };
+  }, [state.trays]);
 
   return {
     trays: state.trays,
     displayedTrays,
+    /** The Inbox beside them: what is in none of these trays. */
+    rest,
     showIcon: state.showIcon,
     add: (input: { name: string; rule: string; displayed?: boolean }) =>
       addTray(norm, input),

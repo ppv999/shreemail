@@ -75,12 +75,22 @@ Keep `MAIL_VAULT_KEY`. With another key every link ends and people have to link 
 
 Custom Trays appear as a single row above the Gmail inbox (`Inbox` first, followed by up to 5 displayed trays). No row is rendered until at least one tray is displayed.
 
+**Each email shows in one place.** That is the first displayed tray it fits, from the left, or Inbox when it fits none. The searches do this: a tray's search leaves out the rules of the trays before it (`in:inbox is:starred -is:unread`), and Inbox leaves out those of all displayed trays. The rules left out may take 2,000 characters together. One that no longer fits is skipped, so mail may then show twice, but never nowhere. A message that starts to fit an earlier tray moves there with the next answer from Gmail.
+
 - **Filtered views of INBOX only.** Each tray queries Gmail with `in:inbox` plus its rule. Mail never moves: archiving or moving to Trash removes a message from every tray and Inbox at once, and read/star changes sync across all trays. Once Gmail returns a message for a tray, `from:`, `to:`, `subject:`, `label:`, and `has:attachment` stay matched so Gmail's looser matching (word forms, accents, reordered display names) is preserved; only unread, starred, and leaving the inbox remove it. While Gmail is still answering, preview matching stays strict, and an empty tray says `Nothing in <tray name>.` only after Gmail answers.
 - **Allowed rule fields.** Rules only filter on `from:`, `to:`, `subject:`, `label:`, `has:attachment`, `is:unread`, and `is:starred`. Bare words and all other search operators are refused with a plain explanation. Both symbolic (`|`, `&`) and Gmail (`OR`, `AND`, space, `{ }`) styles are accepted, including mixed, as well as Gmail's grouped values (`from:(ana OR ben)`, `from:(ana | ben)`, `from:{ana ben}`, `subject:(contract signed)`, and quoted values inside) for `from:`, `to:`, `subject:`, and `label:` (nesting inside a grouped value is refused). Unbracketed mixed `AND`/`OR` refuses to guess and offers two valid bracketed readings while keeping the typed rule line as typed.
 - **Bounded linear-time parser.** `src/gmail/tray-rule.ts` parses into a bounded tree (2,000 characters, 50 terms, 5 levels of nesting) and compiles Gmail queries strictly from the tree with every value escaped inside `in:inbox`.
 - **Managed in Settings > Custom Trays.** Up to 20 trays may be saved and up to 5 displayed; includes presets (`VIP`, `Team`, `Unread`, `Starred`, `With attachments`) that become ordinary editable trays, a `Show tray icon` switch, and a point-and-click builder kept in step with the editable rule line. Right-clicking (or pressing `Menu` / `Shift+F10`, or long-pressing on a phone) a tray opens **Edit tray** in Settings. In the editor, `Escape` and phone Back step back to the list of trays rather than leaving Custom Trays, and leaving or closing the window with unsaved changes asks `Discard changes?` with focus on `Keep editing`.
 - **Fast and lazy.** Nothing about trays runs when the inbox starts. Gmail is searched only when a tray is opened, already-known matching inbox headers show immediately, headers are reused, and in-flight tray searches cancel when the person moves on.
 - **Browser-only storage.** Saved per Gmail account in `localStorage` under `shreemail.trays:<address>`, never sent to ShreeMail's server, and sanitized on read so damaged or old values never break the inbox.
+
+## Command menu
+
+`Ctrl K` (`⌘K` on a Mac) opens it (`src/gmail/command-menu.tsx`, loaded when first used). Empty, it lists what can be done with the open or highlighted message, the folders, trays and other mailboxes, and the settings, each with its shortcut. Typing finds commands, drafts, messages and senders. Mail the browser already has shows at once. From three letters on, Gmail is searched when typing stops, drafts and other mail apart, while there is room within the limits above. `?` shows the list of shortcuts.
+
+## Names
+
+Drafts and Sent show whom a message is to by name. A name comes from the message itself, or else from other mail of that address. When there is none, the browser asks Gmail once for the latest message from that address (at most 24 addresses each time a list opens), and otherwise makes a name of the address (`lisa@` is Lisa). The full address shows when the pointer rests on it. A sender without a name keeps the address, because a guess could make a stranger look like somebody known.
 
 ## Reading formatted mail and attachments
 

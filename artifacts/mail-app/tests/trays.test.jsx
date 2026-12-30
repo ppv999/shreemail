@@ -21,6 +21,8 @@ import {
 import { TraysBar } from "@/gmail/trays-bar";
 import { parseTrayRule } from "@/gmail/tray-rule";
 import GmailPage from "@/pages/gmail";
+// Loads when first opened. Here beforehand, so no test waits for it.
+import "@/gmail/command-menu";
 import { fakeGmail } from "./fake-gmail.mjs";
 
 vi.mock("@/lib/session", () => ({
@@ -41,8 +43,7 @@ const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 const button = (text) =>
   $$("button").find((b) => b.textContent?.trim() === text);
-const rows = () =>
-  $$("button[id^='gmail-']").map((b) => b.id.slice(6));
+const rows = () => $$("button[id^='gmail-']").map((b) => b.id.slice(6));
 const trayTabs = () =>
   $$('[role="tablist"][aria-label="Inbox trays"] [role="tab"]');
 const lists = () => gmail.asked.filter((r) => r.path === "messages");
@@ -97,7 +98,11 @@ function selectValue(elOrSelector, value) {
   });
 }
 
-function touchEvent(typeName, touches, { timeStamp = 0, cancelable = true } = {}) {
+function touchEvent(
+  typeName,
+  touches,
+  { timeStamp = 0, cancelable = true } = {},
+) {
   const ev = new Event(typeName, { bubbles: true, cancelable });
   Object.defineProperty(ev, "touches", { value: touches });
   Object.defineProperty(ev, "timeStamp", { value: timeStamp });
@@ -171,6 +176,18 @@ async function openInbox({
   await tick();
 }
 
+/** Shows only this tray, by its place in the settings, and opens it. */
+async function just(number) {
+  act(() => {
+    const { trays } = loadTrays("maya@acme.com");
+    for (const { id } of trays)
+      updateTray("maya@acme.com", id, { displayed: false });
+    if (number)
+      updateTray("maya@acme.com", trays[number - 1].id, { displayed: true });
+  });
+  if (number) key("1");
+}
+
 beforeEach(() => {
   vi.useFakeTimers({
     toFake: [
@@ -238,8 +255,16 @@ test("no tray row until a tray is displayed, and nothing about trays runs when i
 
   // Pre-seed two displayed trays and reopen: still ONLY in:inbox runs on startup!
   act(() => root.unmount());
-  addTray("maya@acme.com", { name: "Unread", rule: "is:unread", displayed: true });
-  addTray("maya@acme.com", { name: "Starred", rule: "is:starred", displayed: true });
+  addTray("maya@acme.com", {
+    name: "Unread",
+    rule: "is:unread",
+    displayed: true,
+  });
+  addTray("maya@acme.com", {
+    name: "Starred",
+    rule: "is:starred",
+    displayed: true,
+  });
   root = createRoot($("#root"));
   await openInbox();
 
@@ -249,8 +274,12 @@ test("no tray row until a tray is displayed, and nothing about trays runs when i
     "Unread",
     "Starred",
   ]);
-  // Zero tray searches ran on inbox start.
-  expect(lists().map((r) => r.url.searchParams.get("q"))).toEqual(["in:inbox"]);
+  // Zero tray searches ran on inbox start. Once it is known whose mail this is,
+  // the inbox leaves out what the trays show.
+  expect(lists().map((r) => r.url.searchParams.get("q"))).toEqual([
+    "in:inbox",
+    "in:inbox -is:unread -is:starred",
+  ]);
 });
 
 test("Settings > Custom Trays: presets (VIP, Team domain & gmail.com prompt, Unread, Starred, With attachments), builder/line sync, ambiguity buttons, saved style, reorder, and remove confirmation", async () => {
@@ -270,9 +299,9 @@ test("Settings > Custom Trays: presets (VIP, Team domain & gmail.com prompt, Unr
   // Team preset uses non-public domain automatically (acme.com)
   click(button("Team"));
   await tick();
-  expect(loadTrays("maya@acme.com").trays.map((t) => [t.name, t.rule])).toEqual([
-    ["Team", "from:@acme.com"],
-  ]);
+  expect(loadTrays("maya@acme.com").trays.map((t) => [t.name, t.rule])).toEqual(
+    [["Team", "from:@acme.com"]],
+  );
 
   // VIP preset asks for addresses (newline / comma separated)
   click(button("VIP"));
@@ -310,7 +339,10 @@ test("Settings > Custom Trays: presets (VIP, Team domain & gmail.com prompt, Unr
   );
 
   // Typing ambiguous mixed AND/OR without brackets refuses to guess and shows two bracket buttons
-  type("#tray-rule-line", "from:alice@acme.com | from:bob@acme.com & is:unread");
+  type(
+    "#tray-rule-line",
+    "from:alice@acme.com | from:bob@acme.com & is:unread",
+  );
   expect(document.body.textContent).toContain("mixed without brackets");
   const firstReading = $('[data-testid="disambiguate-0"]');
   const secondReading = $('[data-testid="disambiguate-1"]');
@@ -329,9 +361,13 @@ test("Settings > Custom Trays: presets (VIP, Team domain & gmail.com prompt, Unr
   type("#tray-rule-line", "{from:alice@acme.com from:bob@acme.com}");
   click(button("Save tray"));
   await tick();
-  const focus = loadTrays("maya@acme.com").trays.find((t) => t.name === "Focus");
+  const focus = loadTrays("maya@acme.com").trays.find(
+    (t) => t.name === "Focus",
+  );
   expect(focus.rule).toBe("{from:alice@acme.com from:bob@acme.com}");
-  expect(focus.query).toBe("in:inbox (from:alice@acme.com OR from:bob@acme.com)");
+  expect(focus.query).toBe(
+    "in:inbox (from:alice@acme.com OR from:bob@acme.com)",
+  );
 
   // Reorder: move Focus up
   click($('button[aria-label="Move Focus up"]'));
@@ -345,7 +381,7 @@ test("Settings > Custom Trays: presets (VIP, Team domain & gmail.com prompt, Unr
   // Remove asks first: Cancel keeps it, Remove deletes it
   click($('button[aria-label="Remove VIP"]'));
   await tick();
-  expect(document.body.textContent).toContain('Remove “VIP”?');
+  expect(document.body.textContent).toContain("Remove “VIP”?");
   click(button("Cancel"));
   await tick();
   expect(loadTrays("maya@acme.com").trays.map((t) => t.name)).toEqual([
@@ -454,8 +490,16 @@ test("limit of 5 displayed trays disables other switches and explains why; up to
 });
 
 test("Show tray icon switch is on by default and hides tray icons everywhere in the row when off", async () => {
-  addTray("maya@acme.com", { name: "Unread", rule: "is:unread", displayed: true });
-  addTray("maya@acme.com", { name: "Starred", rule: "is:starred", displayed: true });
+  addTray("maya@acme.com", {
+    name: "Unread",
+    rule: "is:unread",
+    displayed: true,
+  });
+  addTray("maya@acme.com", {
+    name: "Starred",
+    rule: "is:starred",
+    displayed: true,
+  });
   await openInbox();
 
   const iconPaths = () =>
@@ -498,7 +542,8 @@ test("archive and trash remove a message from every tray and Inbox; changes sync
   expect(unreadRes.ok && starredRes.ok && teamRes.ok).toBe(true);
 
   await openInbox();
-  expect(rows()).toEqual(["m1", "m2", "m3", "m4"]);
+  // Inbox has what is in no tray.
+  expect(rows()).toEqual(["m4"]);
 
   const headerCallsBefore = gmail.asked.filter(
     (r) => r.url.searchParams.get("format") === "metadata",
@@ -526,28 +571,43 @@ test("archive and trash remove a message from every tray and Inbox; changes sync
   await tick();
   expect(rows()).toEqual(["m3"]);
 
-  // Switch to Team tray ('3'): m1 is gone, only m2 remains
+  // Team ('3') also fits m2, but Unread comes first and has it.
+  key("3");
+  await tick();
+  expect(rows()).toEqual([]);
+
+  // Read, m2 leaves Unread for the next tray that it fits.
+  key("1");
+  await tick();
+  key("u");
+  await tick();
+  expect(rows()).toEqual([]);
   key("3");
   await tick();
   expect(rows()).toEqual(["m2"]);
 
-  // Star m2 in Team tray -> immediately appears in Starred tray and Inbox!
+  // With a star it belongs to Starred, which comes before Team.
   key("s");
   await tick();
-  key("0"); // Back to Inbox
+  key("2");
   await tick();
-  expect(rows()).toEqual(["m2", "m3", "m4"]);
-  expect(
-    $("#gmail-m2").querySelector('svg[aria-label="Starred"]'),
-  ).not.toBeNull();
-
-  // Trash m2 in Inbox -> gone from Inbox and Team tray
-  key("#");
-  await tick();
-  expect(rows()).toEqual(["m3", "m4"]);
+  expect(rows()).toEqual(["m2", "m3"]);
   key("3");
   await tick();
   expect(rows()).toEqual([]);
+
+  // Never in Inbox, and once in the trash nowhere at all.
+  key("0");
+  await tick();
+  expect(rows()).toEqual(["m4"]);
+  key("2");
+  await tick();
+  key("#");
+  await tick();
+  expect(rows()).toEqual(["m3"]);
+  key("0");
+  await tick();
+  expect(rows()).toEqual(["m4"]);
 
   // Cancel when the person moves on during a slow tray search
   const slow = Promise.withResolvers();
@@ -563,7 +623,7 @@ test("archive and trash remove a message from every tray and Inbox; changes sync
     }),
   );
   gmail.refuse = ({ url }) =>
-    url.searchParams.get("q")?.includes("is:starred")
+    url.searchParams.get("q")?.startsWith("in:inbox is:starred")
       ? slow.promise
       : undefined;
 
@@ -575,7 +635,7 @@ test("archive and trash remove a message from every tray and Inbox; changes sync
   slow.resolve(undefined);
   await tick();
   // Inbox is still shown cleanly, not overwritten by canceled Starred search
-  expect(rows()).toEqual(["m3", "m4"]);
+  expect(rows()).toEqual(["m4"]);
 });
 
 test("right-click, Menu key, and Shift+F10 on a tray offer Edit tray and open it in Settings; Esc returns to Inbox", async () => {
@@ -648,15 +708,23 @@ test("right-click, Menu key, and Shift+F10 on a tray offer Edit tray and open it
   await tick();
   key("Escape");
   await tick();
-  key("k", { ctrlKey: true });
+  key("?");
   await tick();
   expect(document.body.textContent).toContain("[ / ]");
   expect(document.body.textContent).toContain("0 / 1–5");
 });
 
 test("account separation and damaged localStorage never break the inbox", async () => {
-  addTray("alice@acme.com", { name: "Alice VIP", rule: "is:starred", displayed: true });
-  addTray("bob@acme.com", { name: "Bob Work", rule: "is:unread", displayed: true });
+  addTray("alice@acme.com", {
+    name: "Alice VIP",
+    rule: "is:starred",
+    displayed: true,
+  });
+  addTray("bob@acme.com", {
+    name: "Bob Work",
+    rule: "is:unread",
+    displayed: true,
+  });
 
   // Corrupt storage for carol@acme.com
   localStorage.setItem(traysStorageKey("carol@acme.com"), "{not valid json!!!");
@@ -668,7 +736,12 @@ test("account separation and damaged localStorage never break the inbox", async 
     JSON.stringify({
       trays: [
         { id: "bad1", name: "Bad", rule: "in:anywhere", displayed: true },
-        { id: "bad2", name: "TooLongName".repeat(5), rule: "is:unread", displayed: true },
+        {
+          id: "bad2",
+          name: "TooLongName".repeat(5),
+          rule: "is:unread",
+          displayed: true,
+        },
         ...Array.from({ length: 7 }, (_, i) => ({
           id: `ok${i}`,
           name: `Valid ${i}`,
@@ -757,10 +830,14 @@ test("phone (320px coarse pointer): horizontal scrolling row, 44px targets, sele
   // Horizontal touch move on tray tab does NOT trigger long press or message swipes
   act(() => {
     starredTab.dispatchEvent(
-      touchEvent("touchstart", [{ clientX: 200, clientY: 80 }], { timeStamp: 100 }),
+      touchEvent("touchstart", [{ clientX: 200, clientY: 80 }], {
+        timeStamp: 100,
+      }),
     );
     starredTab.dispatchEvent(
-      touchEvent("touchmove", [{ clientX: 160, clientY: 80 }], { timeStamp: 150 }),
+      touchEvent("touchmove", [{ clientX: 160, clientY: 80 }], {
+        timeStamp: 150,
+      }),
     );
   });
   await tick(600);
@@ -772,7 +849,9 @@ test("phone (320px coarse pointer): horizontal scrolling row, 44px targets, sele
   // Phone Back returns from tray to Inbox
   act(() => {
     history.replaceState({ layer: 0 }, "");
-    window.dispatchEvent(new PopStateEvent("popstate", { state: { layer: 0 } }));
+    window.dispatchEvent(
+      new PopStateEvent("popstate", { state: { layer: 0 } }),
+    );
   });
   await tick();
   expect($("#tray-tab-inbox").getAttribute("aria-selected")).toBe("true");
@@ -781,7 +860,9 @@ test("phone (320px coarse pointer): horizontal scrolling row, 44px targets, sele
   const vipTab = $(`button[data-tray-id="${t1.tray.id}"]`);
   act(() => {
     vipTab.dispatchEvent(
-      touchEvent("touchstart", [{ clientX: 100, clientY: 80 }], { timeStamp: 1000 }),
+      touchEvent("touchstart", [{ clientX: 100, clientY: 80 }], {
+        timeStamp: 1000,
+      }),
     );
   });
   await tick(520);
@@ -821,7 +902,7 @@ test("phone (320px coarse pointer): horizontal scrolling row, 44px targets, sele
   expect($('[role="dialog"]')).toBeNull();
 });
 
-test("stay mode keeps Gmail loose matches (subject:meeting -> Meetings moved, from:\"ana rao\" -> Rao, Ana) while preview stays strict", async () => {
+test('stay mode keeps Gmail loose matches (subject:meeting -> Meetings moved, from:"ana rao" -> Rao, Ana) while preview stays strict', async () => {
   addTray("maya@acme.com", {
     name: "Meetings",
     rule: "subject:meeting",
@@ -865,7 +946,10 @@ test("stay mode keeps Gmail loose matches (subject:meeting -> Meetings moved, fr
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url, init) => {
-      if (typeof init?.body === "string" && init.body.includes("from%3A%22ana+rao%22")) {
+      if (
+        typeof init?.body === "string" &&
+        init.body.includes("from%3A%22ana+rao%22")
+      ) {
         return origFetch(url, {
           ...init,
           body: init.body.replace("from%3A%22ana+rao%22", "from%3Aana"),
@@ -946,7 +1030,9 @@ test("editor: grouped values keep typed line and both suggestion buttons work; A
   expect(button("Save tray").disabled).toBe(false);
   click(button("Save tray"));
   await tick();
-  const saved = loadTrays("maya@acme.com").trays.find((t) => t.name === "Project");
+  const saved = loadTrays("maya@acme.com").trays.find(
+    (t) => t.name === "Project",
+  );
   expect(saved?.rule).toBe("from:(ana OR ben)");
   expect(saved?.query).toBe("in:inbox (from:ana OR from:ben)");
 });
@@ -1006,7 +1092,11 @@ test("editor Back, Escape, and window X: one step back, Discard changes? focuses
 
   click($('button[aria-label="Settings"]'));
   await tick();
-  click($$('[role="dialog"] button').find((b) => b.textContent?.includes("Custom Trays")));
+  click(
+    $$('[role="dialog"] button').find((b) =>
+      b.textContent?.includes("Custom Trays"),
+    ),
+  );
   await tick();
   click($('button[aria-label="Edit Team"]'));
   await tick();
@@ -1071,7 +1161,11 @@ test("phone layout at 320 and 390 px: X stays on same line as field, Your trays 
     await openInbox();
     click($('button[aria-label="Settings"]'));
     await tick();
-    click($$('[role="dialog"] button').find((b) => b.textContent?.includes("Custom Trays")));
+    click(
+      $$('[role="dialog"] button').find((b) =>
+        b.textContent?.includes("Custom Trays"),
+      ),
+    );
     await tick();
 
     // "5 trays are already displayed" appears once above the list, not in every row, with aria-describedby kept
@@ -1090,12 +1184,22 @@ test("phone layout at 320 and 390 px: X stays on same line as field, Your trays 
       expect(firstLine.querySelector('[role="switch"]')).not.toBeNull();
       expect(firstLine.textContent).toContain("Long Tray Name");
       expect(firstLine.textContent).toContain("from:person");
-      expect(secondLine.querySelector('button[aria-label^="Move "]')).not.toBeNull();
-      expect(secondLine.querySelector('button[aria-label^="Edit "]')).not.toBeNull();
-      expect(secondLine.querySelector('button[aria-label^="Remove "]')).not.toBeNull();
+      expect(
+        secondLine.querySelector('button[aria-label^="Move "]'),
+      ).not.toBeNull();
+      expect(
+        secondLine.querySelector('button[aria-label^="Edit "]'),
+      ).not.toBeNull();
+      expect(
+        secondLine.querySelector('button[aria-label^="Remove "]'),
+      ).not.toBeNull();
     }
-    const sw6 = $('button[role="switch"][aria-label="Display Long Tray Name 6"]');
-    const sw7 = $('button[role="switch"][aria-label="Display Long Tray Name 7"]');
+    const sw6 = $(
+      'button[role="switch"][aria-label="Display Long Tray Name 6"]',
+    );
+    const sw7 = $(
+      'button[role="switch"][aria-label="Display Long Tray Name 7"]',
+    );
     const describedById = sw6.getAttribute("aria-describedby");
     expect(describedById).toBeTruthy();
     expect(sw7.getAttribute("aria-describedby")).toBe(describedById);
@@ -1172,6 +1276,8 @@ test("choosing, leaving, or editing the displayed tray rule resets draft opening
     labels: ["INBOX", "UNREAD"],
     date: now - (i + 1) * 1000,
   }));
+  // One tray at a time, so that none takes mail from another.
+  await just(0);
   await openInbox({ messages });
 
   // Add an inbox draft that also matches Team (so openDraft can be triggered in both Inbox and Team).
@@ -1266,7 +1372,7 @@ test("choosing, leaving, or editing the displayed tray rule resets draft opening
   click($("#gmail-in-draft"));
 
   // 1. Choosing Team tray cancels the slow draft, resets scroll/selection to top, and clears wantMore.
-  key("1");
+  await just(1);
   await tick(100);
   gmail.refuse = () => undefined;
   hold.resolve();
@@ -1356,7 +1462,7 @@ test("choosing, leaving, or editing the displayed tray rule resets draft opening
     path === "drafts/d-in-draft" ? hold.promise : undefined;
   click($("#gmail-in-draft"));
 
-  key("0"); // Leave tray back to Inbox
+  await just(0); // Leave tray back to Inbox
   await tick(100);
   gmail.refuse = () => undefined;
   hold.resolve();
@@ -1419,9 +1525,15 @@ test("a tray with few or no matches does not load page after page by itself, whi
     ["e3", { messages: [] }],
   ]);
   const sparsePages = new Map([
-    ["", { messages: [{ id: "hit0", threadId: "t-hit0" }], nextPageToken: "p2" }],
+    [
+      "",
+      { messages: [{ id: "hit0", threadId: "t-hit0" }], nextPageToken: "p2" },
+    ],
     ["p2", { messages: [], nextPageToken: "p3" }],
-    ["p3", { messages: [{ id: "hit1", threadId: "t-hit1" }], nextPageToken: "p4" }],
+    [
+      "p3",
+      { messages: [{ id: "hit1", threadId: "t-hit1" }], nextPageToken: "p4" },
+    ],
     ["p4", { messages: [{ id: "hit2", threadId: "t-hit2" }] }],
   ]);
   let emptyCalls = 0;
@@ -1451,7 +1563,7 @@ test("a tray with few or no matches does not load page after page by itself, whi
               headers: { "Content-Type": "multipart/mixed; boundary=batch_g" },
             });
           }
-          if (q === "in:inbox subject:needle") {
+          if (q === "in:inbox subject:needle -subject:ghost") {
             sparseCalls++;
             const page = sparsePages.get(sp.get("pageToken") ?? "") ?? {
               messages: [],
@@ -1524,9 +1636,7 @@ test("undo of Trash inside a tray puts the message back when it still fits, and 
   expect(gmail.box.get("m1").labels).not.toContain("INBOX");
 
   // Undo -> puts m1 back in Unread tray (INBOX restored, still UNREAD).
-  click(
-    $$("button").find((b) => b.textContent?.includes("Undo")),
-  );
+  click($$("button").find((b) => b.textContent?.includes("Undo")));
   await tick();
   expect(rows()).toEqual(["m1", "m2"]);
   expect(gmail.box.get("m1").labels).toContain("INBOX");
@@ -1538,9 +1648,7 @@ test("undo of Trash inside a tray puts the message back when it still fits, and 
   await tick();
   expect(rows()).toEqual(["m2"]);
   gmail.relabel("m1", [], ["UNREAD"]);
-  click(
-    $$("button").find((b) => b.textContent?.includes("Undo")),
-  );
+  click($$("button").find((b) => b.textContent?.includes("Undo")));
   await tick();
   expect(rows()).toEqual(["m2"]);
   expect(gmail.box.get("m1").labels).toContain("INBOX");
@@ -1796,6 +1904,8 @@ test("review 2: OR trays compare asReturned vs now across list, advanceIfLeaves,
   });
 
   const now = Date.now();
+  // One tray at a time, so that none takes mail from another.
+  await just(0);
   await openInbox({
     messages: [
       {
@@ -1842,7 +1952,7 @@ test("review 2: OR trays compare asReturned vs now across list, advanceIfLeaves,
   });
 
   // 1. "from:alice | is:starred": unstarring bob leaves and advances selection to next row.
-  key("1");
+  await just(1);
   await tick();
   expect(rows()).toEqual(["m-bob-star", "m-alice", "m-work-star"]);
   expect($('button[aria-current="true"]')?.id).toBe("gmail-m-bob-star");
@@ -1852,13 +1962,13 @@ test("review 2: OR trays compare asReturned vs now across list, advanceIfLeaves,
   expect($('button[aria-current="true"]')?.id).toBe("gmail-m-alice");
 
   // Re-star m-bob-star in Inbox and test phone swipe right -> leaves + Undo brings it back!
-  key("0");
+  await just(0);
   await tick();
   expect($('button[aria-current="true"]')?.id).toBe("gmail-m-bob-star");
   key("s");
   await tick();
   coarsePointer = true;
-  key("1");
+  await just(1);
   await tick();
   expect(rows()).toEqual(["m-bob-star", "m-alice", "m-work-star"]);
 
@@ -1893,7 +2003,7 @@ test("review 2: OR trays compare asReturned vs now across list, advanceIfLeaves,
   coarsePointer = false;
 
   // 2. "from:alice | is:unread": opening unread bob keeps it open until Escape, then it leaves!
-  key("2");
+  await just(2);
   await tick();
   expect(rows()).toEqual(["m-bob-unread", "m-alice"]);
   key("Enter");
@@ -1906,13 +2016,13 @@ test("review 2: OR trays compare asReturned vs now across list, advanceIfLeaves,
   expect(rows()).toEqual(["m-alice"]);
 
   // Restore UNREAD on m-bob-unread in Inbox, verify `u` removes it and advances, and refusal restores it.
-  key("0");
+  await just(0);
   await tick();
   key("j");
   expect($('button[aria-current="true"]')?.id).toBe("gmail-m-bob-unread");
   key("u");
   await tick();
-  key("2");
+  await just(2);
   await tick();
   expect(rows()).toEqual(["m-bob-unread", "m-alice"]);
   gmail.refuse = ({ method }) => (method === "POST" ? 400 : undefined);
@@ -1926,13 +2036,13 @@ test("review 2: OR trays compare asReturned vs now across list, advanceIfLeaves,
   gmail.refuse = () => undefined;
 
   // 3. "subject:meeting | is:starred": "Meetings moved" (not starred) is shown and stays.
-  key("3");
+  await just(3);
   await tick();
   expect(rows()).toContain("m-meet");
 
   // 4. "label:Work | is:starred": unstarring stays (and swipe sets leaves: false, no .ghost).
   coarsePointer = true;
-  key("4");
+  await just(4);
   await tick();
   expect(rows()).toContain("m-work-star");
   const workRow = $("#gmail-m-work-star");
@@ -1958,7 +2068,7 @@ test("review 2: OR trays compare asReturned vs now across list, advanceIfLeaves,
   coarsePointer = false;
 
   // 5. Plain "is:unread": opening an unread message keeps it open until the person leaves it.
-  key("5");
+  await just(5);
   await tick();
   expect(rows()).toEqual(["m-bob-unread"]);
   key("Enter");
@@ -2223,6 +2333,8 @@ test("review 19.1: open unread message in Unread tray and OR tray advances or cl
   });
 
   const now = Date.now();
+  // One tray at a time, so that none takes mail from another.
+  await just(0);
   await openInbox({
     messages: [
       {
@@ -2261,7 +2373,7 @@ test("review 19.1: open unread message in Unread tray and OR tray advances or cl
   });
 
   // --- Unread tray (is:unread) ---
-  key("1");
+  await just(1);
   await tick();
   expect(rows()).toEqual(["u1", "u2", "a1", "u3"]);
 
@@ -2333,7 +2445,7 @@ test("review 19.1: open unread message in Unread tray and OR tray advances or cl
   }
 
   // Test Move to trash on the LAST message in Unread tray closes the reader, and Undo restores INBOX.
-  key("0");
+  await just(0);
   await tick();
   // Refresh Inbox so restored labels sync.
   click($('button[aria-label="Refresh"]'));
@@ -2345,7 +2457,7 @@ test("review 19.1: open unread message in Unread tray and OR tray advances or cl
   click($('button[aria-label="Refresh"]'));
   await tick();
 
-  key("1");
+  await just(1);
   await tick();
   expect(rows()).toEqual(["u3"]);
   key("Enter");
@@ -2365,12 +2477,12 @@ test("review 19.1: open unread message in Unread tray and OR tray advances or cl
   gmail.relabel("u1", ["INBOX", "UNREAD"], ["TRASH"]);
   gmail.relabel("a1", ["INBOX", "UNREAD"], ["TRASH"]);
   gmail.relabel("u3", ["INBOX", "UNREAD"], ["TRASH"]);
-  key("0");
+  await just(0);
   await tick();
   click($('button[aria-label="Refresh"]'));
   await tick();
 
-  key("2");
+  await just(2);
   await tick();
   expect(rows()).toEqual(["u1", "a1", "u3"]);
 
@@ -2431,7 +2543,7 @@ test("review 19.1: open unread message in Unread tray and OR tray advances or cl
   // Also check Mark as read by key (U) while reading BEFORE onSeen finishes (body fetch held pending).
   gmail.relabel("u1", ["INBOX", "UNREAD"], ["TRASH"]);
   gmail.relabel("u3", ["INBOX", "UNREAD"], ["TRASH"]);
-  key("0");
+  await just(0);
   await tick();
   click($('button[aria-label="Refresh"]'));
   await tick();
@@ -2462,7 +2574,7 @@ test("review 19.1: open unread message in Unread tray and OR tray advances or cl
   await tick();
 
   // In Unread tray, open fresh1 while body is still loading (UNREAD still set); pressing U marks read and advances to fresh2.
-  key("1");
+  await just(1);
   await tick();
   expect(rows()[0]).toBe("fresh1");
   click($("#gmail-fresh1"));
@@ -2477,7 +2589,7 @@ test("review 19.1: open unread message in Unread tray and OR tray advances or cl
   // In OR tray, open fresh2 while body is still loading (UNREAD still set); pressing U marks read and advances to u1.
   key("Escape");
   await tick();
-  key("2");
+  await just(2);
   await tick();
   expect(rows()[0]).toBe("fresh2");
   click($("#gmail-fresh2"));
@@ -2500,7 +2612,7 @@ test("review 19.1: open unread message in Unread tray and OR tray advances or cl
   });
   key("Escape");
   await tick();
-  key("0");
+  await just(0);
   await tick();
   click($('button[aria-label="Refresh"]'));
   await tick();
@@ -2525,7 +2637,7 @@ test("review 19.1: open unread message in Unread tray and OR tray advances or cl
   gmail.relabel("u3", ["INBOX", "UNREAD"], ["TRASH"]);
   click($('button[aria-label="Refresh"]'));
   await tick();
-  key("2");
+  await just(2);
   await tick();
   expect(rows()).toEqual(["u3"]);
   click($("#gmail-u3"));
@@ -2551,6 +2663,8 @@ test("review 19.2: recall preserves asReturned labels so OR trays do not resurre
   });
 
   const now = Date.now();
+  // One tray at a time, so that none takes mail from another.
+  await just(0);
   await openInbox({
     messages: [
       {
@@ -2598,11 +2712,11 @@ test("review 19.2: recall preserves asReturned labels so OR trays do not resurre
   });
 
   // 1. Prime pages cache for OR trays, Starred, Trash, Drafts, and a Search.
-  key("1"); // AliceOrStar
+  await just(1); // AliceOrStar
   await tick();
   expect(rows()).toEqual(["m-bob-star", "m-alice"]);
 
-  key("2"); // AliceOrUnread
+  await just(2); // AliceOrUnread
   await tick();
   expect(rows()).toEqual(["m-bob-star", "m-bob-unread", "m-alice"]);
 
@@ -2630,6 +2744,7 @@ test("review 19.2: recall preserves asReturned labels so OR trays do not resurre
   expect(rows()).toEqual(["m-bob-star", "m-bob-unread"]);
 
   // Clear search back to Inbox.
+  await just(0);
   type("#gmail-search", "");
   await tick();
   expect(rows()).toEqual(["m-bob-star", "m-bob-unread", "m-alice"]);
@@ -2651,7 +2766,7 @@ test("review 19.2: recall preserves asReturned labels so OR trays do not resurre
     path === "messages" && url.searchParams.get("q")?.includes("is:starred")
       ? holdOrStar.promise
       : undefined;
-  key("1");
+  await just(1);
   await tick(20);
   expect(rows()).toEqual(["m-alice"]);
   // m-alice also shows its NEW star icon immediately.
@@ -2703,7 +2818,10 @@ test("review 19.2: recall preserves asReturned labels so OR trays do not resurre
   expect(rows()).toEqual([]);
 
   // 6. Go OFFLINE: fresh list fetches fail, so every view relies on api.recall!
-  const origOnLine = Object.getOwnPropertyDescriptor(Navigator.prototype, "onLine");
+  const origOnLine = Object.getOwnPropertyDescriptor(
+    Navigator.prototype,
+    "onLine",
+  );
   Object.defineProperty(navigator, "onLine", {
     configurable: true,
     get: () => false,
@@ -2715,6 +2833,7 @@ test("review 19.2: recall preserves asReturned labels so OR trays do not resurre
     throw new TypeError("offline");
   };
 
+  await just(0);
   // Switch to Inbox -> then OR tray 2 (AliceOrUnread): m-bob-star and m-bob-unread stay GONE offline!
   selectValue('select[aria-label="Folder"]', "Inbox");
   await tick();
@@ -2724,11 +2843,11 @@ test("review 19.2: recall preserves asReturned labels so OR trays do not resurre
   expect($("#gmail-m-bob-unread span").className).not.toContain("font-bold");
   expect($("#gmail-m-alice svg.lucide-star")).not.toBeNull();
 
-  key("2"); // AliceOrUnread offline
+  await just(2); // AliceOrUnread offline
   await tick();
   expect(rows()).toEqual(["m-alice"]);
 
-  key("1"); // AliceOrStar offline
+  await just(1); // AliceOrStar offline
   await tick();
   expect(rows()).toEqual(["m-alice"]);
 
@@ -2760,7 +2879,8 @@ test("review 19.2: recall preserves asReturned labels so OR trays do not resurre
   await tick();
   expect(rows()).toEqual(["m-alice"]);
 
-  if (origOnLine) Object.defineProperty(Navigator.prototype, "onLine", origOnLine);
+  if (origOnLine)
+    Object.defineProperty(Navigator.prototype, "onLine", origOnLine);
   else delete navigator.onLine;
   gmail.refuse = () => undefined;
 });

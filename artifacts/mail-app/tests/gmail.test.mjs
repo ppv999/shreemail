@@ -8,7 +8,7 @@ import {
   outgoing,
   reportedOpen,
 } from "../src/gmail/message.ts";
-import { answerTo, replyAllTo, senderAddress, who } from "../src/gmail/people.ts";
+import { answerTo, guessName, replyAllTo, senderAddress, who } from "../src/gmail/people.ts";
 import {
   blocks,
   linked,
@@ -1164,7 +1164,9 @@ test("rows name people, and answers go to an address", async (t) => {
     reply: "Me <me@example.invalid>",
     to: '"Rao, Asha" <asha@example.invalid>, v@example.invalid',
   };
-  assert.equal(who(sent), "To: Rao, Asha, v@example.invalid");
+  assert.equal(who(sent), "To: Rao, Asha, V");
+  const known = (address) => ({ "v@example.invalid": "Vikram" })[address];
+  assert.equal(who(sent, known), "To: Rao, Asha, Vikram");
   assert.equal(answerTo(sent), "asha@example.invalid");
   const note = { ...sent, labels: ["SENT", "INBOX"] };
   assert.equal(who(note), "Me");
@@ -1783,4 +1785,48 @@ test("a message deleted for good since the last visit is known no more", async (
   await next.deleteDraft("gone-d");
   await next.sync();
   assert.ok(!ids(next.knownMatching(() => true)).includes("gone"));
+});
+
+test("the kept inbox is the Inbox itself, whatever is searched for or shown in trays", async (t) => {
+  const { gmail, api } = mailbox(t, { count: 4 });
+  gmail.relabel("m1", ["STARRED"], []);
+  const kept = await keptFrom(api);
+  const home = "in:inbox -is:starred";
+  const next = gmailClient("good", "modify", () => {}, kept);
+  await next.list(home, "", undefined, undefined, undefined, true);
+  assert.deepEqual(ids(next.keep().rows), ["m0", "m2", "m3"]);
+  // The list from last time was for other trays.
+  assert.equal(next.recall("in:inbox"), undefined);
+  await next.list("in:inbox -subject:m0");
+  assert.deepEqual(ids(next.keep().rows), ["m0", "m2", "m3"]);
+  for (let i = 0; i < 12; i++) await next.list(`subject:x${i}`);
+  assert.deepEqual(ids(next.recall(home).rows), ["m0", "m2", "m3"]);
+});
+
+test("find works before any list, and a draft found that way is forgotten with its draft", async (t) => {
+  const { gmail, api } = mailbox(t, { count: 0 });
+  gmail.addDraft({ id: "d", subject: "Harvest", to: "a@example.invalid" });
+  const [[row]] = await api.find(["in:drafts (harvest)"], 5);
+  assert.equal(row.subject, "Harvest");
+  assert.equal(row.draftId, undefined);
+  const draftId = await api.findDraftId("d");
+  await api.updateDraft(draftId, {
+    to: "a@example.invalid",
+    subject: "Sowing",
+    text: "",
+  });
+  assert.equal(api.knownMatching((m) => m.subject === "Harvest").length, 0);
+});
+
+test("a name is made of an address only as well as it can be", () => {
+  const named = {
+    "lisa@entire.example": "Lisa",
+    "ravi.k+list@example.com": "Ravi K",
+    "support@emailit.com": "Emailit",
+    "support@emailit.co.in": "Emailit",
+    "support@mail.ibm.com": "Ibm",
+    "support@app.box.io": "Box",
+  };
+  for (const [address, name] of Object.entries(named))
+    assert.equal(guessName(address), name);
 });

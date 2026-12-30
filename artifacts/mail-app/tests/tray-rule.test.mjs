@@ -12,6 +12,7 @@ import {
   parseTrayRule,
   staysInTray,
   toGmailQuery,
+  withoutTrays,
 } from "../src/gmail/tray-rule.ts";
 
 test("parses all allowed terms and both logical styles (|/& and Gmail OR/AND/space/{})", () => {
@@ -609,4 +610,18 @@ test("notices.html Custom Trays entry uses no long dash", () => {
   const match = /<li>\s*<code>shreemail\.trays:[\s\S]*?<\/li>/.exec(html);
   assert.ok(match, "Expected Custom Trays entry in notices.html");
   assert.equal(/[—–]/.test(match[0]), false);
+});
+
+test("withoutTrays leaves out one term or a group, and skips what makes a search too long", () => {
+  const tree = (line) => parseTrayRule(line).tree;
+  assert.equal(withoutTrays([]), "");
+  assert.equal(
+    withoutTrays([tree("is:unread"), tree("from:a@b.com | is:starred")]),
+    ` -${toGmailQuery(tree("is:unread")).slice(9)} -${toGmailQuery(tree("from:a@b.com | is:starred")).slice(9)}`,
+  );
+  const long = tree(`subject:"${"a".repeat(1500)}"`);
+  assert.equal(
+    withoutTrays([long, long, tree("is:unread")]),
+    withoutTrays([long]) + " -is:unread",
+  );
 });

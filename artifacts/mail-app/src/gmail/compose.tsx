@@ -8,8 +8,9 @@ import {
   type WritingMode,
 } from "@/components/mail/writing-commands";
 import { useReading } from "@/hooks/use-reading";
+import { useLoaded } from "@/hooks/use-loaded";
 import { useBack } from "@/lib/back";
-import { DeleteDraft, Shortcuts } from "./inbox-windows";
+import { DeleteDraft } from "./inbox-windows";
 import {
   readRecipients,
   singleAddress,
@@ -17,6 +18,12 @@ import {
   type Outgoing,
 } from "./message";
 import { Recipients } from "./recipients";
+
+const loadHelp = () => import("./command-menu");
+function Help(props: { several: boolean; onClose: () => void }) {
+  const code = useLoaded(loadHelp, true, props.onClose);
+  return code ? <code.Shortcuts write {...props} /> : null;
+}
 
 type Written = Pick<Outgoing, "to" | "cc" | "bcc" | "subject" | "text">;
 export type Draft = Outgoing & {
@@ -550,7 +557,7 @@ export function GmailCompose({
           </span>
         )}
         <WritingCommands
-          help={(close) => <Shortcuts write several={!!from} onClose={close} />}
+          help={(close) => <Help several={!!from} onClose={close} />}
           busy={!!source || busy}
           form={form}
           mode={mode}
