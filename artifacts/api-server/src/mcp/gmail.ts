@@ -372,14 +372,14 @@ export async function decideGmail(owner: string, id: string, choice: string) {
   await take("sending");
   // Google has not sent it, so it waits for the person again. Not if the inbox
   // was closed meanwhile: then nobody may send from there any more.
-  const wait = async (values: { status: string; sealed?: string }) => {
-    await db
-      .update(requests)
-      .set(values)
-      .where(and(eq(requests.id, id), eq(requests.status, "sending")));
-    if (!(await isOpen(owner, r.address)))
-      await finish(db, id, "cancelled", true);
-  };
+  const wait = (values: { status: string; sealed?: string }) =>
+    db.transaction(async (tx) => {
+      const open = await isOpen(tx, owner, r.address);
+      await tx
+        .update(requests)
+        .set(open ? values : { status: "cancelled", sealed: "" })
+        .where(and(eq(requests.id, id), eq(requests.status, "sending")));
+    });
   let answer;
   let sent = false;
   const send = async () => {

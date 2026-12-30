@@ -52,13 +52,18 @@ async function linkOf(owner: string, mailbox: string) {
   return row;
 }
 
-/** Whether assistants may still use this mailbox. */
-export const isOpen = async (owner: string, address: string) =>
+/** Whether assistants may still use this mailbox. Closing it waits for `tx`. */
+export const isOpen = async (
+  tx: Pick<typeof db, "select">,
+  owner: string,
+  address: string,
+) =>
   !!(
-    await db
+    await tx
       .select({ address: gmailAgents.address })
       .from(gmailAgents)
       .where(of(owner, address))
+      .for("key share")
   ).length;
 
 /** This person's mailboxes, and which of them assistants may use. */

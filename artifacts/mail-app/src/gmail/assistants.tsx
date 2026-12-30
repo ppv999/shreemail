@@ -264,7 +264,9 @@ function Asks({ active }: { active: boolean }) {
   const waiting = on.state?.gmail?.requests ?? [];
   const [first] = waiting;
   useEffect(() => {
-    if (!active) setOpen(false);
+    if (active) return;
+    setOpen(false);
+    setTrouble("");
   }, [active]);
   // The inbox makes room, so nothing at its lower edge is covered.
   const shown = active && !open && !!first;
