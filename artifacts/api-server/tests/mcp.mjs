@@ -278,6 +278,88 @@ try {
     text: "Hello",
   });
   assert.equal((await inspect()).profile.snippets.length, 1);
+  // Custom Trays of Gmail: only with their own permission, and only one's own.
+  assert(!chat.names.includes("list_trays"));
+  await call("create_tray", { name: "Bank", rule: "from:@bank.example" }, false);
+  for (const [who, address] of [
+    [a, "First@fixture.example"],
+    [b, "other@fixture.example"],
+  ])
+    await pool.query(
+      "insert into gmail_accounts(owner,address,access) values($1,$2,'modify')",
+      [who, address],
+    );
+  await pool.query(
+    "insert into gmail_more(owner,address,access) values($1,'second@fixture.example','readonly')",
+    [a],
+  );
+  const bank = await call("create_tray", {
+    name: "Bank",
+    rule: "from:@bank.example",
+  });
+  assert.equal(bank.inbox, "First@fixture.example");
+  assert.equal(bank.trays[0].shows, "Shows inbox mail from @bank.example.");
+  const two = await call("create_tray", {
+    name: "Ana",
+    rule: "from:ana@acme.example & is:unread",
+    position: 1,
+  });
+  assert.deepEqual(
+    two.trays.map((t) => [t.position, t.name, t.displayed]),
+    [
+      [1, "Ana", true],
+      [2, "Bank", true],
+    ],
+  );
+  const [ana] = two.trays;
+  const third = await call("update_tray", {
+    id: ana.id,
+    name: "Ana B",
+    displayed: false,
+    position: 9,
+  });
+  assert.deepEqual(
+    third.trays.map((t) => [t.name, t.displayed]),
+    [
+      ["Bank", true],
+      ["Ana B", false],
+    ],
+  );
+  // Plain words, mixed AND and OR, an unknown tray, a foreign inbox.
+  await call("create_tray", { name: "Bad", rule: "invoice" }, false);
+  await call("create_tray", { name: "Bad", rule: "from:a & from:b | from:c" }, false);
+  await call("update_tray", { id: "tray-none", name: "Bad" }, false);
+  await call("delete_tray", { id: "tray-none" }, false);
+  await call(
+    "create_tray",
+    { inbox: "other@fixture.example", name: "Bad", rule: "is:unread" },
+    false,
+  );
+  await call("create_tray", {
+    inbox: "SECOND@fixture.example",
+    name: "Second",
+    rule: "is:starred",
+  });
+  // Ten at once: none gets lost, and there are never more than five tabs.
+  await Promise.all(
+    Array.from({ length: 10 }, (_, i) =>
+      call("create_tray", { name: "T" + i, rule: "subject:t" + i }),
+    ),
+  );
+  const { inboxes } = await call("list_trays");
+  assert.deepEqual(
+    inboxes.map((one) => [
+      one.inbox,
+      one.trays.length,
+      one.trays.filter((t) => t.displayed).length,
+    ]),
+    [
+      ["First@fixture.example", 12, 5],
+      ["second@fixture.example", 1, 1],
+    ],
+  );
+  const after = await call("delete_tray", { id: ana.id });
+  assert.equal(after.trays.length, 11);
   const grant = (await inspect()).grants[0];
   await change("revoke", grant.id);
   assert.equal(
@@ -293,7 +375,7 @@ try {
   assert((await synthetic.read(a, 1)).sample);
   assert.equal(await synthetic.send({}, a, {}, "local"), "synthetic");
   console.log(
-    "PASS OAuth, PKCE, refresh, two clients, consent, isolation, drafts, approvals, cancellation, single trial send, profile, revocation, synthetic Gmail.",
+    "PASS OAuth, PKCE, refresh, two clients, consent, isolation, drafts, approvals, cancellation, single trial send, profile, Custom Trays, revocation, synthetic Gmail.",
     claude.names.length,
     "tools",
   );

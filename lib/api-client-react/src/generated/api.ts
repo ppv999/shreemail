@@ -51,6 +51,8 @@ import type {
   MailboxSummary,
   SignOut,
   TimeSpent,
+  TraysChange,
+  TraysState,
   WritingInput,
   WritingResult
 } from './api.schemas';
@@ -1730,6 +1732,78 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
         TContext
       > => {
       return useMutation(getChangeGmailMutationOptions(options), queryClient);
+    }
+
+export const getSyncTraysUrl = () => {
+
+
+
+
+  return `/api/gmail/trays`
+}
+
+/**
+ * Reads the Custom Trays of one mailbox, or saves them when they come along
+ */
+export const syncTrays = async (traysChange: TraysChange, options?: Parameters<typeof customFetch>[1]): Promise<TraysState> => {
+
+  return customFetch<TraysState>(getSyncTraysUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(traysChange)
+  }
+);}
+
+
+
+
+
+export const getSyncTraysMutationKey = () => ['syncTrays'] as const;
+
+export const getSyncTraysMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof syncTrays>>, TError,SyncTraysMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof syncTrays>>, TError,SyncTraysMutationVariables, TContext> => {
+
+const mutationKey = getSyncTraysMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof syncTrays>>, SyncTraysMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  syncTrays(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SyncTraysMutationResult = NonNullable<Awaited<ReturnType<typeof syncTrays>>>
+    export type SyncTraysMutationBody = BodyType<TraysChange>
+    export type SyncTraysMutationError = ErrorType<unknown>
+    export type SyncTraysMutationVariables = {data: BodyType<TraysChange>}
+
+    /** Reads the Custom Trays of one mailbox, or saves them when they come along */
+export const useSyncTrays = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof syncTrays>>, TError,SyncTraysMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof syncTrays>>,
+        TError,
+        SyncTraysMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSyncTraysMutationOptions(options), queryClient);
     }
 
 export const getGetAISettingsUrl = () => {

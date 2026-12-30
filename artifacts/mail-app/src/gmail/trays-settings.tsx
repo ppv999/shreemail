@@ -4,14 +4,16 @@ import { TrayEditor, type TrayEditorHandle } from "./tray-editor";
 import {
   accountDomain,
   isPublicMailDomain,
-  MAX_DISPLAYED_TRAYS,
-  MAX_SAVED_TRAYS,
   parseTeamDomain,
   parseVipAddresses,
   STATIC_PRESETS,
-  useTrays,
+  useTrayEdits,
+} from "./edit-trays";
+import {
+  MAX_DISPLAYED_TRAYS,
+  MAX_SAVED_TRAYS,
   type ResolvedTray,
-} from "./trays";
+} from "./tray-rule";
 import { TrayIcon } from "./trays-bar";
 
 type PresetPrompt = "vip" | "team" | null;
@@ -32,7 +34,7 @@ export function TraysSettings({
   hideEditorHeader?: boolean;
   onEditorChange?: (editor: TrayEditorHandle | null) => void;
 }) {
-  const store = useTrays(address);
+  const store = useTrayEdits(address);
   const [editing, setEditing] = useState<
     { mode: "new" } | { mode: "edit"; tray: ResolvedTray } | null
   >(() => {

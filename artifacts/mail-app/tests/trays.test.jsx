@@ -7,19 +7,15 @@ import {
   configureAI,
   getAISettings,
   getGmail,
+  syncTrays,
 } from "@workspace/api-client-react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { setReading } from "@/hooks/use-reading";
-import {
-  addTray,
-  loadTrays,
-  moveTray,
-  removeTray,
-  traysStorageKey,
-  updateTray,
-} from "@/gmail/trays";
+import { addTray, moveTray, removeTray, updateTray } from "@/gmail/edit-trays";
+import { keepTrays, merge } from "@/gmail/sync-trays";
+import { loadTrays, traysStorageKey } from "@/gmail/trays";
 import { TraysBar } from "@/gmail/trays-bar";
-import { parseTrayRule } from "@/gmail/tray-rule";
+import { cleanTrays, parseTrayRule } from "@/gmail/tray-rule";
 import GmailPage from "@/pages/gmail";
 // Loads when first opened. Here beforehand, so no test waits for it.
 import "@/gmail/command-menu";
@@ -36,6 +32,9 @@ vi.mock("@workspace/api-client-react", async (original) => ({
   getAISettings: vi.fn(),
   configureAI: vi.fn(),
   assistMail: vi.fn(),
+  syncTrays: vi.fn(async () => {
+    throw Error("offline");
+  }),
 }));
 
 let root, gmail, coarsePointer, wideScreen;
@@ -1415,7 +1414,7 @@ test("choosing, leaving, or editing the displayed tray rule resets draft opening
   expect($('button[aria-current="true"]')?.id).toBe("gmail-m0");
 
   // 3. Leaving the tray back to Inbox resets slow draft, scroll/selection to top, and wantMore.
-  const { updateTray } = await import("@/gmail/trays");
+  const { updateTray } = await import("@/gmail/edit-trays");
   updateTray("maya@acme.com", t1.tray.id, { rule: "from:@acme.com" });
   await tick(100);
   // Arm wantMore by moving to the end of Team, and disable canPredict() so only stale wantMore could load Inbox page 2.
@@ -2883,4 +2882,111 @@ test("review 19.2: recall preserves asReturned labels so OR trays do not resurre
     Object.defineProperty(Navigator.prototype, "onLine", origOnLine);
   else delete navigator.onLine;
   gmail.refuse = () => undefined;
+});
+
+const saved = (...trays) => ({
+  showIcon: true,
+  trays: trays.map(([id, name, rule, displayed = true]) => ({
+    id,
+    name,
+    rule,
+    displayed,
+  })),
+});
+const names = (state) => state.trays.map((t) => t.name);
+
+test("changes on both sides come together, tray by tray", () => {
+  const one = ["a", "Ana", "from:ana@acme.com"],
+    two = ["b", "Bills", "subject:bill"],
+    three = ["c", "New", "is:unread"];
+  const base = cleanTrays(saved(one, two));
+  const at = (...trays) => cleanTrays(saved(...trays));
+  // Only one side changed.
+  expect(names(merge(base, base, at(two)))).toEqual(["Bills"]);
+  expect(names(merge(base, at(two), base))).toEqual(["Bills"]);
+  // Made there, renamed here.
+  const mine = at(["a", "Ana B", one[2]], two);
+  expect(names(merge(base, mine, at(one, two, three)))).toEqual([
+    "Ana B",
+    "Bills",
+    "New",
+  ]);
+  // Deleted here and there, each another one.
+  expect(names(merge(base, at(one), at(two)))).toEqual([]);
+  // Deleted there but changed here: it stays.
+  expect(names(merge(base, mine, at(two)))).toEqual(["Bills", "Ana B"]);
+  // Moved there while one was renamed here.
+  expect(names(merge(base, mine, at(two, one)))).toEqual(["Bills", "Ana B"]);
+  // The same tray made in two browsers is one.
+  expect(
+    names(merge(cleanTrays({}), at(three), at(["d", three[1], three[2]], two))),
+  ).toEqual(["New", "Bills"]);
+});
+
+test("trays go to the server and come back from it", async () => {
+  const address = "sync@acme.com";
+  const server = { mailbox: "box", version: 0, saved: saved() };
+  let clash = false;
+  vi.mocked(syncTrays).mockImplementation(async (body) => {
+    expect(body.address).toBe(address);
+    if (body.saved) {
+      if (clash) {
+        clash = false;
+        server.version++;
+        server.saved = saved(...server.saved.trays.map(Object.values), [
+          "z",
+          "Late",
+          "is:starred",
+        ]);
+      }
+      if (body.version !== server.version)
+        throw Object.assign(Error(), { status: 409 });
+      server.version++;
+      server.saved = body.saved;
+    }
+    return { ...server };
+  });
+  const added = addTray(address, { name: "Mine", rule: "is:unread" });
+  let stop = keepTrays(address);
+  await tick(10);
+  expect(names(server.saved)).toEqual(["Mine"]);
+  expect(server.version).toBe(1);
+
+  // An assistant adds one. It is here when the person looks again.
+  server.version++;
+  server.saved = saved(...server.saved.trays.map(Object.values), [
+    "x",
+    "Bank",
+    "from:@bank.com",
+  ]);
+  window.dispatchEvent(new Event("focus"));
+  await tick(300);
+  expect(names(loadTrays(address))).toEqual(["Mine", "Bank"]);
+  expect(server.version).toBe(2);
+
+  // Renamed here while something was added there at the same moment.
+  clash = true;
+  updateTray(address, added.tray.id, { name: "Unread" });
+  await tick(600);
+  expect(names(loadTrays(address))).toEqual(["Unread", "Bank", "Late"]);
+  expect(names(server.saved)).toEqual(["Unread", "Bank", "Late"]);
+
+  // Deleted while offline: gone there too, once it is back.
+  stop();
+  removeTray(address, "x");
+  await tick(600);
+  expect(names(server.saved)).toContain("Bank");
+  stop = keepTrays(address);
+  await tick(10);
+  expect(names(server.saved)).toEqual(["Unread", "Late"]);
+
+  // The inbox was linked anew, so the server knows nothing: all goes back up.
+  Object.assign(server, { version: 0, saved: saved() });
+  window.dispatchEvent(new Event("focus"));
+  await tick(300);
+  expect(names(server.saved)).toEqual(["Unread", "Late"]);
+  const calls = vi.mocked(syncTrays).mock.calls.length;
+  await tick(5000);
+  expect(vi.mocked(syncTrays).mock.calls.length).toBe(calls);
+  stop();
 });

@@ -400,8 +400,48 @@ try {
   google.down = false;
   assert.equal((await change(ann, { action: "unlink" })).revoked, true);
 
-  // Leaving takes every mailbox along, and ends each at Google.
+  // Custom Trays stay with their mailbox and their person, and go with the link.
   await link(ann, "modify", other);
+  {
+    const trays = (who, body, status) =>
+      who.ask("/gmail/trays", { method: "POST", body, status });
+    const address = other.email;
+    const none = await trays(ann, { address });
+    assert.deepEqual(
+      [none.version, none.saved],
+      [0, { showIcon: true, trays: [] }],
+    );
+    const mine = {
+      showIcon: false,
+      trays: [{ id: "one", name: "Ana", rule: "from:ana", displayed: true }],
+    };
+    const upper = address.toUpperCase();
+    const first = await trays(ann, { address: upper, version: 0, saved: mine });
+    assert.deepEqual([first.version, first.saved], [1, mine]);
+    assert.deepEqual(await trays(ann, { address }), first);
+    await trays(ann, { address, version: 0, saved: mine }, 409);
+    await trays(ann, { address: third.email }, 404);
+    await trays(bob, { address }, 404);
+    // Anything a browser may not make itself is left out.
+    const odd = await trays(ann, {
+      address,
+      version: 1,
+      saved: {
+        showIcon: true,
+        trays: [
+          ...mine.trays,
+          { id: "two", name: "Bad", rule: "all my words", displayed: true },
+        ],
+      },
+    });
+    assert.deepEqual(odd.saved.trays, mine.trays);
+    await change(ann, { action: "unlink" });
+    await trays(ann, { address }, 404);
+    await link(ann, "modify", other);
+    assert.equal((await trays(ann, { address })).version, 0);
+  }
+
+  // Leaving takes every mailbox along, and ends each at Google.
   await link(ann, "modify", third);
   const ends = revoked.length;
   await ann.ask("/account", { method: "DELETE", status: 204 });
