@@ -64,7 +64,7 @@ function startEarly(base: string): Plugin {
           var ask=page==="/"&&!linked?"/gmail":"";
           if(signedIn&&page==="/")page=gmail?"/gmail":"/inbox";
           ask=asks[ask||page];
-          if(ask&&page==="/gmail"){var name=/^[\\w-]{16}$/,box=direct&&new URLSearchParams(location.search).get("mailbox")||"";if(!name.test(box))try{var known=JSON.parse(localStorage.getItem("shreemail.gmail.mailboxes"));box=known.owner===who&&known.list.some(function(one){return one.id===known.open})?known.open:""}catch(e){box=""}if(typeof box==="string"&&name.test(box))ask+="?mailbox="+box}
+          if(ask&&page==="/gmail"){var name=/^[\\w-]{16}$/,box=direct&&new URLSearchParams(location.search).get("mailbox")||"";if(!name.test(box))try{var known=JSON.parse(localStorage.getItem("shreemail.gmail.mailboxes"));box=known.owner===who?known.list[0].id:""}catch(e){box=""}if(typeof box==="string"&&name.test(box))ask+="?mailbox="+box}
           if(signedIn&&(page==="/inbox"||page==="/gmail"&&!/ none$/.test(linked)))frame="mail";
           else if(page==="/demo")frame="demo";
           else if(!signedIn)frame=page==="/"?"home":page==="/sign-in"?"sign-in":"";

@@ -1,9 +1,10 @@
 import type { GmailMailbox } from "@workspace/api-client-react";
 
-// Which mailboxes the tabs show, and which one was open last, so both are there
-// before the server has answered. Only kept by somebody who linked several.
+// Which mailboxes the tabs show, in the order this person gave them, so they are
+// there before the server has answered. The first one opens when the app does.
+// Only kept by somebody who linked several.
 const place = "shreemail.gmail.mailboxes";
-type Known = { owner: string; open: string; list: GmailMailbox[] };
+type Known = { owner: string; list: GmailMailbox[] };
 const name = /^[\w-]{16}$/;
 
 /** What is kept. Another person's, or a damaged one, is removed. */
@@ -14,15 +15,14 @@ export function knownMailboxes(owner: string | undefined): Known | undefined {
     const found = JSON.parse(text) as Known;
     if (
       found?.owner === owner &&
-      typeof found.open === "string" &&
+      found.list.length > 0 &&
       found.list.every(
         ({ id, address, access }) =>
           typeof id === "string" &&
           name.test(id) &&
           typeof address === "string" &&
           (access === "readonly" || access === "modify"),
-      ) &&
-      found.list.some(({ id }) => id === found.open)
+      )
     )
       return found;
   } catch {
@@ -31,18 +31,11 @@ export function knownMailboxes(owner: string | undefined): Known | undefined {
   forgetMailboxes();
   return;
 }
-export function knowMailboxes(
-  owner: string,
-  open: string | undefined,
-  list: GmailMailbox[],
-) {
-  // The one in front can be gone, with only something unsent keeping its tab.
-  if (!list.some(({ id }) => id === open))
-    open = (list.find((one) => one.linked) ?? list[0])?.id;
+export function knowMailboxes(owner: string, list: GmailMailbox[]) {
   try {
     // Somebody left with one of several stays here: other tabs have to notice.
-    if (open && (list.length > 1 || (list.length && knownMailboxes(owner))))
-      localStorage.setItem(place, JSON.stringify({ owner, open, list }));
+    if (list.length > 1 || (list.length && knownMailboxes(owner)))
+      localStorage.setItem(place, JSON.stringify({ owner, list }));
     else if (!list.length) localStorage.removeItem(place);
   } catch {
     /* Storage may be blocked. */

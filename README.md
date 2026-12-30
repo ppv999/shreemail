@@ -12,7 +12,7 @@ ShreeMail is a web inbox for the Gmail account you already have. One key for eac
 - **It shows at once.** Your change is on the screen before Gmail has answered, and is taken back if Gmail refuses.
 - **The next message is ready.** ShreeMail reads a little ahead, so opening one rarely means waiting.
 - **Ten seconds to change your mind.** Every message you send can be called back.
-- **Up to five Gmail accounts.** Each has a tab in the top bar, with its own drafts. One shortcut changes between them.
+- **Up to five Gmail accounts.** Each has a tab in the top bar, with its own drafts. Drag the tabs into your own order: the leftmost one opens first. One shortcut changes between them.
 
 ## Light and dark
 

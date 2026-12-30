@@ -3137,7 +3137,7 @@ async function openTwo({ search = "", known = true } = {}) {
   if (known)
     localStorage.setItem(
       "shreemail.gmail.mailboxes",
-      JSON.stringify({ owner: "user_1", open: boxes[0].id, list: mailboxes }),
+      JSON.stringify({ owner: "user_1", list: mailboxes }),
     );
   history.replaceState(null, "", "/gmail" + search);
   await draw();
@@ -3167,10 +3167,174 @@ test("several inboxes are tabs, and a click or a key changes between them", asyn
   key("3", { altKey: true, code: "Digit3" });
   key("1", { code: "Digit1" });
   expect(rows()).toEqual(["w0"]);
-  // The one open last opens first next time.
-  expect(
-    JSON.parse(localStorage.getItem("shreemail.gmail.mailboxes")).open,
-  ).toBe(boxes[1].id);
+});
+
+const pointer = (type, x, on = window, more = {}) =>
+  act(() => {
+    const e = new MouseEvent(type, {
+      bubbles: true,
+      cancelable: true,
+      clientX: x,
+      buttons: more.buttons ?? 1,
+    });
+    Object.assign(e, { pointerId: 1, isPrimary: true, pointerType: "mouse" });
+    if (more.pointerType) e.pointerType = more.pointerType;
+    on.dispatchEvent(e);
+  });
+/** Tabs of 100 pixels each, as jsdom has no layout. */
+async function layTabs() {
+  await act(() => import("../src/gmail/move-tabs"));
+  await tick();
+  const strip = $('nav[aria-label="Inboxes"]');
+  strip.getBoundingClientRect = () => ({ left: 0, right: 200, width: 200 });
+  [...strip.children].forEach((tab) => {
+    tab.getBoundingClientRect = () => {
+      const left = [...strip.children].indexOf(tab) * 100;
+      return { left, right: left + 100, width: 100 };
+    };
+  });
+  return strip;
+}
+
+test("a tab dragged to the left opens first next time", async () => {
+  await openTwo();
+  const strip = await layTabs();
+  const work = button("work@example.invalid");
+  pointer("pointerdown", 150, work);
+  pointer("pointermove", 90);
+  pointer("pointerup", 60);
+  await click(work);
+  expect(tabs()).toEqual(["work@example.invalid", "*me@example.invalid"]);
+  expect(rows()).toEqual(["m0"]);
+  // The keys count from the left too.
+  key("1", { altKey: true, code: "Digit1" });
+  await tick();
+  expect(rows()).toEqual(["w0"]);
+  key("2", second);
+  // What the server says later does not put them back.
+  vi.setSystemTime(Date.now() + 3_600_000);
+  await click($('[aria-label="Refresh"]'));
+  await tick();
+  expect(tabs()).toEqual(["work@example.invalid", "*me@example.invalid"]);
+  expect(strip.children[0].style.cssText).toBe("");
+  // The list kept for next time is the one of the first tab.
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+  act(() => void document.dispatchEvent(new Event("visibilitychange")));
+  hidden.mockRestore();
+  expect(JSON.parse(localStorage.getItem("shreemail.inbox")).address).toBe(
+    "work@example.invalid",
+  );
+  await act(async () => root.unmount());
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+  await draw();
+  await tick();
+  expect(tabs()).toEqual(["*work@example.invalid", "me@example.invalid"]);
+  expect(rows()).toEqual(["w0"]);
+});
+
+test("another order made in a second tab of the browser is taken over", async () => {
+  const { answer, mailboxes } = await openTwo();
+  const third = { ...mailboxes[0], id: "CCCCCCCCCCCCCCCC", address: "c@x.y" };
+  const place = "shreemail.gmail.mailboxes";
+  const list = [mailboxes[1], mailboxes[0]];
+  localStorage.setItem(place, JSON.stringify({ owner: "user_1", list }));
+  // This page had the other one first, and no longer keeps its list.
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+  act(() => void document.dispatchEvent(new Event("visibilitychange")));
+  hidden.mockRestore();
+  expect(localStorage.getItem("shreemail.inbox")).toBeNull();
+  getGmail.mockImplementation(async (asked) =>
+    answer(asked?.mailbox, [third, ...mailboxes]),
+  );
+  vi.setSystemTime(Date.now() + 3_600_000);
+  await click($('[aria-label="Refresh"]'));
+  await tick();
+  expect(tabs()).toEqual([
+    "work@example.invalid",
+    "*me@example.invalid",
+    "c@x.y",
+  ]);
+  expect(JSON.parse(localStorage.getItem(place)).list).toHaveLength(3);
+});
+
+test("a move that the browser breaks off leaves the tabs as they were", async () => {
+  await openTwo();
+  await layTabs();
+  const work = button("work@example.invalid");
+  for (const end of [
+    () => pointer("pointercancel", 20),
+    () => pointer("blur", 0),
+    () => pointer("pointermove", 20, window, { buttons: 0 }),
+  ]) {
+    pointer("pointerdown", 150, work);
+    pointer("pointermove", 20);
+    expect(work.style.transform).not.toBe("");
+    end();
+    pointer("pointerup", 20);
+    expect(work.style.cssText).toBe("");
+    expect(tabs()).toEqual(["*me@example.invalid", "work@example.invalid"]);
+  }
+});
+
+test("tabs can be moved when the browser keeps nothing", async () => {
+  await openTwo();
+  await layTabs();
+  const blocked = () => {
+    throw Error("blocked");
+  };
+  const spies = ["getItem", "setItem", "removeItem"].map((name) =>
+    vi.spyOn(Storage.prototype, name).mockImplementation(blocked),
+  );
+  pointer("pointerdown", 150, button("work@example.invalid"));
+  pointer("pointermove", 20);
+  pointer("pointerup", 20);
+  await tick();
+  spies.forEach((spy) => spy.mockRestore());
+  expect(tabs()).toEqual(["work@example.invalid", "*me@example.invalid"]);
+});
+
+test("a small move is a click, and Escape puts a dragged tab back", async () => {
+  await openTwo();
+  await layTabs();
+  const work = button("work@example.invalid");
+  pointer("pointerdown", 150, work);
+  pointer("pointermove", 147);
+  pointer("pointerup", 147);
+  await click(work);
+  expect(tabs()).toEqual(["me@example.invalid", "*work@example.invalid"]);
+  pointer("pointerdown", 150, work);
+  pointer("pointermove", 20);
+  key("Escape");
+  pointer("pointermove", 10);
+  pointer("pointerup", 10);
+  await tick();
+  expect(tabs()).toEqual(["me@example.invalid", "*work@example.invalid"]);
+  expect(work.style.cssText).toBe("");
+});
+
+test("a finger rests on a tab before it moves it, or else it scrolls", async () => {
+  await openTwo();
+  const strip = await layTabs();
+  const work = button("work@example.invalid");
+  const touch = { pointerType: "touch" };
+  const scrolls = () =>
+    strip.dispatchEvent(new Event("touchmove", { cancelable: true }));
+  pointer("pointerdown", 150, work, touch);
+  pointer("pointermove", 60, window, touch);
+  await tick(400);
+  expect(scrolls()).toBe(true);
+  pointer("pointerup", 60, window, touch);
+  expect(tabs()[0]).toBe("*me@example.invalid");
+  pointer("pointerdown", 150, work, touch);
+  await tick(400);
+  expect(scrolls()).toBe(false);
+  pointer("pointermove", 60, window, touch);
+  pointer("pointerup", 60, window, touch);
+  expect(tabs()).toEqual(["work@example.invalid", "*me@example.invalid"]);
+  // A touch may end without a click, and then the next one counts again.
+  await tick();
+  await click(work);
+  expect(tabs()[0]).toBe("*work@example.invalid");
 });
 
 test("the other inboxes load quietly, so changing to them asks for nothing", async () => {
@@ -3317,8 +3481,7 @@ test("a message begun in an inbox disconnected elsewhere stays in reach", async 
   expect(tabs()).toEqual(["*me@example.invalid", "work@example.invalid"]);
   // What is kept on the device names only what is still linked.
   const kept = JSON.parse(localStorage.getItem("shreemail.gmail.mailboxes"));
-  expect(kept.open).toBe(boxes[0].id);
-  expect(kept.list).toHaveLength(1);
+  expect(kept.list.map(({ id }) => id)).toEqual([boxes[0].id]);
   key("2", second);
   await tick();
   expect(
@@ -3441,11 +3604,11 @@ test("after signing out elsewhere nothing about inboxes is written again", async
 test("a damaged or foreign entry about inboxes is removed", () => {
   const place = "shreemail.gmail.mailboxes";
   const list = [{ id: boxes[0].id, address: "a", access: "modify" }];
-  const good = { owner: "user_1", open: boxes[0].id, list };
+  const good = { owner: "user_1", list };
   for (const [entry, owner] of [
     [good, "user_2"],
     [good, undefined],
-    [{ ...good, open: "x" }, "user_1"],
+    [{ ...good, list: [] }, "user_1"],
     [{ ...good, list: [{ ...list[0], id: 1234567890123456 }] }, "user_1"],
   ]) {
     localStorage.setItem(place, JSON.stringify(entry));
