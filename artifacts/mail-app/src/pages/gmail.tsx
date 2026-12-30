@@ -75,7 +75,7 @@ export default function GmailPage({
   }));
   const [view, setView] = useState<View>(() => {
     const list = came.known?.list ?? [];
-    const first = slot(0, came.mailbox ?? came.known?.open);
+    const first = slot(0, came.mailbox ?? list[0]?.id);
     first.box = list.find(({ id }) => id === first.id);
     return { list, slots: [first], front: 0 };
   });
@@ -105,8 +105,19 @@ export default function GmailPage({
   );
   const several = shown.length > 1;
 
+  /**
+   * The server has an order of its own. The person's is kept here, and another
+   * tab may have changed it. What is new goes last.
+   */
+  function inOrder(list: GmailMailbox[]) {
+    const order = (knownMailboxes(owner) ?? latest.current).list;
+    const place = ({ id }: GmailMailbox) =>
+      order.findIndex((one) => one.id === id) >>> 0;
+    return [...list].sort((a, b) => place(a) - place(b));
+  }
   function change(next: Partial<View>) {
-    const { list, slots, front } = { ...latest.current, ...next };
+    const { slots, front, ...rest } = { ...latest.current, ...next };
+    const list = inOrder(rest.list);
     latest.current = {
       list,
       front,
@@ -133,8 +144,8 @@ export default function GmailPage({
    */
   function note(fresh = false) {
     if (!isHere(owner)) return;
-    const { list, slots, front } = latest.current;
-    knowMailboxes(owner, slots.find(({ key }) => key === front)?.id, list);
+    const { list } = latest.current;
+    knowMailboxes(owner, list);
     const kept = fresh ? keptInbox(owner) : undefined;
     if (kept && !list.some((one) => one.linked && one.address === kept.address))
       dropInbox();
@@ -158,7 +169,15 @@ export default function GmailPage({
     const next = there ?? slot(++last.current, id);
     change({ slots: there ? slots : [...slots, next], front: next.key });
     setTold("");
+  });
+  const move = useStable((from: number, to: number) => {
+    const list = [...latest.current.list];
+    const now = list.findIndex(({ id }) => id === shown[from]?.id);
+    if (now < 0) return;
+    list.splice(to, 0, ...list.splice(now, 1));
+    latest.current = { ...latest.current, list };
     note();
+    change({});
   });
   /** What the server said about the mailbox in this slot, and about the rest. */
   const heard = useStable((key: number, found: GmailState) => {
@@ -185,6 +204,7 @@ export default function GmailPage({
   const gone = useStable(
     (key: number, list: GmailMailbox[], why: string = "") => {
       let { slots, front } = latest.current;
+      list = inOrder(list);
       slots = slots.filter((one) => one.key !== key);
       if (key === front) {
         const id = (list.find((one) => one.linked) ?? list[0])?.id;
@@ -262,8 +282,16 @@ export default function GmailPage({
   }, [next]);
 
   const tabs = useMemo(
-    () => <Mailboxes list={shown} open={open} onOpen={choose} onAdd={add} />,
-    [shown, open, choose, add],
+    () => (
+      <Mailboxes
+        list={shown}
+        open={open}
+        onOpen={choose}
+        onMove={move}
+        onAdd={add}
+      />
+    ),
+    [shown, open, choose, move, add],
   );
   return (
     <>
@@ -273,6 +301,7 @@ export default function GmailPage({
           owner={owner}
           active={active && key === front}
           front={key === front}
+          first={!list.length || id === list[0].id}
           id={id}
           known={box}
           several={several}
@@ -308,6 +337,7 @@ function Mailbox({
   owner,
   active,
   front,
+  first,
   id,
   known,
   several,
@@ -325,6 +355,8 @@ function Mailbox({
   owner: string;
   active: boolean;
   front: boolean;
+  /** The one that opens next time, so its list is the one to keep. */
+  first: boolean;
   /** Which mailbox. Not known yet for somebody with only one. */
   id?: string;
   /** What this device or the server last said about it. */
@@ -445,9 +477,10 @@ function Mailbox({
   // The last moment a browser promises before a page may be gone.
   const keep = useStable(() => {
     if (!document.hidden || !shown.current || !keeps.current) return;
-    if (!inFront.current || known?.linked === false) return;
+    if (!first || known?.linked === false) return;
     // Asked again here: not every browser tells one tab about another.
     if (!isHere(owner) || !stays()) return;
+    if (id && (knownMailboxes(owner)?.list[0].id ?? id) !== id) return;
     const inbox = running.current?.keep();
     if (inbox) keepInbox(owner, shown.current, inbox);
   });
