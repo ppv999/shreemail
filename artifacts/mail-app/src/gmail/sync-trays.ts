@@ -1,7 +1,6 @@
 import { syncTrays } from "@workspace/api-client-react";
 import {
   cleanTrays,
-  NO_TRAYS,
   saveable,
   type ResolvedTray,
   type TrayState,
@@ -66,10 +65,6 @@ export function merge(
   const trays = [...new Set([...order(first), ...order(second)])].flatMap(
     (id): ResolvedTray[] => {
       const [was, here, there] = [base, mine, theirs].map((s) => find(s, id));
-      // Made in two browsers before the server knew of either.
-      const twin = (t: ResolvedTray) =>
-        t.name === here?.name && t.rule === here.rule;
-      if (!was && !there && theirs.trays.some(twin)) return [];
       const kept = same(here, was)
         ? there
         : (here ?? (same(there, was) ? undefined : there));
@@ -82,6 +77,23 @@ export function merge(
   });
 }
 
+/**
+ * Both sides when there is nothing they agreed on: the first time in this
+ * browser, or after the mailbox was linked anew. What the server has counts, and
+ * what only this browser has comes after it.
+ */
+export function join(mine: TrayState, theirs: TrayState): TrayState {
+  const only = mine.trays.filter(
+    (here) =>
+      !theirs.trays.some(
+        (there) =>
+          there.id === here.id ||
+          (there.name === here.name && there.rule === here.rule),
+      ),
+  );
+  return cleanTrays({ ...theirs, trays: [...theirs.trays, ...only] });
+}
+
 /** Brings both sides together, unless this inbox is no longer on screen. */
 async function bring(address: string, here: () => boolean) {
   for (let tries = 0; tries < 4; tries++) {
@@ -89,14 +101,12 @@ async function bring(address: string, here: () => boolean) {
     if (!here()) return;
     const theirs = cleanTrays(found.saved);
     const last = agreed(address);
-    // Another account, or a link made anew: there is nothing they agreed on. A
-    // deleted tray can come back then, but none gets lost.
-    const base =
-      last?.mailbox === found.mailbox && last.version <= found.version
-        ? last.state
-        : NO_TRAYS;
     const mine = loadTrays(address);
-    const next = merge(base, mine, theirs);
+    const next = !found.version
+      ? mine
+      : last?.mailbox === found.mailbox && last.version <= found.version
+        ? merge(last.state, mine, theirs)
+        : join(mine, theirs);
     const { mailbox } = found;
     let { version } = found;
     if (!sameState(next, theirs)) {
@@ -124,6 +134,19 @@ async function bring(address: string, here: () => boolean) {
   }
 }
 
+/** Tabs of one browser share what they keep, so they take turns. */
+async function inTurn(name: string, job: () => Promise<void>) {
+  try {
+    await navigator.locks.request(name, job);
+  } catch (error) {
+    // No locks in an old browser, or where storage is blocked. Nothing is
+    // shared there either.
+    if (navigator.locks && (error as Error).name !== "SecurityError")
+      throw error;
+    await job();
+  }
+}
+
 /** Keeps the trays of the open inbox in step until the answer is called. */
 export function keepTrays(address: string) {
   let open = true,
@@ -139,7 +162,7 @@ export function keepTrays(address: string) {
     do {
       again = false;
       try {
-        await bring(address, () => open);
+        await inTurn(KEY + address, () => bring(address, () => open));
       } catch {
         // Offline, or the session has ended. The next look tries again.
       }

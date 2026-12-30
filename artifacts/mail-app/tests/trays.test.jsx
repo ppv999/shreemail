@@ -12,7 +12,7 @@ import {
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { setReading } from "@/hooks/use-reading";
 import { addTray, moveTray, removeTray, updateTray } from "@/gmail/edit-trays";
-import { keepTrays, merge } from "@/gmail/sync-trays";
+import { join, keepTrays, merge } from "@/gmail/sync-trays";
 import { loadTrays, persist, traysStorageKey } from "@/gmail/trays";
 import { TraysBar } from "@/gmail/trays-bar";
 import { cleanTrays, parseTrayRule } from "@/gmail/tray-rule";
@@ -2917,10 +2917,12 @@ test("changes on both sides come together, tray by tray", () => {
   expect(names(merge(base, mine, at(two)))).toEqual(["Bills", "Ana B"]);
   // Moved there while one was renamed here.
   expect(names(merge(base, mine, at(two, one)))).toEqual(["Bills", "Ana B"]);
-  // The same tray made in two browsers is one.
-  expect(
-    names(merge(cleanTrays({}), at(three), at(["d", three[1], three[2]], two))),
-  ).toEqual(["New", "Bills"]);
+  // Nothing agreed on: the server counts, and the same tray made twice is one.
+  const both = join(
+    at(["a", "Old", one[2]], three, ["e", "Mine", "is:starred"]),
+    at(two, one, ["d", three[1], three[2]]),
+  );
+  expect(names(both)).toEqual(["Bills", "Ana", "New", "Mine"]);
 });
 
 test("trays go to the server and come back from it", async () => {
