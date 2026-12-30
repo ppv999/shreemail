@@ -43,7 +43,7 @@ export default function Connect({ id }: { id: string }) {
         ) : (
           <>
             <h1 className="text-2xl font-semibold">
-              Allow {data.name} to access your trial inbox?
+              Allow {data.name} to use ShreeMail?
             </h1>
             <p className="min-h-6">{account?.email}</p>
             <p>
@@ -83,8 +83,9 @@ export default function Connect({ id }: { id: string }) {
             ))}
             <p>
               Sending, trashing and discarding require a second approval here.
-              Trial sends only save to Sent. Gmail and account controls stay
-              private. Revoke in Settings → AI.
+              The mail here is your trial inbox: its sends only save to Sent.
+              Your Gmail messages and account controls stay private. Revoke in
+              Settings → AI.
             </p>
             <div className="flex flex-wrap gap-3">
               <button

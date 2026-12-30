@@ -38,7 +38,7 @@ import type { Inboxes } from "./mailboxes";
 import { answerTo, gmailMessageUrl, replyAllTo } from "./people";
 import { textOf } from "./readable";
 import { GmailReader } from "./reader";
-import { useTrays } from "./trays";
+import { useTrays, useTraysInStep } from "./trays";
 import { TRAY_PANEL_ID, TraysBar, trayTabId } from "./trays-bar";
 import { useGmailAhead } from "./use-gmail-ahead";
 import { belongs, useGmailList, type Folder } from "./use-gmail-list";
@@ -210,6 +210,7 @@ export default function GmailInbox({
     // The menu of a message is there before anybody asks for it.
     if (list.settled && !list.busy) void loadMenu().catch(() => {});
   }, [list.settled, list.busy]);
+  useTraysInStep(address, active && online && !expired, list.settled);
   const missing = () =>
     setError(
       "That did not open. Check your connection or reload, then try again.",

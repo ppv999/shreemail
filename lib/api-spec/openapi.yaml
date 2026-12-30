@@ -280,6 +280,21 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/GmailState" }
+  /gmail/trays:
+    post:
+      operationId: syncTrays
+      description: Reads the Custom Trays of one mailbox, or saves them when they come along
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TraysChange" }
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TraysState" }
   /ai/settings:
     get:
       operationId: getAISettings
@@ -431,6 +446,34 @@ components:
         mailboxes: { type: array, description: "All mailboxes this person linked, in the order of their tabs", items: { $ref: "#/components/schemas/GmailMailbox" } }
         revoked: { type: boolean, description: Google confirmed that access has ended }
         shared: { type: boolean, description: "Somebody else here has linked this address too, so Google was not asked to end access" }
+    SavedTray:
+      type: object
+      required: [id, name, rule, displayed]
+      properties:
+        id: { type: string, maxLength: 64 }
+        name: { type: string, maxLength: 100 }
+        rule: { type: string, maxLength: 2100 }
+        displayed: { type: boolean }
+    SavedTrays:
+      type: object
+      required: [showIcon, trays]
+      properties:
+        showIcon: { type: boolean }
+        trays: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/SavedTray" } }
+    TraysChange:
+      type: object
+      required: [address]
+      properties:
+        address: { type: string, maxLength: 320, description: The linked Gmail address }
+        version: { type: integer, minimum: 0, description: The version this change was made to }
+        saved: { $ref: "#/components/schemas/SavedTrays" }
+    TraysState:
+      type: object
+      required: [mailbox, version, saved]
+      properties:
+        mailbox: { type: string, description: The name of this mailbox here }
+        version: { type: integer, description: "0 while nothing is saved" }
+        saved: { $ref: "#/components/schemas/SavedTrays" }
     GmailMailbox:
       type: object
       required: [id, address, access, linked]

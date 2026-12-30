@@ -3,6 +3,7 @@ import {
   db,
   gmailAccounts as accounts,
   gmailMore as more,
+  mailTrays,
   people,
 } from "@workspace/db";
 import { and, eq, getTableColumns, isNotNull, sql } from "drizzle-orm";
@@ -72,6 +73,16 @@ const inTurn = <T>(owner: string, change: (tx: Tx) => Promise<T>) =>
       .for("no key update");
     return change(tx);
   });
+/** What is kept of a mailbox beside its link goes with the link. */
+const forgetTrays = (tx: Tx, { owner, address }: Row) =>
+  tx
+    .delete(mailTrays)
+    .where(
+      and(
+        eq(mailTrays.owner, owner),
+        eq(mailTrays.address, address.toLowerCase()),
+      ),
+    );
 const list = (rows: Row[]) =>
   rows.map((row) => ({
     id: nameOf(row),
@@ -135,6 +146,7 @@ export async function link(
       rows.find((one) => !one.token && nameOf(one) === mailbox);
     if (!old && rows.length >= most) throw new Halt("full");
     const first = old ? old.first : !rows.some((one) => one.first);
+    if (old && !same(old.address, values.address)) await forgetTrays(tx, old);
     const table = home(first);
     const [row] = old
       ? await tx
@@ -310,7 +322,10 @@ export async function unlink(owner: string, mailbox?: string) {
         .where(
           and(eq(home(first).owner, owner), eq(home(first).address, address)),
         );
-    if (row) await drop(row);
+    if (row) {
+      await drop(row);
+      await forgetTrays(tx, row);
+    }
     if (row?.first && left[0]) {
       const { first: _, ...next } = left[0];
       await drop(left[0]);

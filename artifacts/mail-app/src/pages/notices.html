@@ -18,7 +18,7 @@
     <h1 class="text-3xl font-semibold tracking-tight">
       Privacy policy and terms
     </h1>
-    <p>Last updated: December 29, 2026</p>
+    <p>Last updated: December 30, 2026</p>
     <p>
       ShreeMail is an independent inbox for Gmail, at
       <a href="https://shreemail.onrender.com/">shreemail.onrender.com</a>. This
@@ -47,8 +47,7 @@
       </li>
       <li>
         ShreeMail stores your name, your email address, an encrypted key to your
-        mailbox, when and how long you use ShreeMail, and your AI key, if you
-        add one.
+        mailbox, the names and rules of your Custom Trays, when and how long you use ShreeMail, and your AI key, if you add one.
       </li>
       <li>
         ShreeMail does not sell your data, use it for advertising or use it to
@@ -193,6 +192,11 @@
     <ul>
       <li>its Gmail address,</li>
       <li>the kind of access you chose and the date you linked the account,</li>
+      <li>
+        your Custom Trays for it (filtered views of the inbox): their names,
+        rules and order. A rule can hold what you typed into it, such as an
+        email address or a word of a subject,
+      </li>
       <li>the long-lived key that Google gave for your mailbox, encrypted.</li>
     </ul>
     <p>
@@ -219,7 +223,7 @@
     <h2>Who Google user data is shared with</h2>
     <p>
       ShreeMail does not sell, rent or trade Google user data. It does not
-      transfer it to advertisers, data brokers or anybody else, with three
+      transfer it to advertisers, data brokers or anybody else, with four
       exceptions:
     </p>
     <ul>
@@ -235,6 +239,12 @@
         stores. Traffic between you and the server passes through Cloudflare,
         which Render uses to run and protect its network. That includes the
         short-lived keys and, when you use AI, the texts and the answers.
+      </li>
+      <li>
+        <strong>An assistant you connect yourself</strong>, such as Claude or
+        ChatGPT, only if you allow it to use your Custom Trays. It then gets the
+        addresses of your linked inboxes and the names and rules of their trays,
+        but no mail.
       </li>
       <li>Authorities, if the law requires it.</li>
     </ul>
@@ -274,8 +284,7 @@
         holds for you at once: your name and address, your visits, the Gmail
         link, the trial inbox, drafts, settings, snippets, AI keys, connected
         assistants and the counts for usage limits. If you linked Gmail, it also
-        asks Google to end the access. Display settings, any Custom Trays saved
-        for your Gmail address, and a few entries without personal data stay in
+        asks Google to end the access. Display settings, the copy of your Custom Trays in this browser, and a few entries without personal data stay in
         that browser until you clear its data. Other browsers you used can still
         hold your account ID, VIP contacts and Custom Trays too, until you clear
         theirs, and the inbox list and the addresses of several linked inboxes
@@ -284,8 +293,7 @@
       <li>
         <strong>Gmail link:</strong> to end only this, choose
         <em>Disconnect Gmail</em> in Settings → Account. ShreeMail then deletes
-        the link at once: the mailbox address, the kind of access, the date and
-        the key. It also asks Google to end the access. The email address you
+        the link at once: the mailbox address, the kind of access, the date, the key and the Custom Trays on its server. The copy of the trays in your browser stays, and comes back to the server if you link the same address there again. It also asks Google to end the access. The email address you
         sign in with stays until you delete your account. An AI key, and what
         you allowed AI to do, stay too. You can remove both in Settings → AI. If
         no other inbox is linked, Google asks again at your next sign-in whether
@@ -363,7 +371,7 @@
     <p>
       To enforce usage limits, ShreeMail counts how often your account links
       Gmail or renews its key, uses AI or checks an AI key, uses or manages
-      connected assistants, saves display settings or VIP contacts, and sends
+      connected assistants, saves display settings, VIP contacts or Custom Trays, and sends
       trial messages. The counts are kept with your account ID and hold no
       content.
     </p>
@@ -452,7 +460,7 @@
     <p>
       Connecting an assistant such as Claude or ChatGPT lets it read your trial
       mail, drafts, activity, VIP contacts, snippets and reading preferences,
-      and make the changes you allow. It never reaches Gmail. If you allow it to
+      and make the changes you allow. It never reaches your Gmail messages. If you allow it to use your Custom Trays, it also gets the addresses of your linked inboxes and the names and rules of their trays, and can create, change and delete trays. That changes only what ShreeMail shows, not your mail. If you allow it to
       use ShreeMail’s AI, it uses your AI key. Its own data policies apply.
       Access lasts 15 minutes or renews for up to 30 days if you allow it.
       Revoke it in Settings → AI. Revoking does not erase copies already shared.
@@ -527,10 +535,7 @@
         <code>shreemail.trays:&lt;address&gt;</code>: your Custom Trays
         (filtered views of your Gmail inbox) for that Gmail account. This holds
         their names, filter rules, order, which ones are displayed and whether
-        to show the tray icon. Saved only in this browser’s local storage and
-        never sent to ShreeMail’s server. Remove a tray in Settings → Custom
-        Trays, or clear this site’s data in your browser to delete the stored
-        entry.
+        to show the tray icon. ShreeMail’s server keeps a copy, so that they are the same in all your browsers. Remove a tray in Settings → Custom Trays to delete it in both places. <code>shreemail.trays-synced:&lt;address&gt;</code> holds the trays as they were when this browser and the server last compared them.
       </li>
       <li>
         <code>shreemail.vip:&lt;id&gt;</code>: your trial inbox VIP contacts.

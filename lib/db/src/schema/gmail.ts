@@ -1,4 +1,11 @@
-import { pgTable, primaryKey, text, timestamp } from "drizzle-orm/pg-core";
+import {
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+} from "drizzle-orm/pg-core";
 import { person } from "./people";
 const columns = () => ({
   address: text("address").notNull(),
@@ -16,5 +23,17 @@ export const gmailAccounts = pgTable("gmail_accounts", {
 export const gmailMore = pgTable(
   "gmail_more",
   { owner: person().notNull(), ...columns() },
+  (t) => [primaryKey({ columns: [t.owner, t.address] })],
+);
+// Names and rules of the Custom Trays of each linked Gmail account, so that they
+// are the same in every browser and an assistant can change them. No mail.
+export const mailTrays = pgTable(
+  "mail_trays",
+  {
+    owner: person().notNull(),
+    address: text("address").notNull(),
+    version: integer("version").notNull().default(1),
+    trays: jsonb("trays").notNull(),
+  },
   (t) => [primaryKey({ columns: [t.owner, t.address] })],
 );

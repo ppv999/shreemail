@@ -24,6 +24,7 @@ const scopes = [
   "mail.send",
   "mail.preferences",
   "mail.ai",
+  "trays",
   "offline_access",
 ];
 export const resource = origin ? origin + "/api/mcp" : "";
@@ -91,7 +92,7 @@ export async function consent(owner: string, raw: unknown, req: Request) {
     .object({
       id: z.uuid(),
       decision: z.enum(["inspect", "allow", "deny"]),
-      scopes: z.array(z.string()).max(7).default([]),
+      scopes: z.array(z.string()).max(scopes.length).default([]),
     })
     .parse(raw);
   if (!bound(req, id))
@@ -314,7 +315,7 @@ oauth.use(
 oauth.get([discovery, discovery + "/api/mcp"], (_, res) =>
   res.json({
     resource,
-    resource_name: "ShreeMail trial",
+    resource_name: "ShreeMail",
     authorization_servers: [origin],
     scopes_supported: scopes,
     bearer_methods_supported: ["header"],

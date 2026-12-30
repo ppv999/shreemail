@@ -96,6 +96,9 @@ importers:
       '@workspace/db':
         specifier: workspace:*
         version: link:../../lib/db
+      '@workspace/trays':
+        specifier: workspace:*
+        version: link:../../lib/trays
       drizzle-orm:
         specifier: 'catalog:'
         version: 0.45.4(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(pg@8.23.1)
@@ -154,6 +157,9 @@ importers:
       '@workspace/api-client-react':
         specifier: workspace:*
         version: link:../../lib/api-client-react
+      '@workspace/trays':
+        specifier: workspace:*
+        version: link:../../lib/trays
       clsx:
         specifier: 'catalog:'
         version: 2.1.1
@@ -246,6 +252,8 @@ importers:
       drizzle-kit:
         specifier: ^0.31.11
         version: 0.31.11
+
+  lib/trays: {}
 
 packages:
 

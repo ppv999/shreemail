@@ -465,6 +465,62 @@ export const ChangeGmailResponse = zod.object({
 })
 
 
+/**
+ * Reads the Custom Trays of one mailbox, or saves them when they come along
+ */
+export const syncTraysBodyAddressMax = 320;
+
+export const syncTraysBodyVersionMin = 0;
+
+export const syncTraysBodySavedTraysItemIdMax = 64;
+
+export const syncTraysBodySavedTraysItemNameMax = 100;
+
+export const syncTraysBodySavedTraysItemRuleMax = 2100;
+
+export const syncTraysBodySavedTraysMax = 20;
+
+
+
+export const SyncTraysBody = zod.object({
+  "address": zod.string().max(syncTraysBodyAddressMax).describe('The linked Gmail address'),
+  "version": zod.int().min(syncTraysBodyVersionMin).optional().describe('The version this change was made to'),
+  "saved": zod.object({
+  "showIcon": zod.boolean(),
+  "trays": zod.array(zod.object({
+  "id": zod.string().max(syncTraysBodySavedTraysItemIdMax),
+  "name": zod.string().max(syncTraysBodySavedTraysItemNameMax),
+  "rule": zod.string().max(syncTraysBodySavedTraysItemRuleMax),
+  "displayed": zod.boolean()
+})).max(syncTraysBodySavedTraysMax)
+}).optional()
+})
+
+export const syncTraysResponseSavedTraysItemIdMax = 64;
+
+export const syncTraysResponseSavedTraysItemNameMax = 100;
+
+export const syncTraysResponseSavedTraysItemRuleMax = 2100;
+
+export const syncTraysResponseSavedTraysMax = 20;
+
+
+
+export const SyncTraysResponse = zod.object({
+  "mailbox": zod.string().describe('The name of this mailbox here'),
+  "version": zod.int().describe('0 while nothing is saved'),
+  "saved": zod.object({
+  "showIcon": zod.boolean(),
+  "trays": zod.array(zod.object({
+  "id": zod.string().max(syncTraysResponseSavedTraysItemIdMax),
+  "name": zod.string().max(syncTraysResponseSavedTraysItemNameMax),
+  "rule": zod.string().max(syncTraysResponseSavedTraysItemRuleMax),
+  "displayed": zod.boolean()
+})).max(syncTraysResponseSavedTraysMax)
+})
+})
+
+
 export const GetAISettingsResponse = zod.object({
   "available": zod.boolean(),
   "active": zod.enum(['openai', 'anthropic', 'none']),

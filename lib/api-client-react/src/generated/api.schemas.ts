@@ -108,6 +108,44 @@ export interface GmailState {
   shared?: boolean;
 }
 
+export interface SavedTray {
+  /** @maxLength 64 */
+  id: string;
+  /** @maxLength 100 */
+  name: string;
+  /** @maxLength 2100 */
+  rule: string;
+  displayed: boolean;
+}
+
+export interface SavedTrays {
+  showIcon: boolean;
+  /** @maxItems 20 */
+  trays: SavedTray[];
+}
+
+export interface TraysChange {
+  /**
+     * The linked Gmail address
+     * @maxLength 320
+     */
+  address: string;
+  /**
+     * The version this change was made to
+     * @minimum 0
+     */
+  version?: number;
+  saved?: SavedTrays;
+}
+
+export interface TraysState {
+  /** The name of this mailbox here */
+  mailbox: string;
+  /** 0 while nothing is saved */
+  version: number;
+  saved: SavedTrays;
+}
+
 export type GmailChangeAction = typeof GmailChangeAction[keyof typeof GmailChangeAction];
 
 

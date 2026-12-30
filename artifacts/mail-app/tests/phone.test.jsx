@@ -941,7 +941,7 @@ test("back.ts: reload with a layer open cleans up stale steps without a dead Bac
 });
 
 test("phone Settings below 768 px keeps focus right with Custom Trays and the tray editor", async () => {
-  const { addTray } = await import("@/gmail/trays");
+  const { addTray } = await import("@/gmail/edit-trays");
   const added = addTray("me@example.invalid", {
     name: "Team",
     rule: "from:@example.invalid",

@@ -22,6 +22,7 @@ export const permissions: Record<string, string> = {
   "mail.send": "Request trial sends and cancel them",
   "mail.preferences": "Change VIPs, reading settings and add snippets",
   "mail.ai": "Use your paid AI provider for mail tasks",
+  trays: "See and change your Gmail Custom Trays, no mail",
   offline_access: "Stay connected for up to 30 days",
 };
 const showError = (e: unknown) =>
@@ -217,7 +218,7 @@ function Setup({ state }: { state: AssistantState }) {
   }
   return (
     <>
-      <h2 className="text-xl font-semibold">Connect your trial inbox</h2>
+      <h2 className="text-xl font-semibold">Connect Claude or ChatGPT</h2>
       <p>
         {state.preview
           ? "Development preview · May sleep or block external clients. Use a stable, externally accessible HTTPS host for live setup."
@@ -303,8 +304,9 @@ function Setup({ state }: { state: AssistantState }) {
       )}
       <p>
         Sign in to ShreeMail in a separate tab and approve only the permissions
-        you need. Try “Show my unread inbox count.” No AI key is needed for
-        mailbox tools.
+        you need. Try “Create a tray for mail from my bank.” Trays are those of
+        your Gmail. The mail tools work on the trial inbox only. No AI key is
+        needed.
       </p>
       <p role="status" className="font-medium">
         {note}
@@ -401,7 +403,8 @@ export function ConnectionsContent({ controls }: { controls: Controls }) {
           <p>
             Revoking cancels pending requests and stops future access. It cannot
             erase information already shared. Disconnect in the assistant too.
-            Assistants cannot reach your Gmail.
+            Assistants cannot reach your Gmail messages, only its Custom Trays
+            if you allow that.
           </p>
           <h3 className="label border-t pt-4">Recent actions</h3>
           {!state.events.length && <p>No activity yet.</p>}

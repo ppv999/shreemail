@@ -18,8 +18,10 @@ import {
   MAX_RULE_LENGTH,
   parseTrayRule,
   type TermField,
+  MAX_TRAY_NAME,
+  validateTrayName,
+  type ResolvedTray,
 } from "./tray-rule";
-import { MAX_TRAY_NAME, validateTrayName, type ResolvedTray } from "./trays";
 
 const FIELD_OPTIONS: { value: TermField; label: string; needsValue: boolean; placeholder?: string }[] = [
   { value: "from", label: "From", needsValue: true, placeholder: "alice@example.com or example.com" },
