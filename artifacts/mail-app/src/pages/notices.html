@@ -40,7 +40,8 @@
       </li>
       <li>
         Your browser reads your Gmail messages straight from Google. ShreeMail’s
-        server never stores them. Your browser keeps the top of your inbox list
+        server doesn’t store them, apart from a mail that waits for your answer
+        because an assistant asks to send it. Your browser keeps the top of your inbox list
         until you sign out, so that it opens at once. A message passes through
         ShreeMail’s server only when you use AI on it or on your answer to it,
         or when an assistant you connected reads or writes it in an inbox you
@@ -158,7 +159,8 @@
       ShreeMail does not use Google user data for advertising, to build a
       profile of you or for any purpose that this page does not name. It does
       not use it to develop, improve or train AI models. Nobody who runs
-      ShreeMail reads your Gmail messages: its server never stores them, and one
+      ShreeMail reads your Gmail messages: its server stores none, apart from a
+      mail that waits, encrypted, for your answer to an assistant, and one
       passes through it only when you use AI on it or on your answer to it, or
       when you have opened the inbox for
       <a href="#assistants">connected assistants</a>. When you link Gmail, the server asks Google for your Gmail address. Google’s
@@ -490,13 +492,16 @@
       whose provider then handles them under its own terms. ShreeMail does not
       keep or log what was read. An assistant can’t send by itself: you see the
       whole mail in ShreeMail and press <em>Send</em>, and Google may ask you
-      once more. Closing the inbox there deletes its key at once.
+      once more. Closing the inbox there deletes its
+      key and every mail waiting for your answer at once. Google may go on
+      listing the access until you disconnect Gmail or remove ShreeMail in your
+      Google account.
     </p>
     <p>
       ShreeMail keeps assistant action names, client type, status and times for
       up to 30 days, not message content in the activity log. It keeps the name
       and permissions of a connection until that ends, requests for your
-      approval until about a day after they end, and the registration of an
+      approval, by then without the mail, until about a day after they end, and the registration of an
       assistant for up to 90 days, or longer while it is connected.
     </p>
     <p>

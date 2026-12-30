@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { X } from "lucide-react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   changeConnection,
@@ -261,12 +262,14 @@ function Asks({ active }: { active: boolean }) {
   const [came] = useState(takeAsked);
   const [open, setOpen] = useState(!!came);
   const [trouble, setTrouble] = useState(came?.trouble);
+  const close = () => {
+    setOpen(false);
+    setTrouble("");
+  };
   const waiting = on.state?.gmail?.requests ?? [];
   const [first] = waiting;
   useEffect(() => {
-    if (active) return;
-    setOpen(false);
-    setTrouble("");
+    if (!active) close();
   }, [active]);
   // The inbox makes room, so nothing at its lower edge is covered.
   const shown = active && !open && !!first;
@@ -283,11 +286,16 @@ function Asks({ active }: { active: boolean }) {
         title="Assistants"
         description="Mail that assistants ask to send, and what they may use"
         className="max-w-2xl"
-        onClose={() => {
-          setOpen(false);
-          setTrouble("");
-        }}
+        onClose={close}
       >
+        <button
+          type="button"
+          aria-label="Close"
+          onClick={close}
+          className="icon-button absolute right-3 top-2 max-md:hidden"
+        >
+          <X size={17} />
+        </button>
         <div className="pane-scroll min-h-0 overflow-y-auto px-5 pb-6 pt-3">
           {trouble && (
             <p role="alert" className="pb-3 text-sm text-destructive">
