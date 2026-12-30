@@ -20,27 +20,29 @@ const same = (a: unknown, b: unknown) =>
 const sameState = (a: TrayState, b: TrayState) =>
   same(saveable(a), saveable(b));
 
-// Also here, for a browser that keeps nothing.
+// For a browser that did not keep it. What it kept before is out of date then.
 const held = new Map<string, Agreed>();
 
 function agreed(address: string): Agreed | undefined {
+  const last = held.get(address);
+  if (last) return last;
   try {
     const kept = JSON.parse(localStorage.getItem(KEY + address)!);
     return { ...kept, state: cleanTrays(kept.saved) };
   } catch {
-    return held.get(address);
+    return undefined;
   }
 }
 function agree(address: string, now: Agreed) {
   const { mailbox, version, state } = now;
-  held.set(address, now);
+  held.delete(address);
   try {
     localStorage.setItem(
       KEY + address,
       JSON.stringify({ mailbox, version, saved: saveable(state) }),
     );
   } catch {
-    /* Storage may be blocked. */
+    held.set(address, now);
   }
 }
 
@@ -87,14 +89,16 @@ async function bring(address: string, here: () => boolean) {
     if (!here()) return;
     const theirs = cleanTrays(found.saved);
     const last = agreed(address);
-    // Another account, or a link made anew: there is nothing they agreed on.
+    // Another account, or a link made anew: there is nothing they agreed on. A
+    // deleted tray can come back then, but none gets lost.
     const base =
       last?.mailbox === found.mailbox && last.version <= found.version
         ? last.state
         : NO_TRAYS;
     const mine = loadTrays(address);
     const next = merge(base, mine, theirs);
-    let { mailbox, version } = found;
+    const { mailbox } = found;
+    let { version } = found;
     if (!sameState(next, theirs)) {
       try {
         const saved = await syncTrays({
@@ -109,15 +113,14 @@ async function bring(address: string, here: () => boolean) {
         throw error;
       }
       if (!here()) return;
-      // Changed here in the meantime: that change is still to be sent.
-      if (loadTrays(address) !== mine) {
-        agree(address, { mailbox, version, state: next });
-        continue;
-      }
     }
-    if (!sameState(next, mine)) persist(address, next);
     agree(address, { mailbox, version, state: next });
-    return;
+    // Somebody can have changed a tray here while the server was answering. That
+    // change goes on top of what came from there, and up on the next round.
+    const now = loadTrays(address);
+    const both = merge(mine, now, next);
+    if (!sameState(both, now)) persist(address, both);
+    if (sameState(both, next)) return;
   }
 }
 

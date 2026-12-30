@@ -19,7 +19,7 @@ ShreeMail is a web inbox for the Gmail account you already have. One key for eac
 <img src="docs/images/light-dark.png" alt="The same inbox in light and in dark, with a tab for each of three Gmail accounts" width="100%">
 
 - **Quiet on purpose.** Compact rows, a proper reading typeface, no ads and no badges.
-- **Yours to set.** Light or dark, four accent colors, text size, spacing, and optional Custom Trays (parts of your Gmail inbox by your own rules, stored in your browser only; each email shows in one place).
+- **Yours to set.** Light or dark, four accent colors, text size, spacing, and optional Custom Trays (parts of your Gmail inbox by your own rules, the same in all your browsers; each email shows in one place).
 
 ## AI, with your own key
 

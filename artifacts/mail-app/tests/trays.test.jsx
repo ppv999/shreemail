@@ -13,7 +13,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { setReading } from "@/hooks/use-reading";
 import { addTray, moveTray, removeTray, updateTray } from "@/gmail/edit-trays";
 import { keepTrays, merge } from "@/gmail/sync-trays";
-import { loadTrays, traysStorageKey } from "@/gmail/trays";
+import { loadTrays, persist, traysStorageKey } from "@/gmail/trays";
 import { TraysBar } from "@/gmail/trays-bar";
 import { cleanTrays, parseTrayRule } from "@/gmail/tray-rule";
 import GmailPage from "@/pages/gmail";
@@ -2970,6 +2970,57 @@ test("trays go to the server and come back from it", async () => {
   await tick(600);
   expect(names(loadTrays(address))).toEqual(["Unread", "Bank", "Late"]);
   expect(names(server.saved)).toEqual(["Unread", "Bank", "Late"]);
+
+  // Added here while the answer to an earlier change was on its way, which
+  // also brings something new from there. Nothing gets lost.
+  let answer;
+  const before = vi.mocked(syncTrays).getMockImplementation();
+  vi.mocked(syncTrays).mockImplementation(async (body) => {
+    const reply = await before(body);
+    if (body.saved && !answer) await new Promise((r) => (answer = r));
+    return reply;
+  });
+  server.version++;
+  server.saved = saved(...server.saved.trays.map(Object.values), [
+    "w",
+    "There",
+    "subject:there",
+  ]);
+  updateTray(address, added.tray.id, { name: "Unread!" });
+  await tick(600);
+  expect(answer).toBeTruthy();
+  const extra = addTray(address, { name: "Here", rule: "subject:here" });
+  answer();
+  await tick(600);
+  for (const state of [loadTrays(address), server.saved])
+    expect(names(state)).toEqual(["Unread!", "Bank", "Late", "Here", "There"]);
+  removeTray(address, "w");
+  removeTray(address, extra.tray.id);
+  updateTray(address, added.tray.id, { name: "Unread" });
+  await tick(600);
+  expect(names(server.saved)).toEqual(["Unread", "Bank", "Late"]);
+
+  // The browser is full: what they agreed on last still counts.
+  const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new DOMException("full", "QuotaExceededError");
+  });
+  const brief = addTray(address, { name: "Brief", rule: "subject:brief" });
+  await tick(600);
+  expect(names(server.saved)).toContain("Brief");
+  server.version++;
+  server.saved = {
+    ...server.saved,
+    trays: server.saved.trays.filter((t) => t.id !== brief.tray.id),
+  };
+  window.dispatchEvent(new Event("focus"));
+  await tick(300);
+  expect(names(server.saved)).toEqual(["Unread", "Bank", "Late"]);
+  expect(names(loadTrays(address))).toEqual(["Unread", "Bank", "Late"]);
+  full.mockRestore();
+  window.dispatchEvent(new Event("focus"));
+  await tick(300);
+  persist(address, loadTrays(address));
+  await tick(600);
 
   // Deleted while offline: gone there too, once it is back.
   stop();

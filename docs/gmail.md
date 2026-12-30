@@ -10,12 +10,14 @@ People sign in with Google, and the same trip links their Gmail. There is no pas
 | Database, `sessions` | One row for each browser that is signed in: only a hash of its cookie, and when it ends |
 | Database, `visits` | When each visit began, when it was last active, and the seconds spent |
 | Database, `gmail_accounts` and `gmail_more` | One row for each linked mailbox, the first one and the others: address, access level, and Google's long-lived key sealed with `MAIL_VAULT_KEY` |
+| Database, `mail_trays` | The Custom Trays of each linked mailbox: names, rules, order. No mail |
 | Server memory | The current hour-long key, so several tabs share it |
 | Browser memory | The hour-long key, the messages already read and AI's answers. Gone when the tab closes |
 | Browser storage, `shreemail.gmail` | The person's ID and `readonly`, `modify` or `none`, so the app opens on the right screen |
 | Browser storage, `shreemail.gmail.mailboxes` | Only for somebody with several mailboxes: their addresses and access levels, in the order of the tabs, so these are there at once |
 | Browser storage, `shreemail.inbox` | The top of the inbox list (up to 50 rows, headers and preview only) with the owner, the address, the time and where Gmail's history stood. `src/lib/kept.ts` writes it when the page is hidden and removes it at sign-out, unlinking, another person, damage or after seven days. The list shows it at once, then asks Gmail only for what changed |
-| Browser storage, `shreemail.trays:<address>` | Custom Trays for that Gmail account (names, rules, order, which are displayed, and whether to show the tray icon). Stays in that browser only and is never sent to ShreeMail's server |
+| Browser storage, `shreemail.trays:<address>` | Custom Trays for that Gmail account (names, rules, order, which are displayed, and whether to show the tray icon). The server has a copy |
+| Browser storage, `shreemail.trays-synced:<address>` | The trays as this browser and the server last agreed on them |
 | Cookies | `__Host-session` (HttpOnly) proves who is signed in. `__Host-person` only tells the page whose screen to draw. `__Host-google` (HttpOnly) holds the trip to Google, sealed, for ten minutes. Browsers let no other site set a cookie with this prefix. It is left out only where `MCP_PUBLIC_ORIGIN` is an `http://localhost` address, as on your own computer |
 
 Mail travels between the browser and Google only. The one exception is what somebody uses AI for: the message, or the draft and the message it answers. That passes through this server without being stored or logged.

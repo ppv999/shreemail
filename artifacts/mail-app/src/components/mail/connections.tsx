@@ -22,8 +22,7 @@ export const permissions: Record<string, string> = {
   "mail.send": "Request trial sends and cancel them",
   "mail.preferences": "Change VIPs, reading settings and add snippets",
   "mail.ai": "Use your paid AI provider for mail tasks",
-  trays:
-    "See and change your Gmail Custom Trays, no mail",
+  trays: "See and change your Gmail Custom Trays, no mail",
   offline_access: "Stay connected for up to 30 days",
 };
 const showError = (e: unknown) =>
