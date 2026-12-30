@@ -76,6 +76,25 @@ export const mcpRequests = pgTable(
     uniqueIndex("request_key").on(t.grantId, t.action, t.target, t.version),
   ],
 );
+// Mail an assistant asks to send from Gmail. `sealed` holds the draft as the
+// person sees it and Google's question; it is emptied once that is settled.
+export const gmailRequests = pgTable(
+  "gmail_requests",
+  {
+    id: id(),
+    owner: person().notNull(),
+    grantId: uuid("grant_id")
+      .notNull()
+      .references(() => mcpGrants.id, { onDelete: "cascade" }),
+    address: text("address").notNull(),
+    draft: text("draft").notNull(),
+    sealed: text("sealed").notNull(),
+    status: text("status").notNull().default("review"),
+    deadline: date("deadline").notNull(),
+    created: date("created").defaultNow(),
+  },
+  (t) => [index("gmail_request_owner").on(t.owner)],
+);
 export const mailProfiles = pgTable("mail_profiles", {
   owner: person().primaryKey(),
   version: integer("version").notNull().default(1),

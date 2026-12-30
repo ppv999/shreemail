@@ -44,6 +44,12 @@ projects:
                 sync: false
               - key: GMAIL_OAUTH_CLIENT_SECRET
                 sync: false
+              # Google's second client, for assistants in Gmail. Without it they
+              # reach only Custom Trays and the trial inbox.
+              - key: GMAIL_MCP_OAUTH_CLIENT_ID
+                sync: false
+              - key: GMAIL_MCP_OAUTH_CLIENT_SECRET
+                sync: false
               # Who may open /admin: Gmail or Google Workspace addresses,
               # separated by commas.
               - key: ADMIN_EMAILS

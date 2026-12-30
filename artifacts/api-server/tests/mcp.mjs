@@ -20,7 +20,7 @@ await build({
   bundle: true,
   platform: "node",
   outfile: file,
-  external: ["pg-native"],
+  external: ["pg-native", "pino", "pino-http"],
 });
 const { remote, assistants, mail, drafts, pool, settle, mailbox } =
   createRequire(import.meta.url)(file);

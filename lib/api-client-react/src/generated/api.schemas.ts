@@ -219,6 +219,44 @@ export interface MailProfile {
   snippets: PersonalSnippet[];
 }
 
+export interface AssistantInbox {
+  id: string;
+  address: string;
+  /** Whether assistants may use it */
+  open: boolean;
+}
+
+export interface GmailChoice {
+  id: string;
+  label: string;
+}
+
+export interface GmailQuestion {
+  message: string;
+  title: string;
+  choices: GmailChoice[];
+}
+
+export interface GmailRequest {
+  id: string;
+  name: string;
+  from: string;
+  status: string;
+  to: string[];
+  cc: string[];
+  bcc: string[];
+  subject: string;
+  body: string;
+  files: string[];
+  question?: GmailQuestion;
+}
+
+export interface AssistantGmail {
+  available: boolean;
+  inboxes: AssistantInbox[];
+  requests: GmailRequest[];
+}
+
 export interface AssistantState {
   url: string;
   preview: boolean;
@@ -226,11 +264,16 @@ export interface AssistantState {
   events: AssistantEvent[];
   requests: AssistantRequest[];
   profile: MailProfile;
+  gmail: AssistantGmail;
+  /** Google's page to go on to */
+  link?: string;
 }
 
 export interface AssistantChange {
   action: string;
   id?: string;
+  mailbox?: string;
+  choice?: string;
   version?: number;
   vip?: string[];
   reading?: ReaderOptions;

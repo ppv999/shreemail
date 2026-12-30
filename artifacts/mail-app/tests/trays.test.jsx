@@ -28,6 +28,8 @@ vi.mock("@/lib/session", () => ({
 vi.mock("@workspace/api-client-react", async (original) => ({
   ...(await original()),
   getGmail: vi.fn(),
+  // Nobody has connected an assistant, unless a test says so.
+  useGetConnections: vi.fn(() => ({ refetch: async () => {} })),
   changeGmail: vi.fn(),
   getAISettings: vi.fn(),
   configureAI: vi.fn(),
@@ -293,7 +295,7 @@ test("Settings > Custom Trays: presets (VIP, Team domain & gmail.com prompt, Unr
   await tick();
 
   // Truthful browser-only notice
-  expect(document.body.textContent).toContain("Trays stay in this browser");
+  expect(document.body.textContent).toContain("the same in all your browsers");
 
   // Team preset uses non-public domain automatically (acme.com)
   click(button("Team"));

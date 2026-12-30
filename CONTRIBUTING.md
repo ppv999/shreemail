@@ -32,6 +32,7 @@ node tests/gmail.mjs
 node tests/trial.mjs
 node tests/personal.mjs
 node tests/mcp.mjs
+node tests/gmail-mcp.mjs
 ```
 
 After `pnpm build`, `node tests/service.mjs` checks the built service. Google and the AI providers are played, so no test needs an account or a key.

@@ -2,6 +2,7 @@ import { Router, type IRouter, type Request, type Response } from "express";
 import { rateLimit } from "express-rate-limit";
 import { clearCookie, readCookie, setCookie } from "../lib/cookies";
 import { allows, link, linksOf, nameOf, most } from "../lib/gmail";
+import { linkAgent } from "../lib/gmail-agent";
 import {
   callback,
   depart,
@@ -94,6 +95,10 @@ arrival.get(callback, async (req, res) => {
       // Signed out meanwhile: only the sign-in page can say so.
       if (!now) page = "/sign-in";
       if (now !== owner) throw new Halt("expired");
+      if (trip.agent) {
+        const shown = await linkAgent(owner, grant, mailbox);
+        return res.redirect(303, `/gmail?mailbox=${shown}&settings=assistants`);
+      }
       const shown = await link(owner, ask, grant, mailbox);
       return res.redirect(
         303,

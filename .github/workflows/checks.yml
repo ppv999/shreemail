@@ -90,6 +90,7 @@ jobs:
           node tests/trial.mjs
           node tests/personal.mjs
           node tests/mcp.mjs
+          node tests/gmail-mcp.mjs
           node tests/service.mjs
 
       - name: Check bundle sizes

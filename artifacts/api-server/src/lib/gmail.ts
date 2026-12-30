@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   db,
   gmailAccounts as accounts,
+  gmailAgents,
   gmailMore as more,
   mailTrays,
   people,
@@ -64,7 +65,7 @@ export async function linksOf(
     .orderBy(sql`"first" desc, "linked", "address"`);
 }
 /** Changes of one person's mailboxes happen one after the other. */
-const inTurn = <T>(owner: string, change: (tx: Tx) => Promise<T>) =>
+export const inTurn = <T>(owner: string, change: (tx: Tx) => Promise<T>) =>
   db.transaction(async (tx) => {
     await tx
       .select({ id: people.id })
@@ -74,15 +75,14 @@ const inTurn = <T>(owner: string, change: (tx: Tx) => Promise<T>) =>
     return change(tx);
   });
 /** What is kept of a mailbox beside its link goes with the link. */
-const forgetTrays = (tx: Tx, { owner, address }: Row) =>
-  tx
-    .delete(mailTrays)
-    .where(
-      and(
-        eq(mailTrays.owner, owner),
-        eq(mailTrays.address, address.toLowerCase()),
-      ),
-    );
+async function forgetRest(tx: Tx, { owner, address }: Row) {
+  for (const table of [mailTrays, gmailAgents])
+    await tx
+      .delete(table)
+      .where(
+        and(eq(table.owner, owner), eq(table.address, address.toLowerCase())),
+      );
+}
 const list = (rows: Row[]) =>
   rows.map((row) => ({
     id: nameOf(row),
@@ -146,7 +146,7 @@ export async function link(
       rows.find((one) => !one.token && nameOf(one) === mailbox);
     if (!old && rows.length >= most) throw new Halt("full");
     const first = old ? old.first : !rows.some((one) => one.first);
-    if (old && !same(old.address, values.address)) await forgetTrays(tx, old);
+    if (old && !same(old.address, values.address)) await forgetRest(tx, old);
     const table = home(first);
     const [row] = old
       ? await tx
@@ -166,7 +166,7 @@ export async function link(
   return count > 1 ? nameOf(row) : undefined;
 }
 
-async function address(token: string) {
+export async function address(token: string) {
   let response: Response | undefined;
   try {
     response = await fetch(
@@ -324,7 +324,7 @@ export async function unlink(owner: string, mailbox?: string) {
         );
     if (row) {
       await drop(row);
-      await forgetTrays(tx, row);
+      await forgetRest(tx, row);
     }
     if (row?.first && left[0]) {
       const { first: _, ...next } = left[0];

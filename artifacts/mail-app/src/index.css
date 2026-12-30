@@ -202,7 +202,7 @@
   @media (max-width: 767px) { .sheet { animation: sheet-in 200ms cubic-bezier(0.2, 0.9, 0.3, 1); } }
 
   /* lib/touch.ts says how much a phone's keyboard leaves of the screen. */
-  .screen { height: var(--seen, 100dvh); padding-bottom: var(--foot, env(safe-area-inset-bottom)); }
+  .screen { height: calc(var(--seen, 100dvh) - var(--asks, 0px)); padding-bottom: var(--foot, env(safe-area-inset-bottom)); }
   .sheet { padding-bottom: var(--foot, env(safe-area-inset-bottom)); }
   .afloat { bottom: calc(20px + var(--foot, env(safe-area-inset-bottom))); }
 
